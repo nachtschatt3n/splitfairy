@@ -48,9 +48,15 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
  };
  const inExpenses=editing?trip.expenses.filter(x=>x.allocations.some(a=>a.personId===editing.id)).length:0;
  const del=async()=>{
-  if(!editing||!window.confirm(`Remove ${editing.name} from the trip? They are also taken off planned meals and activities.`))return;
+  if(!editing)return;
+  if(trip.legs?.some(leg=>leg.people.includes(editing.id))||trip.stays?.some(stay=>stay.guests?.some(p=>p.id===editing.id))){
+   setError('Remove this person from travel and stays before removing them from the trip.');return;
+  }
+  if(!window.confirm(`Remove ${editing.name} from the trip? They are also taken off planned meals and activities.`))return;
   // Take them off every plan first; the queue replays these before the removal.
-  for(const ev of trip.events.filter(x=>x.participants.some(p=>p.id===editing.id)))await save('event',{...ev,participants:ev.participants.filter(p=>p.id!==editing.id)},ev);
+  try{
+   for(const ev of trip.events.filter(x=>x.participants.some(p=>p.id===editing.id)))await save('event',{...ev,participants:ev.participants.filter(p=>p.id!==editing.id)},ev,{requireSuccess:true});
+  }catch(error){setError(error instanceof Error?error.message:'Could not update the plans.');return;}
   await remove('person',editing);if(oldFamily?.solo)await remove('family',oldFamily);onClose();
  };
  const weightOptions=WEIGHTS.some(([v])=>v===weight)?WEIGHTS:[...WEIGHTS,[weight,`Custom · ${weight}`] as [string,string]];

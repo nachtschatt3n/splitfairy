@@ -18,6 +18,7 @@ function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].split
 export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Trip;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}){
  const split=simpleSplit(expense),singlePayer=expense.payers.length===1;
  const [editing,setEditing]=useState(false);
+ const [failure,setFailure]=useState('');
  const [notes,setNotes]=useState(expense.notes??''),[title,setTitle]=useState(expense.title),[date,setDate]=useState(expense.date),[category,setCategory]=useState(expense.category);
  const [amount,setAmount]=useState(money(Math.abs(expense.total))),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
  const [eventId,setEventId]=useState(split?.eventId??''),[splitState,setSplitState]=useState<SplitState>(()=>initialSplit(trip,trip.people,split));
@@ -80,14 +81,21 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  const shares=trip.families.map(f=>({id:f.id,amount:shareOf(expense,f.id)})).filter(s=>s.amount);
  const submit=async(e:FormEvent)=>{
   e.preventDefault();
-  if(!candidate||'error' in candidate)return;
+  if(!editable||!candidate||'error' in candidate)return;
   const {allocations:_a,authorId:_b,...value}=expense;
-  await save('expense',{...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
-   total:candidate.total,payers:candidate.payers,lines:candidate.lines},expense);onClose();
+  await persist({...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
+   total:candidate.total,payers:candidate.payers,lines:candidate.lines});
  };
- const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await save('expense',{...value,status},expense);onClose();};
+ const persist=async(value:unknown)=>{
+  if(!editable)return;
+  setFailure('');
+  try{await save('expense',value,expense,{requireSuccess:true});onClose();}
+  catch(error){setFailure(error instanceof Error?error.message:'Could not save this expense.');}
+ };
+ const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await persist({...value,status});};
  return <Sheet title={expense.title} eyebrow={expense.status==='void'?'Voided expense':'Expense'} onClose={onClose}>
-  {!editing?<div className="detail">
+  {failure&&<p role="alert">{failure}</p>}
+  {!editing||!editable?<div className="detail">
    <dl className="facts"><div><dt>Amount</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div><div><dt>Date</dt><dd>{fmt(expense.date)}</dd></div><div><dt>Paid by</dt><dd>{expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`).join(', ')}</dd></div><div><dt>Category</dt><dd>{CATEGORIES.find(([c])=>c===expense.category)?.[1]}</dd></div><div className="wide"><dt>Split</dt><dd>{describeSplit(trip,expense).replace(/^./,c=>c.toUpperCase())}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
    {expense.lines.length>1&&<div className="detail-block"><h3>Items</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s).replace(/^./,c=>c.toUpperCase())).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}

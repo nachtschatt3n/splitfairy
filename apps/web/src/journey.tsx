@@ -1,6 +1,6 @@
-import {useState,type FormEvent} from 'react';
+import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
-import type {Event,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
+import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
 import {TransportIcon} from './packing.js';
@@ -45,7 +45,11 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const [checkIn,setCheckIn]=useState(stay?.checkIn??''),[checkOut,setCheckOut]=useState(stay?.checkOut??''),[note,setNote]=useState(stay?.note??''),[url,setUrl]=useState(stay?.url??''),[schedule,setSchedule]=useState<ScheduleRow[]>(stay?.schedule??[]);
  // Older stays have no guest list: they count as everyone.
  const [staying,setStaying]=useState<string[]>(stay?.guests?.length?stay.guests.map(g=>g.id):trip.people.map(p=>p.id));
- const linked=trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted');
+ const [originalStay]=useState(stay);
+ const [linked]=useState(()=>trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted'));
+ const [ids]=useState(()=>({stay:stay?.id??uid(),cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
+ const attempt=useRef<{payload:string;mutationId:string}|null>(null);
+ const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1);
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
@@ -68,6 +72,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   if(schedule.some(r=>!r.familyId&&!r.personId)){setError('Choose who each arrival or departure is for.');return;}
   if(schedule.some(r=>r.arriveDate&&r.departDate&&r.departDate<r.arriveDate)){setError('A departure is before its arrival.');return;}
   let expenseId=linked?.id??null;
+  let bookingExpense:ExpenseInput|undefined;
   if(simple&&mayEdit){
    if(cost.trim()){
     if(!Number.isSafeInteger(total)||total<=0){setError('Enter the booking cost like 480.00.');return;}
@@ -75,15 +80,24 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     if(!guests.length){setError('Choose who is staying, so the cost can be split.');return;}
     const compiled=compileSplit(split,guestPeople,total,trip);if('error' in compiled){setError(compiled.error);return;}
     // The booking is a normal Stay expense, split among the people staying.
-    const id=linked?.id??uid(),line=linked?.lines[0];
-    await save('expense',{id,title:`Stay: ${name.trim()}`,date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:line?.id??uid(),label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0},linked);
+    const id=ids.cost;
+    bookingExpense={id,title:`Stay: ${name.trim()}`,date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0};
     expenseId=id;
    }else if(linked){
     // Clearing the cost voids the expense; it can be restored from Spend.
-    await save('expense',{...linked,status:'void'},linked);expenseId=null;
+    bookingExpense={...linked,status:'void'};expenseId=null;
    }
   }
-  await save('stay',{id:stay?.id??uid(),name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,version:stay?.version??0},stay);onClose();
+  const value={id:ids.stay,name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense,version:originalStay?.version??0};
+  if(submitting.current)return;
+  const payload=JSON.stringify(value);
+  if(attempt.current?.payload!==payload)attempt.current={payload,mutationId:uid()};
+  submitting.current=true;
+  try{
+   await save('stay',value,originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId});
+   onClose();
+  }catch(error){setError(error instanceof Error?error.message:'Could not save your stay.');}
+  finally{submitting.current=false;}
  };
  const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;await remove('stay',stay);onClose();};
  return <Sheet title={stay?`Edit ${stay.name}`:'Add a stay'} eyebrow="Where you sleep" onClose={onClose} onDelete={stay?()=>void del():undefined} deleteLabel={stay?`Remove ${stay.name}`:undefined}>
@@ -99,7 +113,11 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
    {stay&&photos&&onPhoto?<StayPhotos trip={trip} place={stayPlace(stay)} actions={photos} onOpen={onPhoto}/>:!stay&&<p className="helper">You can add photos of the place once it's saved.</p>}
    <fieldset><legend>Who is staying?</legend>
     {trip.people.length?<>
-     <div className="chip-actions"><button type="button" className="text-button" onClick={()=>setStaying(trip.people.map(p=>p.id))}>Everyone</button><button type="button" className="text-button" onClick={()=>setStaying([])}>Nobody yet</button></div>
+     <div className="chip-actions"><button type="button" className="text-button" onClick={()=>{
+      const all=trip.people.map(p=>p.id);
+      setStaying(all);
+      setSplit(s=>({...s,people:all,shares:Object.fromEntries(trip.people.map(p=>[p.id,staying.includes(p.id)?s.shares[p.id]??String(p.weight):String(p.weight)]))}));
+     }}>Everyone</button><button type="button" className="text-button" onClick={()=>setStaying([])}>Nobody yet</button></div>
      <div className="chip-list">{trip.people.map(p=><label key={p.id} className={staying.includes(p.id)?'chip checked':'chip'}><input type="checkbox" checked={staying.includes(p.id)} onChange={()=>toggle(p.id)}/>{p.name}</label>)}</div>
     </>:<p className="helper">No people on the trip yet. You can add the stay now and choose who stays later.</p>}
    </fieldset>
