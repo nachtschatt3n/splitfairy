@@ -1,6 +1,6 @@
 # Security evidence
 
-Initial production dependency audit on baf4b8f reported 13 advisories, including one critical and three high. Track remediation independently from code review. No signed clearance, container scan or production verification is asserted.
+The 2026-12-13 production dependency audit (npm audit --omit=dev) on baf4b8f reported 13 advisories, including one critical and three high. Track remediation independently from code review. No signed clearance, container scan or production verification is asserted.
 
 Grok security review timed out twice. Antigravity quota was unavailable. A separate Claude session reviewed selected device and release files. It reported four medium and five low issues. This fallback does not satisfy the different-provider requirement.
 

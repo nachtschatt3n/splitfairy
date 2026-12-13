@@ -1,6 +1,8 @@
 # Trip readiness review TODO
 
-**Hold release.** This is an open work list for commit `b99af84` on 13 December 2026. A check mark requires a fix, a regression test, review and evidence on the integrated candidate. Items marked reproduced describe failures witnessed in disposable synthetic tests. Use [the regression guide](../testing/review-regressions.md) to reproduce the failures. The new tests assert the required behavior and currently block a green build.
+**Hold promotion.** The descriptions below preserve what reviewers saw on `b99af84` on 13 December 2026. All eight first-delivery defects now have local fixes and passing regression cases. [Verification results](../testing/review-regressions.md) distinguish those checks from the [remaining release evidence](../releases/integration.md).
+
+The 31 repository items have implementation changes and local tests. A check mark still requires independent review on the integrated candidate. The four checks outside this repository remain open. No live accounts, data or environments were changed.
 
 G means Grok 4.7 Build. D means DeepSeek V4.1 Flash through OpenCode Go. The coordinator checked the reports against the integrated source and combined duplicates. Severity reflects the effect on travelers. A reviewer warning alone does not establish that a defect exists.
 

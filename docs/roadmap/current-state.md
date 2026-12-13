@@ -6,4 +6,4 @@ The original assessment used c57c2ac. At baf4b8f metadata editing already keeps 
 
 Parallel implementation is on delivery/trip-ready. See [integration results and remaining travel risks](../releases/integration.md) and [all release records](../releases/README.md). The foundation gate remains open. Do not infer approval from completed features, candidate tags or passing local tests.
 
-Start remediation from the [review TODO](review-todo.md). The first-delivery checks remain open.
+The [review TODO](review-todo.md) tracks independent sign-off and operational checks. All eight first-delivery regressions have local fixes. Read the [verification record](../testing/review-regressions.md) before selecting further work.
