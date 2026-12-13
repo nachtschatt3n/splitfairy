@@ -13,8 +13,8 @@ const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),t
 export function normalizeReceiptDate(value:string,currency:Currency='EUR'):string{
  const text=value.trim();
  let y:number,m:number,d:number;
- const iso=text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/),eu=text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b/);
- if(iso){y=+iso[1];m=+iso[2];d=+iso[3];}else if(eu){d=+eu[currency==='USD'?2:1];m=+eu[currency==='USD'?1:2];y=eu[3].length===2?2000+ +eu[3]:+eu[3];}else return '';
+ const iso=text.match(/^(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?=$|\s|T)/),eu=text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b/);
+ if(iso){y=+iso[1];m=+iso[3];d=+iso[4];}else if(eu){d=+eu[currency==='USD'?2:1];m=+eu[currency==='USD'?1:2];y=eu[3].length===2?2000+ +eu[3]:+eu[3];}else return '';
  const date=new Date(Date.UTC(y,m-1,d));
  if(date.getUTCFullYear()!==y||date.getUTCMonth()!==m-1||date.getUTCDate()!==d)return '';
  return date.toISOString().slice(0,10);
@@ -56,7 +56,7 @@ const prompt=(currency:Currency)=>[
  'Record purchased items, discounts and deposits. Do not list subtotal, total, payment or change as items.',
  currency==='USD'?'Include printed sales tax, service charges and the actual tip if they are added to the final amount. Omit suggested tips, duplicate summaries and taxes already included in item prices.':'Omit tax summaries and taxes already included in item prices.',
  'A deposit charge (Pfand, deposito) is a positive item; only a deposit return (Leergut, Pfandrückgabe) or a discount is negative.',
- `Return prices and the final total in ${currency} as numbers. Never convert amounts. Give the purchase date as YYYY-MM-DD, or an empty string if it is not printed. Interpret numeric dates as ${currency==='USD'?'month/day/year':'day/month/year'}.`,
+ `Return prices and the final total in ${currency} as numbers. Never convert amounts. Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.`,
  'Do not invent unreadable items. Return JSON only.'].join(' ');
 type Reading=z.infer<typeof extracted>;
 const cents=(n:number)=>Math.round(n*100);
