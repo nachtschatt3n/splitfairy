@@ -1,0 +1,68 @@
+wave,catalog,language,direction,stage
+0,en,English,ltr,baseline
+1,de,German,ltr,planned
+2,es,Spanish,ltr,planned
+2,fr,French,ltr,planned
+2,it,Italian,ltr,planned
+2,pt-PT,European Portuguese,ltr,planned
+3,pl,Polish,ltr,planned
+3,hu,Hungarian,ltr,planned
+3,sv,Swedish,ltr,planned
+3,fi,Finnish,ltr,planned
+4,bg,Bulgarian,ltr,planned
+4,hr,Croatian,ltr,planned
+4,cs,Czech,ltr,planned
+4,da,Danish,ltr,planned
+4,nl,Dutch,ltr,planned
+4,et,Estonian,ltr,planned
+4,el,Greek,ltr,planned
+5,ga,Irish,ltr,planned
+5,lv,Latvian,ltr,planned
+5,lt,Lithuanian,ltr,planned
+5,mt,Maltese,ltr,planned
+5,ro,Romanian,ltr,planned
+5,sk,Slovak,ltr,planned
+5,sl,Slovenian,ltr,planned
+6,is,Icelandic,ltr,planned
+6,nb,Norwegian Bokmål,ltr,planned
+6,nn,Norwegian Nynorsk,ltr,planned
+6,fo,Faroese,ltr,planned
+6,uk,Ukrainian,ltr,planned
+6,ru,Russian,ltr,planned
+6,be,Belarusian,ltr,planned
+6,ca,Catalan,ltr,planned
+6,lb,Luxembourgish,ltr,planned
+6,rm,Romansh,ltr,planned
+7,sr-Cyrl,Serbian Cyrillic,ltr,planned
+7,sr-Latn,Serbian Latin,ltr,planned
+7,bs-Latn,Bosnian Latin,ltr,planned
+7,cnr-Latn,Montenegrin Latin,ltr,planned
+7,cnr-Cyrl,Montenegrin Cyrillic,ltr,planned
+7,mk,Macedonian,ltr,planned
+7,sq,Albanian,ltr,planned
+7,tr,Turkish,ltr,planned
+7,ka,Georgian,ltr,planned
+7,hy,Armenian,ltr,planned
+7,az-Latn,Azerbaijani Latin,ltr,planned
+7,kk,Kazakh,ltr,planned
+8,cy,Welsh,ltr,planned
+8,eu,Basque,ltr,planned
+8,gl,Galician,ltr,planned
+8,gd,Scottish Gaelic,ltr,planned
+8,sco,Scots,ltr,planned
+8,br,Breton,ltr,planned
+8,co,Corsican,ltr,planned
+8,oc,Occitan,ltr,planned
+8,fy,West Frisian,ltr,planned
+8,se,Northern Sámi,ltr,planned
+9,sc,Sardinian,ltr,planned
+9,kw,Cornish,ltr,planned
+9,gv,Manx,ltr,planned
+9,nds,Low German,ltr,planned
+9,hsb,Upper Sorbian,ltr,planned
+9,dsb,Lower Sorbian,ltr,planned
+9,csb,Kashubian,ltr,planned
+9,fur,Friulian,ltr,planned
+9,lld,Ladin,ltr,planned
+9,scn,Sicilian,ltr,planned
+9,yi,Yiddish,rtl,planned

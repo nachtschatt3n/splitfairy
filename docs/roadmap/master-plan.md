@@ -13,3 +13,7 @@ Start at baf4b8f following v0.16.8. Each row is a candidate milestone. Stable ta
 | v1.0.0 | G01–02 integrated acceptance and production observation for 24 hours. Freeze features. | 3 | 16 | 1000000 | Claude + Grok / Antigravity |
 
 Original envelope 28 working days, 168 hours, 8.3M tokens plus 25% contingency. USD was added after estimation. Forecast an extra 1 day, 6 hours and 250k tokens for B13, subject to reconciliation. Never rewrite the baseline. Retain the SQLite, React, Dexie and Fastify stack. See [dependencies](dependencies.md) and [backlog](backlog.md).
+
+## After the v1.0 freeze
+
+The proposed [European localization plan](localization.md) starts with shared language infrastructure and a German pilot. It keeps existing milestones intact. Confirm version reservations before starting each wave.

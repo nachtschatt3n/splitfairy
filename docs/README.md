@@ -5,6 +5,7 @@ Begin with [AGENTS.md](../AGENTS.md), [current state](roadmap/current-state.md),
 ## Reference by task
 
 - Product work starts with [requirements](product/requirements.md) and [user journeys](product/user-journeys.md).
+- For language coverage see the [European localization plan](roadmap/localization.md) and [catalog register](roadmap/localization-locales.csv).
 - Server and web work share the [architecture](architecture/overview.md), [decisions](architecture/decisions/README.md), [API](architecture/api.md) and [domain](architecture/domain-model.md).
 - For money read [accounting](architecture/accounting.md) and [reference cases](testing/financial-reference-cases.md). For privacy read [permissions](security/permissions.md) and [isolation tests](testing/permission-matrix.md).
 - For devices read [offline sync](architecture/offline-sync.md), [receipt processing](architecture/receipt-processing.md) and [device tests](testing/device-matrix.md).
