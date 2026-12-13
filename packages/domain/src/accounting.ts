@@ -4,15 +4,33 @@ export type Weighted = {id:string;weight:number};
 export type Transfer = {from:string;to:string;amount:number};
 const validCents = (n:number) => Number.isSafeInteger(n) && Math.abs(n) <= 100_000_000;
 
+function decimalWeight(weight: number) {
+  const [mantissa, exponent = '0'] = weight.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: BigInt(whole + fraction), places: fraction.length - Number(exponent) };
+}
+
 export function splitWeighted(total:number,people:Weighted[]):Record<string,number>{
   if(!validCents(total) || !people.length || new Set(people.map(p=>p.id)).size!==people.length || people.some(p=>!p.id || !Number.isFinite(p.weight) || p.weight<0 || p.weight>100)) throw new Error('Invalid weighted split');
-  const weight=people.reduce((n,p)=>n+p.weight,0);
-  if(weight<=0) throw new Error('Split needs a positive weight');
-  const absolute=Math.abs(total);
-  const rows=people.map((p,index)=>{const raw=absolute*p.weight/weight;return {id:p.id,index,amount:Math.floor(raw),fraction:raw-Math.floor(raw)};});
-  let remainder=absolute-rows.reduce((n,r)=>n+r.amount,0);
-  for(const row of [...rows].sort((a,b)=>b.fraction-a.fraction || a.index-b.index)) if(remainder-->0) row.amount++;
-  return Object.fromEntries(rows.map(r=>[r.id,Math.sign(total)*r.amount]));
+  // Use a common decimal scale so mathematically tied remainders stay tied.
+  const decimal = people.map(person => decimalWeight(person.weight));
+  const scale = decimal.reduce((max, weight) => Math.max(max, weight.places), 0);
+  const scaled = decimal.map(weight => weight.digits * 10n ** BigInt(scale - weight.places));
+  const weight = scaled.reduce((sum, value) => sum + value, 0n);
+  if (weight === 0n) throw new Error('Split needs a positive weight');
+  const absolute = Math.abs(total);
+  const cents = BigInt(absolute);
+  const rows = people.map(({ id }, index) => {
+    const numerator = cents * scaled[index];
+    return { id, index, amount: Number(numerator / weight), remainder: numerator % weight };
+  });
+  const remaining = absolute - rows.reduce((sum, row) => sum + row.amount, 0);
+  const ranked = [...rows].sort((a, b) => {
+    if (a.remainder === b.remainder) return a.index - b.index;
+    return a.remainder > b.remainder ? -1 : 1;
+  });
+  for (const row of ranked.slice(0, remaining)) row.amount++;
+  return Object.fromEntries(rows.map(row => [row.id, Math.sign(total) * row.amount]));
 }
 
 export function allocateExpense(expense:{total:number;payers:{familyId:string;amount:number}[];splits:{amount:number;weights:Weighted[];fixed?:{familyId:string;amount:number}[];personFixed?:{personId:string;amount:number}[]}[]},people:{id:string;familyId:string}[]):Allocation[]{
