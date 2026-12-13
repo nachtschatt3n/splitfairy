@@ -32,6 +32,11 @@ type Api=(method:'GET'|'POST'|'PUT'|'DELETE',url:string,body?:unknown)=>Promise<
 const text=(value:unknown)=>({content:[{type:'text' as const,text:typeof value==='string'?value:JSON.stringify(value,null,2)}]});
 const fail=(message:string)=>({isError:true,content:[{type:'text' as const,text:message}]});
 
+function exactCents(amount:number){
+ const cents=Math.round(amount*100);
+ if(!Number.isSafeInteger(cents)||amount!==cents/100)throw new Error('Use whole cents');
+ return cents;
+}
 function tools(server:McpServer,api:Api,baseUrl:string){
  const trip=async(id:string):Promise<{trip:Trip;role:string}>=>api('GET',`/api/v1/trips/${encodeURIComponent(id)}`);
  const command=(tripId:string,entity:string,action:'save'|'delete',expectedVersion:number,value:unknown)=>api('POST',`/api/v1/trips/${encodeURIComponent(tripId)}/commands`,{mutationId:randomUUID(),entity,action,expectedVersion,value});
@@ -91,7 +96,7 @@ function tools(server:McpServer,api:Api,baseUrl:string){
    const view=await trip(input.trip_id),t=view.trip,currency=t.currency??'EUR';
    const amount=currency==='USD'?input.amount_usd:input.amount_eur;
    if(amount===undefined||(input.amount_usd!==undefined&&input.amount_eur!==undefined))throw new Error('Provide only the amount in '+currency);
-   const total=Math.round(amount*100);
+   const total=exactCents(amount);
    if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
    let weights:{id:string;weight:number}[]=[],fixed:{familyId:string;amount:number}[]=[],personFixed:{personId:string;amount:number}[]=[];
@@ -102,8 +107,8 @@ function tools(server:McpServer,api:Api,baseUrl:string){
    else if(mode==='equal'){const chosen=input.split?.people?.length?input.split.people.map(p=>find(t.people,p,'person')):t.people;weights=chosen.map(p=>({id:p.id,weight:1}));}
    else if(mode==='shares'){weights=values.length?values.map(v=>({id:v.person.id,weight:v.value})):t.people.map(p=>({id:p.id,weight:p.weight}));}
    else if(mode==='percent'){const sum=values.reduce((n,v)=>n+v.value,0);if(Math.abs(sum-100)>.001)throw new Error(`Percentages add up to ${sum}, not 100`);weights=values.map(v=>({id:v.person.id,weight:v.value}));}
-   else if(mode==='exact'){personFixed=values.map(v=>({personId:v.person.id,amount:Math.round(v.value*100)*sign}));if(personFixed.reduce((n,f)=>n+Math.abs(f.amount),0)!==abs)throw new Error('Exact amounts must add up to the total');}
-   else if(mode==='adjust'){weights=t.people.map(p=>({id:p.id,weight:1}));personFixed=values.map(v=>({personId:v.person.id,amount:Math.round(v.value*100)*sign}));}
+   else if(mode==='exact'){personFixed=values.map(v=>({personId:v.person.id,amount:exactCents(v.value)*sign}));if(personFixed.reduce((n,f)=>n+Math.abs(f.amount),0)!==abs)throw new Error('Exact amounts must add up to the total');}
+   else if(mode==='adjust'){weights=t.people.map(p=>({id:p.id,weight:1}));personFixed=values.map(v=>({personId:v.person.id,amount:exactCents(v.value)*sign}));}
    const id=randomUUID(),date=input.date??localDay();
    const next=await command(input.trip_id,'expense','save',0,{id,title:input.title,date,category:input.category,total,payers:[{familyId:payer.id,amount:total}],
     lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0});
@@ -124,13 +129,12 @@ function tools(server:McpServer,api:Api,baseUrl:string){
 }
 
 /** Registers POST /mcp (stateless Streamable HTTP; one server per request, bound to the caller's token). */
-export function registerMcp(app:FastifyInstance){
+export function registerMcp(app:FastifyInstance,origin:string){
  app.post('/mcp',{config:{rateLimit:{max:240,timeWindow:'1 minute'}}},async(request,reply)=>{
   const authorization=request.headers.authorization;
   if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization)){reply.header('WWW-Authenticate','Bearer').status(401);return {error:'Use a personal access token: Authorization: Bearer sfp_…'};}
   const check=await app.inject({method:'GET',url:'/api/v1/me',headers:{authorization}});
   if(check.statusCode!==200||!check.json()){reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401);return {error:'Invalid or revoked access token'};}
-  const host=request.headers['x-forwarded-host']??request.headers.host,proto=request.headers['x-forwarded-proto']??request.protocol;
   const api:Api=async(method,url,body)=>{
    const res=await app.inject({method,url,headers:{authorization,...(body!==undefined?{'content-type':'application/json'}:{})},payload:body===undefined?undefined:JSON.stringify(body)});
    const data=res.body?JSON.parse(res.body):null;
@@ -138,7 +142,7 @@ export function registerMcp(app:FastifyInstance){
    return data;
   };
   const server=new McpServer({name:'splitfairy',version:'1.0.0'},{instructions:'Splitfairy: shared trips, plans and fair expense splitting between families. Start with list_trips, then get_trip for ids. Confirm with the user before deleting or voiding anything.'});
-  tools(server,api,`${proto}://${host}`);
+  tools(server,api,origin);
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   reply.hijack();
   reply.raw.on('close',()=>{void transport.close();void server.close();});

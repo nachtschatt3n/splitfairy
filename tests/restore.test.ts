@@ -11,7 +11,7 @@ import { createBackup } from '../scripts/backup.js';
 import { restoreBackup } from '../scripts/restore.js';
 
 const organizer = {id:'owner',email:'owner@example.invalid',name:'Owner',admin:true};
-const outsider = {id:'outsider',email:'outsider@example.invalid',name:'Outsider',admin:true};
+const outsider = {id:'outsider',email:'outsider@example.invalid',name:'Outsider',admin:false};
 const sql = 'splitfairy.sqlite';
 let work: string;
 let data: string;

@@ -368,7 +368,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
  if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl??'http://192.168.30.111:11434',config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
- registerMcp(app);
+ registerMcp(app,origin);
  // Weekly settle-up reminders after a trip ended: checked every hour (sent in the daytime, once a week per family).
  if(config.startWorker!==false){
   const remind=()=>sendSettleReminders(config.store,config.sendMail,origin,{timeZone:config.timeZone}).then(sent=>{for(const s of sent)app.log.info({recipients:s.to.length},'settle reminder sent');}).catch(error=>app.log.error('settle reminders failed'));

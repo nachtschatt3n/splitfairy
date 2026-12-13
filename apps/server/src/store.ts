@@ -350,6 +350,60 @@ export class Store{
   this.db.prepare('DELETE FROM auth_throttle WHERE window_start<?').run(now-3600_000);
   this.db.prepare('DELETE FROM mutations WHERE created<? AND NOT EXISTS (SELECT 1 FROM repayment_mutations r WHERE r.id=mutations.id)').run(now-180*86400_000);
  }
+ private prepareExpense(actor:User,role:Role,trip:Trip,value:unknown,old?:Expense):Expense{
+  const tripId=trip.id;
+  const e=expenseSchema.parse(value);
+  if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
+  if(old&&old.status!=='draft'&&e.status==='draft')throw new InputError('Posted and void expenses cannot return to draft');
+  if(e.status==='void'&&!old)throw new InputError('Cannot void a new expense');
+  for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
+  if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
+  if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
+  const unchanged=old&&sameExpenseSplit(old,e);
+  if((e.status==='void'||old?.status==='void')&&(!unchanged||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
+   throw new InputError('Void or restore without changing the amount, payers or split');
+  }
+  // Only a new split needs today's participants. Historic assignments can outlive an event edit.
+  if(!unchanged)for(const line of e.lines)for(const split of line.splits){
+   if(split.eventId){const event=trip.events.find(e=>e.id===split.eventId);if(!event||event.version!==split.eventVersion)throw new ConflictError('Event participants changed; review split again');
+    if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
+   for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
+  }
+  if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
+  for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
+  if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');
+  for(const id of e.receiptIds){
+   const receipt=trip.receipts.find(r=>r.id===id);
+   const linkedHere=!!old&&receipt?.expenseId===e.id;
+   if(!receipt||(!linkedHere&&receipt.status!=='review'))throw new InputError('Receipt is not ready for review');
+   if(!old&&receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
+  }
+  let allocations:Expense['allocations'];
+  if(unchanged){
+   // Only trust the server snapshot, including when a person now belongs to a different wallet.
+   allocations=old.allocations;
+   if(old.status==='void'&&!allocations?.length){
+    const row=this.db.prepare(`SELECT data FROM expense_revisions WHERE trip_id=? AND expense_id=?
+     AND version<? AND json_extract(data,'$.status')<>'void' ORDER BY version DESC LIMIT 1`).get(tripId,e.id,old.version) as {data:string}|undefined;
+    const prior:Expense|undefined=row&&JSON.parse(row.data);
+    if(!prior||!sameExpenseSplit(prior,e))throw new InputError('Historical split cannot be verified');
+    allocations=prior.allocations;
+   }
+   if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||!trip.families.some(f=>f.id===a.familyId))||
+      allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('Invalid historical allocations');
+  }else{
+   try{allocations=allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
+   catch(error){throw new InputError(error instanceof Error?error.message:'Invalid split');}
+  }
+  for(const id of e.receiptIds){
+   const receipt=trip.receipts.find(r=>r.id===id)!;
+   // A voided expense releases its receipt back to the inbox so it can be posted again correctly.
+   const next=e.status==='void'?{status:'review' as const,expenseId:null}:{status:'posted' as const,expenseId:e.id};
+   if(receipt.status!==next.status||receipt.expenseId!==next.expenseId){Object.assign(receipt,next);receipt.version++;}
+  }
+  if(old)this.recordRevision(tripId,old,actor);
+  return {...e,allocations,authorId:old?.authorId??actor.id};
+ }
  mutate(actor:User,tripId:string,raw:Command):Trip{
   const command=commandSchema.parse(raw);const role=this.writeRole(actor,tripId);
   if(['family','person','trip'].includes(command.entity)&&role!=='organizer')throw new AccessError();
@@ -430,63 +484,26 @@ export class Store{
        if(!parsed.route.length&&parsed.transportId)parsed.route=[parsed.transportId];
        for(const t of parsed.route)if(!(trip.transport??[]).some(x=>x.id===t))throw new InputError('Unknown transport');
        parsed.transportId=parsed.route[0]??null;break;}
-      case 'stay':parsed=staySchema.parse(value);for(const g of parsed.guests)if(!trip.people.some(x=>x.id===g.id))throw new InputError('Unknown guest');for(const e of parsed.schedule){if(e.familyId&&!trip.families.some(f=>f.id===e.familyId))throw new InputError('Unknown family in arrivals');if(e.personId&&!trip.people.some(p=>p.id===e.personId))throw new InputError('Unknown person in arrivals');}if(parsed.expenseId&&!trip.expenses.some(e=>e.id===parsed.expenseId))throw new InputError('Unknown booking cost');break;
+      case 'stay':parsed=staySchema.parse(value);for(const g of parsed.guests)if(!trip.people.some(x=>x.id===g.id))throw new InputError('Unknown guest');for(const e of parsed.schedule){if(e.familyId&&!trip.families.some(f=>f.id===e.familyId))throw new InputError('Unknown family in arrivals');if(e.personId&&!trip.people.some(p=>p.id===e.personId))throw new InputError('Unknown person in arrivals');}
+       if(value.bookingExpense!==undefined){
+        const cost=expenseSchema.parse(value.bookingExpense);
+        const prior=trip.expenses.find(e=>e.id===cost.id);
+        if((prior?.version??0)!==cost.version)throw new ConflictError('Booking cost changed');
+        if(cost.category!=='stay'||cost.receiptIds.length||cost.status==='draft'||
+          (prior&&old?.expenseId!==prior.id)||
+          (!prior&&old?.expenseId&&trip.expenses.some(e=>e.id===old.expenseId&&e.status==='posted'))||
+          (cost.status==='posted'?parsed.expenseId!==cost.id:(!prior||parsed.expenseId!==null)))
+         throw new InputError('Invalid booking cost link');
+        const updated=this.prepareExpense(actor,role,trip,cost,prior);
+        updated.version=(prior?.version??0)+1;
+        if(prior)trip.expenses[trip.expenses.indexOf(prior)]=updated;
+        else trip.expenses.push(updated);
+       }
+       if(parsed.expenseId&&!trip.expenses.some(e=>e.id===parsed.expenseId))throw new InputError('Unknown booking cost');break;
       case 'leg':parsed=legSchema.parse(value);if(!(trip.transport??[]).some(t=>t.id===parsed.transportId))throw new InputError('Unknown car or flight');for(const p of parsed.people)if(!trip.people.some(x=>x.id===p))throw new InputError('Unknown traveller');break;
       case 'transport':parsed=transportSchema.parse(value);if(parsed.familyId&&!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('Unknown family');break;
       case 'shopping':{parsed=shoppingSchema.parse(value);const ev=parsed.eventId?trip.events.find(e=>e.id===parsed.eventId):null;if(parsed.eventId&&!ev)throw new InputError('Unknown event');if(ev?.kind==='restaurant')throw new InputError('Restaurants have no shopping list');if(parsed.buyerId&&!trip.families.some(f=>f.id===parsed.buyerId))throw new InputError('Unknown family');if(!parsed.done)parsed.boughtBy=null;if(parsed.boughtBy&&!trip.families.some(f=>f.id===parsed.boughtBy))throw new InputError('Unknown family');break;}
-      case 'expense':{
-       const e=expenseSchema.parse(value);
-       if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
-       if(old&&old.status!=='draft'&&e.status==='draft')throw new InputError('Posted and void expenses cannot return to draft');
-       if(e.status==='void'&&!old)throw new InputError('Cannot void a new expense');
-       for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
-       if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
-       if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
-       const unchanged=old&&sameExpenseSplit(old,e);
-       if((e.status==='void'||old?.status==='void')&&(!unchanged||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
-        throw new InputError('Void or restore without changing the amount, payers or split');
-       }
-       // Only a new split needs today's participants. Historic assignments can outlive an event edit.
-       if(!unchanged)for(const line of e.lines)for(const split of line.splits){
-        if(split.eventId){const event=trip.events.find(e=>e.id===split.eventId);if(!event||event.version!==split.eventVersion)throw new ConflictError('Event participants changed; review split again');
-         if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
-        for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
-       }
-       if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
-       for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
-       if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');
-       for(const id of e.receiptIds){
-        const receipt=trip.receipts.find(r=>r.id===id);
-        const linkedHere=!!old&&receipt?.expenseId===e.id;
-        if(!receipt||(!linkedHere&&receipt.status!=='review'))throw new InputError('Receipt is not ready for review');
-        if(!old&&receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-       }
-       let allocations:Expense['allocations'];
-       if(unchanged){
-        // Only trust the server snapshot, including when a person now belongs to a different wallet.
-        allocations=old.allocations;
-        if(old.status==='void'&&!allocations?.length){
-         const row=this.db.prepare(`SELECT data FROM expense_revisions WHERE trip_id=? AND expense_id=?
-          AND version<? AND json_extract(data,'$.status')<>'void' ORDER BY version DESC LIMIT 1`).get(tripId,e.id,old.version) as {data:string}|undefined;
-         const prior:Expense|undefined=row&&JSON.parse(row.data);
-         if(!prior||!sameExpenseSplit(prior,e))throw new InputError('Historical split cannot be verified');
-         allocations=prior.allocations;
-        }
-        if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||!trip.families.some(f=>f.id===a.familyId))||
-           allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('Invalid historical allocations');
-       }else{
-        try{allocations=allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
-        catch(error){throw new InputError(error instanceof Error?error.message:'Invalid split');}
-       }
-       for(const id of e.receiptIds){
-        const receipt=trip.receipts.find(r=>r.id===id)!;
-        // A voided expense releases its receipt back to the inbox so it can be posted again correctly.
-        const next=e.status==='void'?{status:'review' as const,expenseId:null}:{status:'posted' as const,expenseId:e.id};
-        if(receipt.status!==next.status||receipt.expenseId!==next.expenseId){Object.assign(receipt,next);receipt.version++;}
-       }
-       if(old)this.recordRevision(tripId,old,actor);
-       parsed={...e,allocations,authorId:old?.authorId??actor.id};break;
-      }
+      case 'expense':parsed=this.prepareExpense(actor,role,trip,value,old);break;
       case 'payment':{
        if(!old&&!settleStatus(trip,localDay()).valid)throw new InputError('Invalid balances must be resolved before repayment');
        if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();const p=paymentSchema.parse(value);if(!trip.families.some(f=>f.id===p.from)||!trip.families.some(f=>f.id===p.to)||p.from===p.to)throw new InputError('Invalid repayment');

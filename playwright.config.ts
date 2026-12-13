@@ -2,7 +2,7 @@ import {defineConfig,devices} from '@playwright/test';
 import {E2E_ENV,E2E_PORT,OLLAMA_PORT} from './tests/e2e/env.js';
 // Two layers: fast UI tests against the Vite dev server with a mocked API (tests/browser),
 // and real-server tests of whole flows and UX rules on phone and desktop (tests/e2e).
-const real={testDir:'tests/e2e',use:{baseURL:`http://127.0.0.1:${E2E_PORT}`,locale:'en-GB',timezoneId:'Europe/Berlin',trace:'retain-on-failure' as const,screenshot:'only-on-failure' as const}};
+const real={testDir:'tests/e2e',use:{baseURL:`http://127.0.0.1:${E2E_PORT}`,locale:'en-GB',timezoneId:'Europe/Berlin',trace:'off' as const,screenshot:'only-on-failure' as const}};
 export default defineConfig({
  retries:process.env.CI?1:0,
  reporter:process.env.CI?[['list'],['html',{open:'never'}]]:'list',
