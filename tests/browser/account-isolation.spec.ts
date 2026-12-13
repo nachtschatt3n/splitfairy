@@ -136,6 +136,7 @@ test('expired replay preserves the original outbox and uses account headers afte
   expect(state.reads.at(-1)).toBe(other.id);
   expect(await page.evaluate(key => localStorage.getItem(key), trustKey)).toBeNull();
   expect(await readLocalRecords(page, 'outbox')).toBe(1);
+  expect(await readLocalRecords(page, 'snapshots')).toBe(0);
 });
 
 test('a late response for the same trip cannot replace the new account’s view', async ({ page }) => {

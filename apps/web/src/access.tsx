@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api,type Invitation} from './api.js';
-import {clearOffline,localDb,saveTrip,trusted,trustedKey,unsyncedCount} from './offline.js';
+import {clearOffline,localDb,saveTrip,trusted,trustedKey,lastTripKey} from './offline.js';
 import type {TripView} from '../../../packages/domain/src/model.js';
 
 export function Invitations({reload}:{reload:()=>Promise<void>}){
@@ -31,21 +31,29 @@ export function Invitations({reload}:{reload:()=>Promise<void>}){
 
 export function DeviceSettings({view}:{view:TripView}){
  const [enabled,setEnabled]=useState(trusted),[error,setError]=useState('');
+ useEffect(()=>{
+  const update=()=>setEnabled(trusted());
+  window.addEventListener('storage',update);
+  return()=>window.removeEventListener('storage',update);
+ },[]);
  async function change(on:boolean){
   try{
    if(on){
-    await saveTrip(view);
-    localStorage.setItem(trustedKey,localDb.owner);
+    const owner=localStorage.getItem(trustedKey);
+    if(owner&&owner!==localDb.owner)throw new Error('The active account changed. Reload this page.');
+    const db=localDb;
+    localStorage.setItem(trustedKey,db.owner);
+    try{await saveTrip(view);}
+    catch(e){if(db===localDb&&trusted())localStorage.removeItem(trustedKey);throw e;}
+    if(db===localDb&&trusted())localStorage.setItem(lastTripKey(),view.trip.id);
    }else{
-    if(await unsyncedCount())throw new Error('Sync all changes before switching off offline access.');
-    localStorage.removeItem(trustedKey);
-    await clearOffline();
+    await clearOffline(true);
    }
    setEnabled(on);setError('');
   }catch(e){setError(e instanceof Error?e.message:'Could not update this device.');}
  }
  return <div className="settings-block"><h3>This device</h3>
   <label className="check-label"><input type="checkbox" checked={enabled} onChange={e=>void change(e.target.checked)}/>Allow offline access on this personal device</label>
-  <p>Leave off on shared devices. Saved trips stay accessible offline until you sign out or reconnect after access is removed.</p>
+  <p>Leave off on shared devices. Switching off deletes saved receipt drafts. After a session expires, sign back in and enable this setting again to recover pending work. Saved trips stay accessible offline until you sign out or reconnect after access is removed.</p>
   {error&&<p role="alert">{error}</p>}</div>;
 }

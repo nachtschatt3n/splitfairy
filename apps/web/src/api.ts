@@ -7,7 +7,7 @@ let account='';
 export function bindAccount(id:string){account=id;}
 async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Promise<T>{
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
- const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&path.startsWith('/trips'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
+ const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  const result=await response.json().catch(()=>({error:response.status>=500?'The server could not finish this right now. Please try again in a few minutes.':'Unexpected answer from the server. Please try again.'}));
  if(!response.ok)throw new ApiError(result.error??'Request failed',response.status);

@@ -46,7 +46,7 @@ let lastSeq=0,rejectedPhotos=0;
 /** Photos parked because the server refused them since the last call; lets the UI tell the user once. */
 export function takeRejectedPhotos(){const n=rejectedPhotos;rejectedPhotos=0;return n;}
 /** Everything still only on this device, across all trips. */
-export async function unsyncedCount(includeReceiptDrafts=false){if(!trusted())return 0;return (await localDb.outbox.count())+(await localDb.photos.count())+(includeReceiptDrafts?await localDb.receiptDrafts.count():0);}
+export async function unsyncedCount(includeReceiptDrafts=false){const db=localDb;if(!db?.owner)return 0;return (await db.outbox.count())+(await db.photos.count())+(includeReceiptDrafts?await db.receiptDrafts.count():0);}
 /** Shrinks camera photos before storing or sending them: receipts stay legible at 2000px. */
 export async function shrinkPhoto(file:File):Promise<File>{
  try{
@@ -73,6 +73,7 @@ export async function saveTrip(view:TripView){
  const db=localDb,trip=view.trip;
  const versions=new Map(trip.archived||view.role==='viewer'?[]:trip.receipts.filter(r=>r.status==='review').map(r=>[r.id,r.version]));
  await db.transaction('rw',db.snapshots,db.receiptDrafts,async()=>{
+  if(db!==localDb||!trusted())throw new SessionExpired();
   await db.snapshots.put({id:trip.id,view});
   await db.receiptDrafts.where('tripId').equals(trip.id).filter(r=>versions.get(r.receiptId)!==r.version).delete();
  });
@@ -105,9 +106,9 @@ export function receiptDraftStorage(tripId:string,receiptId:string,version:numbe
   },
  };
 }
-export async function queue(tripId:string,command:Command){if(!trusted())throw new Error('Offline saving requires a personal device.');await localDb.outbox.put({id:command.mutationId,tripId,command,state:'pending',seq:nextSeq()});}
+export async function queue(tripId:string,command:Command){if(!trusted())throw new Error('Offline saving requires a personal device.');const db=localDb;await db.transaction('rw',db.outbox,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.outbox.put({id:command.mutationId,tripId,command,state:'pending',seq:nextSeq()});});}
 export async function pendingFor(tripId:string){if(!trusted())return [];return replayOrder(await localDb.outbox.where('tripId').equals(tripId).toArray());}
-export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new Error('Reconnect to upload on a shared device.');await localDb.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});}
+export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new Error('Reconnect to upload on a shared device.');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});});}
 export async function photoCount(tripId:string){if(!trusted())return 0;return localDb.photos.where('tripId').equals(tripId).count();}
 const running=new Map<string,Promise<TripView>>();
 /** Replays queued photos and edits, then returns the server state with anything still unsynced laid over it. */
@@ -128,7 +129,7 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
   for(const photo of photos){check();if(photo.error)continue;
    try{await api.receipt(tripId,photo.file,photo.id,photo.more??[],db.owner);check();await db.photos.delete(photo.id);}
    // A photo the server refuses (unreadable, too large) must not hold back every later edit.
-   catch(error){if(classifyFailure(error)!=='rejected'||(error instanceof ApiError&&error.status===403))throw error;await db.photos.update(photo.id,{error:(error as Error).message});rejectedPhotos++;}
+   catch(error){if(!['conflict','rejected'].includes(classifyFailure(error)))throw error;check();await db.photos.update(photo.id,{error:(error as Error).message});rejectedPhotos++;}
   }
   check();for(const entry of await pendingFor(tripId)){
    check();if(entry.state!=='pending')continue;
@@ -140,7 +141,27 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
    }
   }
   check();const latest=await api.trip(tripId);check();await saveTrip(latest);
-  return {...latest,trip:overlay(latest.trip,(await pendingFor(tripId)).filter(e=>e.state==='pending').map(e=>e.command))};
+  check();
+  const remaining=replayOrder(await db.outbox.where('tripId').equals(tripId).toArray());
+  check();
+  return {...latest,trip:overlay(latest.trip,remaining.filter(e=>e.state==='pending').map(e=>e.command))};
  }catch(error){if(classifyFailure(error)==='signed-out')throw new SessionExpired();throw error;}
 }
-export async function clearOffline(){const db=localDb;await db.transaction('rw',db.snapshots,db.outbox,db.photos,db.receiptDrafts,async()=>{await db.snapshots.clear();await db.outbox.clear();await db.photos.clear();await db.receiptDrafts.clear();});}
+// Expiry locks the account. Keep only unfinished work until the owner returns.
+export async function lockDevice(owner:string){
+ if(!owner||localStorage.getItem(trustedKey)!==owner)return;
+ localStorage.removeItem(trustedKey);
+ localStorage.removeItem('splitfairy-last-trip:'+owner);
+ const db=localDb?.owner===owner?localDb:new OfflineDb(owner);
+ try{await db.snapshots.clear();}finally{if(db!==localDb)db.close();}
+}
+export async function clearOffline(disabling=false){
+ const db=localDb;
+ await db.transaction('rw',db.snapshots,db.outbox,db.photos,db.receiptDrafts,async()=>{
+  if(disabling&&(await db.outbox.count()||await db.photos.count()))throw new Error('Sync all changes before switching off offline access.');
+  if(db!==localDb||(disabling&&!trusted()))throw new SessionExpired();
+  if(trusted())localStorage.removeItem(trustedKey);
+  localStorage.removeItem(lastTripKey());
+  await db.snapshots.clear();await db.outbox.clear();await db.photos.clear();await db.receiptDrafts.clear();
+ });
+}
