@@ -1,5 +1,5 @@
 // Run directly under Node 24 in CI. No candidate code or dependencies are needed.
-import { createPublicKey, verify } from 'node:crypto'
+import { createHash, createPublicKey, verify } from 'node:crypto'
 
 function requireGate(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new GateError(reason)
@@ -73,6 +73,14 @@ function validate() {
   requireGate(Array.isArray(record.blockers) && record.blockers.length === 0, 'Unresolved blockers')
   requireGate(record.codeReview === 'approved' && record.securityReview === 'approved' &&
     record.acceptance === 'passed' && matches(record.evidenceDigest, digest), 'Missing review or acceptance evidence')
+  const manifestBytes = process.env.RELEASE_MANIFEST
+  requireGate(manifestBytes && record.evidenceDigest === 'sha256:' + createHash('sha256').update(manifestBytes).digest('hex'),
+    'Missing or changed evidence manifest')
+  const manifest: unknown = JSON.parse(manifestBytes)
+  fields(manifest, 'commit digest authors bundleDigest')
+  requireGate(manifest.commit === record.commit && manifest.digest === record.digest &&
+    JSON.stringify(manifest.authors) === JSON.stringify(record.authors) && matches(manifest.bundleDigest, digest),
+    'Evidence manifest does not match candidate or authors')
   requireGate((record.migration === 'tested' || record.migration === 'not-applicable') &&
     record.backupRestore === 'passed' && record.rollback === 'passed', 'Incomplete recovery evidence')
   const { spend } = record

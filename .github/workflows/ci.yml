@@ -141,6 +141,7 @@ jobs:
           echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
       - name: Verify independent release approvals
         env:
+          RELEASE_MANIFEST: ${{ secrets.RELEASE_MANIFEST }}
           RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}
           RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
           RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}

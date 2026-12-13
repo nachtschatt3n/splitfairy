@@ -21,7 +21,7 @@ Configure the protected `release` environment secret `RELEASE_REVOKED_DIGESTS` a
 ## Prepare and sign a candidate
 
 1. Wait for main CI success. Get the full commit SHA and the top-level digest of `ghcr.io/nachtschatt3n/splitfairy:sha-<commit>` from the main build. Confirm the registry agrees. Choose the authorized version. Independently confirm the GitHub repository's numeric ID, for example using `gh api repos/OWNER/REPOSITORY --jq .id`. Sign it as a decimal string. The gate checks the [GitHub Actions repository ID and full tag ref](https://docs.github.com/en/actions/reference/workflows-and-actions/variables).
-2. Keep the private evidence bundle outside Git. Include authors, independent reviews and finding dispositions, acceptance results, migration applicability and tests, backup and restore checks, rollback rehearsal, estimated and actual spend with variances, and release approval. Hash the fixed bundle bytes with SHA-256. Reviewers independently check the bundle, its hash, the candidate and the complete author list. The verifier checks signed assertions, identity separation and binding. It cannot establish the truth of private records or detect omitted authors.
+2. Keep the private evidence bundle outside Git. Include authors, independent reviews and finding dispositions, acceptance results, migration applicability and tests, backup and restore checks, rollback rehearsal, estimated and actual spend with variances, and release approval. Hash the fixed bundle bytes with SHA-256. A separate operator checks the authors against the commit history and identity records. Prepare a compact JSON manifest containing exactly `commit`, `digest`, `authors` (in signed order) and `bundleDigest` (the private bundle SHA-256 prefixed by `sha256:`). Save its UTF-8 bytes without a trailing newline as manifest.json and set the protected environment secret `RELEASE_MANIFEST` to those bytes. Put the SHA-256 of manifest.json, prefixed by `sha256:`, into `evidenceDigest`. CI rehashes the manifest and compares its authors, image digest and commit. Reviewers independently check the bundle, its hash, the candidate and the complete author list. The verifier checks signed assertions, identity separation and binding. It cannot establish the truth of private records or detect omitted authors.
 3. Prepare `draft.json` outside Git. Replace placeholders with real values only after the work passes. An empty blockers array records zero unresolved blockers. Use `not-applicable` for migration only with a documented reason. Minutes and tokens are nonnegative integers. If unavailable, record `"unavailable: <specific reason>"` in the affected field and obtain explicit spend approval.
 
 ```json
@@ -66,6 +66,7 @@ const signatures = Object.fromEntries(['code', 'security', 'release'].map(role =
 console.log(JSON.stringify({ payload, signatures }))
 JS
 export RELEASE_EVIDENCE="$(cat envelope.json)" RELEASE_TRUST="$(cat trust.json)"
+export RELEASE_MANIFEST="$(cat manifest.json)"
 export RELEASE_REVOKED_DIGESTS="$(cat revocations.json)"
 ```
 

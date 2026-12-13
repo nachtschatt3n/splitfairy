@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -14,6 +14,7 @@ const digest = 'sha256:' + 'b'.repeat(64)
 const tag = 'v1.2.3'
 const now = Math.floor(Date.now() / 1000)
 const repositoryId = '123456789'
+const manifest = JSON.stringify({commit,digest,authors:['builder'],bundleDigest:'sha256:'+'c'.repeat(64)})
 const evidence = {
   schema: 'splitfairy-release-v2', commit, digest, tag,
   repositoryId, issuedAt: now - 60, expiresAt: now + 3600,
@@ -21,7 +22,7 @@ const evidence = {
   codeReview: 'approved', securityReview: 'approved', acceptance: 'passed',
   migration: 'tested', backupRestore: 'passed', rollback: 'passed',
   spend: { minutes: 25, tokens: 6500, approved: true },
-  evidenceDigest: 'sha256:' + 'c'.repeat(64),
+  evidenceDigest: 'sha256:' + createHash('sha256').update(manifest).digest('hex'),
 }
 function signed(changes = {}) {
   const payload = JSON.stringify({ ...evidence, ...changes })
@@ -33,7 +34,7 @@ function gate(envelope = signed(), keys = trust, env = {}) {
   return spawnSync(process.execPath, ['scripts/engineering/release-gate.ts'], {
     env: {
       GITHUB_REF_TYPE: 'tag', GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY_ID: repositoryId,
-      RELEASE_REVOKED_DIGESTS: '[]',
+      RELEASE_MANIFEST: manifest, RELEASE_REVOKED_DIGESTS: '[]',
       GITHUB_SHA: commit, GITHUB_REF_NAME: tag, IMAGE_DIGEST: digest,
       RELEASE_TRUST: JSON.stringify(keys), RELEASE_EVIDENCE: JSON.stringify(envelope), ...env,
     }, encoding: 'utf8',
@@ -56,7 +57,7 @@ describe('release promotion', () => {
     { codeReview: 'pending' }, { securityReview: 'rejected' }, { acceptance: 'failed' },
     { migration: undefined }, { backupRestore: 'pending' }, { rollback: 'untested' },
     { spend: {} }, { spend: { ...evidence.spend, approved: false } },
-    { spend: { ...evidence.spend, tokens: -1 } }, { evidenceDigest: 'placeholder' },
+    { spend: { ...evidence.spend, tokens: -1 } }, { evidenceDigest: 'placeholder' }, { authors: ['other-builder'] },
     { unexpected: true },
   ])('rejects signed incomplete or mismatched evidence %j', changes => {
     expect(gate(signed(changes)).status).toBe(1)
@@ -68,6 +69,8 @@ describe('release promotion', () => {
     { GITHUB_REF: 'refs/heads/' + tag },
     { GITHUB_REF: 'refs/tags/v1.2.4' },
     { GITHUB_REPOSITORY_ID: '999' },
+    { RELEASE_MANIFEST: '' },
+    { RELEASE_MANIFEST: manifest + ' ' },
     { RELEASE_REVOKED_DIGESTS: JSON.stringify([digest]) },
     { RELEASE_REVOKED_DIGESTS: '["malformed"]' },
     { RELEASE_REVOKED_DIGESTS: '{}' },
