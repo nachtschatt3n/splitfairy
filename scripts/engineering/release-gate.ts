@@ -77,7 +77,10 @@ function validate() {
   requireGate(manifestBytes && record.evidenceDigest === 'sha256:' + createHash('sha256').update(manifestBytes).digest('hex'),
     'Missing or changed evidence manifest')
   const manifest: unknown = JSON.parse(manifestBytes)
-  fields(manifest, 'commit digest authors bundleDigest')
+  fields(manifest, 'verifier commit digest authors bundleDigest')
+  requireGate(matches(manifest.verifier, /^[a-f0-9]{40}$/) && manifest.verifier === process.env.VERIFIER_SHA,
+    'Protected verifier has changed')
+  requireGate(record.digest === process.env.TESTED_DIGEST, 'Image differs from successful smoke test')
   requireGate(manifest.commit === record.commit && manifest.digest === record.digest &&
     JSON.stringify(manifest.authors) === JSON.stringify(record.authors) && matches(manifest.bundleDigest, digest),
     'Evidence manifest does not match candidate or authors')

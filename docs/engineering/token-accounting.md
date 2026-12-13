@@ -54,11 +54,8 @@ npm run metrics:collect -- /path/to/private-record.json
 
 Retrying an identical record is safe. A conflicting record for the same provider
 and session is rejected. Coordinate an intentional correction with the ledger
-owner to preserve its provenance. A collector acquires a directory lock before
-reading and replacing the ledger. Retry if another import holds the lock.
-After an interrupted import, remove a stale `usage.json.lock` directory only
-after confirming no collector is running.
+owner to preserve its provenance. Record a new attempt as its own session with `retryOf` set to the previous session ID. Include failed and cancelled attempts even when usage is unavailable.
 
-For a separate private ledger, pass its path as the second argument. Keep its
-parent directory outside Git or under the ignored `data/` directory.
-For parallel work, set SF_USAGE_LEDGER to the same absolute private ledger path in every worktree. A stale .lock directory requires verifying that no writer remains before manual recovery.
+The collector uses Linux `flock` on a shared local filesystem. A process exit releases the lock, including after an interrupted import. Leave the persistent lock file in place. Retry a busy import and check the ledger before resubmitting. For a legacy lock directory, first stop all writers, confirm the directory is empty and use `rmdir` before restarting collectors. Never mix legacy and current collectors.
+
+For a separate private ledger, pass its path as the second argument. Keep its parent directory outside Git or under the ignored `data/` directory. For parallel work, set SF_USAGE_LEDGER to the same absolute private ledger path in every worktree.

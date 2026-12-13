@@ -1,9 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  collectUsage, parseEstimate, parseUsage, readLedger, releaseReport, scorecard, summarize,
+  collectUsage, reportInputs, parseEstimate, parseUsage, readLedger, releaseReport, scorecard, summarize,
 } from '../scripts/engineering/metrics.js';
 
 const estimate = parseEstimate({ release: 'v0.16.9', hours: 2, workingDays: 1, tokens: 100 });
@@ -97,3 +98,20 @@ describe('engineering usage metrics', () => {
     expect(report).not.toContain('H09');
   });
 });
+
+it('requires explicit release estimates and counts cancelled retry sessions exactly once',()=>{
+  expect(()=>reportInputs([])).toThrow()
+  const retry=parseUsage({...first,status:'cancelled',session:'retry',retryOf:first.session})
+  expect(summarize(estimate,[parseUsage(first),retry,retry])).toMatchObject({cancelledSessions:1,retrySessions:1})
+})
+
+it('recovers the ledger after a lock owner exits without removing the lock file',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'splitfairy-metrics-'))
+  const ledger=join(directory,'usage.json')
+  try {
+    const abandoned=spawnSync('flock',[ledger+'.lock','sh','-c','kill -KILL $$'])
+    expect(abandoned.status).toBe(137)
+    expect(collectUsage(ledger,parseUsage(first))).toBe('added')
+    expect(readLedger(ledger)).toEqual([parseUsage(first)])
+  } finally { rmSync(directory,{recursive:true,force:true}) }
+})

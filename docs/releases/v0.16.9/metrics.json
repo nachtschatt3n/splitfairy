@@ -5,11 +5,15 @@
   "actualTokens": null,
   "actualCost": null,
   "confidence": "partial",
-  "bootstrapWindowUTC": ["2026-12-13T12:13:00Z", "2026-12-13T12:18:34Z"],
+  "bootstrapWindowUTC": [
+    "2026-12-13T12:13:00Z",
+    "2026-12-13T12:18:34Z"
+  ],
   "bootstrapCodexTokens": 5514725,
   "bootstrapCachedInput": 5315968,
   "bootstrapOutput": 36701,
   "successfulExternalSessions": 4,
   "externalTokens": 83273,
-  "externalReportedUSD": 0.3579147
+  "externalReportedUSD": 0.3579147,
+  "measurementGap": "Parallel sessions were not fully attributed to milestones. Total effort and token coverage are unknown."
 }

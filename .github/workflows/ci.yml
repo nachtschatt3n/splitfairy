@@ -42,15 +42,7 @@ jobs:
       - name: Install browser system libraries
         run: npx playwright install-deps chromium webkit firefox
       # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium) and desktop.
-      - run: npx playwright test
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 14
+      - run: npx playwright test --reporter=list
   image:
     # Runs next to verify instead of after it: pull requests build and smoke-test the container, main pushes publish
     # sha-<commit> candidates. A candidate is only released if verify passed for the same commit (see release).
@@ -92,6 +84,7 @@ jobs:
             docker pull "$candidate"
           fi
           docker run -d --name splitfairy -p 3000:3000 \
+            -e PUBLIC_URL=https://splitfairy.example.invalid -e SMTP_HOST=smtp.example.invalid \
             -e ADMIN_EMAIL=ci@example.invalid -e AUTH_SECRET="$(openssl rand -hex 32)" \
             "$candidate"
           for i in $(seq 1 30); do curl -sf localhost:3000/readyz && break; sleep 1; done
@@ -100,7 +93,26 @@ jobs:
           docker exec splitfairy node dist/server/scripts/backup.js
           docker stop -t 10 splitfairy
           test "$(docker inspect -f '{{.State.ExitCode}}' splitfairy)" = 0
+      - name: Record the digest exercised by this successful smoke test
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TESTED_DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$TESTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg commit "$GITHUB_SHA" --arg digest "$TESTED_DIGEST" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{commit:$commit,digest:$digest,run:$run,attempt:$attempt}' > "$RUNNER_TEMP/tested.json"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tested.json
+          if-no-files-found: error
   release:
+    concurrency:
+      group: stable-${{ github.ref }}
+      cancel-in-progress: false
     # A v* tag promotes the image main built for that exact commit, after confirming main's verify passed for it.
     if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -115,9 +127,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}" |
-            jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] |
-              .head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success"'
+          actions="repos/${GITHUB_REPOSITORY}/actions"
+          read -r run attempt < <(
+            gh api "$actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}" |
+            jq -er --arg sha "$GITHUB_SHA" '.workflow_runs[0] |
+              select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success") |
+              [.id,.run_attempt] | @tsv')
+          [[ "$run" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+          read -r artifact hash < <(
+            gh api "$actions/runs/$run/artifacts?name=tested-$attempt" |
+            jq -er --arg name "tested-$attempt" 'select(.total_count == 1) | .artifacts[0] |
+              select(.name == $name and .expired == false) | [.id,.digest] | @tsv')
+          [[ "$artifact" =~ ^[0-9]+$ && "$hash" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh api "$actions/artifacts/$artifact/zip" > tested.zip
+          echo "${hash#sha256:}  tested.zip" | sha256sum --check
+          digest=$(unzip -p tested.zip tested.json | jq -ser --arg sha "$GITHUB_SHA" --arg run "$run" --arg attempt "$attempt" '
+            select(length == 1) | .[0] | select(.commit == $sha and .run == $run and .attempt == $attempt) | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "TESTED_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "Smoke evidence from run $run attempt $attempt artifact $artifact ($hash)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
         with:
           ref: refs/heads/main
@@ -138,6 +166,8 @@ jobs:
           set -euo pipefail
           digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{json .Manifest}}' | jq -er .digest)
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$digest" == "$TESTED_DIGEST" ]]
+          echo "VERIFIER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
       - name: Verify independent release approvals
         env:
@@ -145,11 +175,13 @@ jobs:
           RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}
           RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
           RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}
-        run: node scripts/engineering/release-gate.ts
+        run: |
+          set -euo pipefail
+          node scripts/engineering/release-gate.ts
+          manifest=$(printf %s "$RELEASE_MANIFEST" | sha256sum | cut -d' ' -f1)
+          echo "Verifier $VERIFIER_SHA approved candidate $GITHUB_SHA at $TESTED_DIGEST with manifest sha256:$manifest" >> "$GITHUB_STEP_SUMMARY"
       - name: Promote tested image without rebuilding
         run: |
           set -euo pipefail
-          docker buildx imagetools create --prefer-index=false --tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}@${IMAGE_DIGEST}"
-          docker buildx imagetools inspect "${IMAGE}:${GITHUB_REF_NAME}" --format '{{json .Manifest}}' |
-            jq -e --arg digest "$IMAGE_DIGEST" '.digest == $digest'
+          bash scripts/engineering/promote.sh
           echo "Released ${IMAGE}:${GITHUB_REF_NAME} from ${GITHUB_SHA} at ${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"

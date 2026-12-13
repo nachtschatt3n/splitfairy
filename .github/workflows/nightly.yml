@@ -34,14 +34,6 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Exercise 100 network interruptions
-        run: npx playwright test --project=mocked --workers=4 --retries=0 tests/browser/replay-stress.spec.ts
+        run: npx playwright test --reporter=list --project=mocked --workers=4 --retries=0 tests/browser/replay-stress.spec.ts
         env:
           REPLAY_CASES: '100'
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: nightly-playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 7

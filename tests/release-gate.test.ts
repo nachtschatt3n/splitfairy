@@ -1,6 +1,8 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const roles = ['code', 'security', 'release'] as const
@@ -14,7 +16,8 @@ const digest = 'sha256:' + 'b'.repeat(64)
 const tag = 'v1.2.3'
 const now = Math.floor(Date.now() / 1000)
 const repositoryId = '123456789'
-const manifest = JSON.stringify({commit,digest,authors:['builder'],bundleDigest:'sha256:'+'c'.repeat(64)})
+const verifier='d'.repeat(40)
+const manifest = JSON.stringify({verifier,commit,digest,authors:['builder'],bundleDigest:'sha256:'+'c'.repeat(64)})
 const evidence = {
   schema: 'splitfairy-release-v2', commit, digest, tag,
   repositoryId, issuedAt: now - 60, expiresAt: now + 3600,
@@ -35,7 +38,7 @@ function gate(envelope = signed(), keys = trust, env = {}) {
     env: {
       GITHUB_REF_TYPE: 'tag', GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY_ID: repositoryId,
       RELEASE_MANIFEST: manifest, RELEASE_REVOKED_DIGESTS: '[]',
-      GITHUB_SHA: commit, GITHUB_REF_NAME: tag, IMAGE_DIGEST: digest,
+      VERIFIER_SHA: verifier, TESTED_DIGEST: digest, GITHUB_SHA: commit, GITHUB_REF_NAME: tag, IMAGE_DIGEST: digest,
       RELEASE_TRUST: JSON.stringify(keys), RELEASE_EVIDENCE: JSON.stringify(envelope), ...env,
     }, encoding: 'utf8',
   })
@@ -70,6 +73,7 @@ describe('release promotion', () => {
     { GITHUB_REF: 'refs/tags/v1.2.4' },
     { GITHUB_REPOSITORY_ID: '999' },
     { RELEASE_MANIFEST: '' },
+    { VERIFIER_SHA: 'e'.repeat(40) }, { TESTED_DIGEST: 'sha256:'+'f'.repeat(64) },
     { RELEASE_MANIFEST: manifest + ' ' },
     { RELEASE_REVOKED_DIGESTS: JSON.stringify([digest]) },
     { RELEASE_REVOKED_DIGESTS: '["malformed"]' },
@@ -103,6 +107,59 @@ describe('release promotion', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8')
     expect(workflow).toContain('RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}')
     expect(workflow).toContain('branch=main&event=push&head_sha=${GITHUB_SHA}')
-    expect(workflow).toMatch(/node scripts\/engineering\/release-gate\.ts[\s\S]+imagetools create .*"\$\{IMAGE\}@\$\{IMAGE_DIGEST\}"/)
+    expect(workflow).toMatch(/sha256sum --check[\s\S]+TESTED_DIGEST[\s\S]+VERIFIER_SHA[\s\S]+node scripts\/engineering\/release-gate\.ts[\s\S]+bash scripts\/engineering\/promote\.sh/)
+    expect(readFileSync('scripts/engineering/promote.sh','utf8')).toContain('imagetools create --prefer-index=false --tag "$version" "${IMAGE}@${IMAGE_DIGEST}"')
   })
+})
+
+it('allows an identical retry and refuses different or ambiguous existing versions',()=>{
+  const root=mkdtempSync(join(tmpdir(),'sf-version-'))
+  try {
+    writeFileSync(join(root,'docker'),`#!/bin/bash
+set -eu
+case "$3" in
+  inspect) echo "{\\"digest\\":\\"$EXISTING\\"}";;
+  create) echo attempted >> "$HOME/created";;
+  *) exit 1;;
+esac`,{mode:0o700})
+    const run=(existing:string)=>spawnSync('bash',['scripts/engineering/promote.sh'],{
+      env:{PATH:root+':'+process.env.PATH,HOME:root,IMAGE:'example.invalid/image',IMAGE_DIGEST:digest,GITHUB_REF_NAME:tag,EXISTING:existing},
+      encoding:'utf8',
+    })
+    expect(run(digest).status).toBe(0)
+    expect(run('sha256:'+'1'.repeat(64)).status).not.toBe(0)
+    expect(run('').status).not.toBe(0)
+    expect(existsSync(join(root,'created'))).toBe(false)
+  } finally {rmSync(root,{recursive:true,force:true})}
+})
+
+it('checks the actual archive digest, run attempt and candidate before exporting smoke evidence',()=>{
+  const root=mkdtempSync(join(tmpdir(),'sf-artifact-'))
+  try {
+    const workflow=readFileSync('.github/workflows/ci.yml','utf8')
+    const script=workflow.split('Require successful CI for this main push')[1].split('run: |')[1].split('      - uses:')[0]
+    writeFileSync(join(root,'gh'),`#!/bin/bash
+set -eu
+case "$2" in
+  */workflows/*) echo '{"workflow_runs":[{"head_sha":"${commit}","head_branch":"main","event":"push","conclusion":"success","id":9,"run_attempt":2}]}' ;;
+  */runs/9/artifacts?name=tested-2) echo '{"total_count":1,"artifacts":[{"id":7,"name":"tested-2","expired":false,"digest":"'"$HASH"'"}]}' ;;
+  */artifacts/7/zip) cat archive.zip ;;
+  *) exit 1 ;;
+esac`,{mode:0o700})
+    const run=(changes={},hash?:string)=>{
+      writeFileSync(join(root,'tested.json'),JSON.stringify({commit,digest,run:'9',attempt:'2',...changes}))
+      expect(spawnSync('zip',['-q','archive.zip','tested.json'],{cwd:root}).status).toBe(0)
+      const actual='sha256:'+createHash('sha256').update(readFileSync(join(root,'archive.zip'))).digest('hex')
+      return spawnSync('bash',['-c',script],{
+        cwd:root,encoding:'utf8',env:{PATH:root+':'+process.env.PATH,GITHUB_REPOSITORY:'test/repo',GITHUB_SHA:commit,
+          GITHUB_ENV:'env',GITHUB_STEP_SUMMARY:'summary',HASH:hash??actual},
+      })
+    }
+    const result=run()
+    expect(result.status,result.stderr).toBe(0)
+    expect(run({attempt:'1'}).status).not.toBe(0)
+    expect(run({commit:'e'.repeat(40)}).status).not.toBe(0)
+    expect(run({},digest).status).not.toBe(0)
+    expect(readFileSync(join(root,'env'),'utf8')).toBe('TESTED_DIGEST='+digest+'\n')
+  } finally { rmSync(root,{recursive:true,force:true}) }
 })

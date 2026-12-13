@@ -14,3 +14,8 @@ for(const tool of ['claude','grok','agy','docker']) {
   const available=spawnSync(tool,['--version'],{stdio:'ignore',timeout:5000}).status===0;
   console.log(tool,available?'installed (authentication unverified)':'unavailable');
 }
+for(const tool of ['flock','jq','zip','unzip']) {
+  const available=spawnSync(tool,[tool==='unzip'?'-v':'--version'],{stdio:'ignore',timeout:5000}).status===0;
+  console.log(tool,available?'installed':'unavailable');
+  if(!available)process.exitCode=1;
+}

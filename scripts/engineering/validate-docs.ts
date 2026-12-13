@@ -1,6 +1,6 @@
 import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {dirname,resolve,relative} from 'node:path';
-const read=(path:string)=>readFileSync(path,'utf8');
+const read=(path:string)=>existsSync(path)?readFileSync(path,'utf8'):'';
 const errors:string[]=[];
 const entryPoints=['CLAUDE.md','GEMINI.md','GROK.md','CONTRIBUTING.md'];
 const required:Record<string,string>={
@@ -27,7 +27,23 @@ for(const version of releases) {
   for(const name of ['plan.md','progress.md','acceptance.md','review-summary.md','security-summary.md','retrospective.md','improvements.md','estimates.json','metrics.json']){
     const file='docs/releases/'+version+'/'+name;
     if(!existsSync(file)||!read(file).trim())errors.push('Missing '+file);
-    else if(name.endsWith('.json') && JSON.parse(read(file)).release!==version)errors.push('Wrong release in '+file);
+    else if(name.endsWith('.json')) {
+      let record;
+      try { record=JSON.parse(read(file)); }
+      catch { errors.push('Invalid JSON in '+file); continue; }
+      if(record?.release!==version) errors.push('Wrong release in '+file);
+      else if(name==='estimates.json'){
+        if(![record.hours,record.workingDays,record.tokens].every(value=>Number.isFinite(value)&&value>0)||
+          !Number.isSafeInteger(record.tokens)) errors.push('Need positive hours, workingDays and integer tokens in '+file);
+      }
+      else if(name==='metrics.json'){
+        const {actualHours,actualTokens,measurementGap}=record;
+        if((actualHours!==null&&(!Number.isFinite(actualHours)||actualHours<0))||
+           (actualTokens!==null&&(!Number.isSafeInteger(actualTokens)||actualTokens<0))||
+           ((actualHours===null||actualTokens===null)&&(typeof measurementGap!=='string'||!measurementGap.trim())))
+          errors.push('Need actualHours and actualTokens, or null with measurementGap in '+file);
+      }
+    }
     else if(name==='plan.md'&&(!/\b[A-Z]\d\d/.test(read(file))||!read(file).includes('acceptance.md')))errors.push('Need feature and acceptance in '+file);
   }
 }
@@ -35,7 +51,10 @@ const files=['AGENTS.md',...entryPoints,...readdirSync('docs',{recursive:true,en
 for(const file of files.filter(existsSync)) {
   for(const match of read(file).replace(/```[\s\S]*?```/g,'').matchAll(/\]\(([^\s)#]+)/g)){
     const target=match[1];
-    if(!/^(https?:|mailto:)/.test(target)&&!existsSync(resolve(dirname(file),decodeURIComponent(target))))errors.push(file+' broken link '+target);
+    try {
+      const decoded=decodeURIComponent(target);
+      if(!/^(https?:|mailto:)/.test(target)&&!existsSync(resolve(dirname(file),decoded)))errors.push(file+' broken link '+target);
+    } catch { errors.push(file+' invalid link '+target); }
   }
 }
 if(process.argv.includes('--agents')){

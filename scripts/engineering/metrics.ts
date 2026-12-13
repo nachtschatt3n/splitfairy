@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
-  mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync,
+  mkdirSync, readFileSync, renameSync, closeSync, openSync, rmSync, writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 
 export const defaultLedger = process.env.SF_USAGE_LEDGER || 'data/engineering/usage.json';
-const defaultEstimate = 'docs/releases/v0.16.9/estimates.json';
 const thresholds = [50, 80, 100, 125, 150];
 const millisecondsPerHour = 3_600_000;
 
@@ -31,6 +31,7 @@ const usageSchema = z.strictObject({
   lane: identifier,
   agent: identifier,
   session: identifier,
+  retryOf: identifier.optional(),
   parent: z.strictObject({ agent: identifier, session: identifier }).nullable(),
   provider: identifier,
   model: identifier,
@@ -46,7 +47,7 @@ const usageSchema = z.strictObject({
   commit: z.string().regex(/^[a-f0-9]{7,64}$/).nullable(),
 }).refine(
   (record) => Date.parse(record.end) >= Date.parse(record.start)
-    && record.parent?.session !== record.session,
+    && record.parent?.session !== record.session && record.retryOf !== record.session,
   { message: 'End must be on or after start and parent must be a different session' },
 );
 
@@ -111,17 +112,14 @@ export function readLedger(path: string): Usage[] {
 
 export function collectUsage(path: string, record: Usage): 'added' | 'duplicate' {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const lock = `${path}.lock`;
-  for(let attempt=0;;attempt++){
-    try { mkdirSync(lock,{mode:0o700}); break; }
-    catch(error){
-      if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
-      if(attempt===40)throw new Error('Ledger busy. Check for an interrupted writer before removing the .lock directory.');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
-    }
-  }
+  // flock on an inherited descriptor survives the helper and expires when
+  // this process closes the descriptor, even after an interrupted import.
+  const lock = openSync(path + '.lock', 'a', 0o600);
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
+    const result = spawnSync('flock', ['-w', '2', '3'], { stdio: ['ignore', 'ignore', 'ignore', lock] });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error('Ledger busy or locking unavailable');
     const existing = readLedger(path);
     const next = uniqueSessions([...existing, record]);
     if (next.length === existing.length) return 'duplicate';
@@ -129,8 +127,8 @@ export function collectUsage(path: string, record: Usage): 'added' | 'duplicate'
     renameSync(temporary, path);
     return 'added';
   } finally {
+    closeSync(lock);
     rmSync(temporary, { force: true });
-    rmdirSync(lock);
   }
 }
 
@@ -168,6 +166,8 @@ export function summarize(estimate: Estimate, ledger: Usage[]) {
   }
   return {
     sessions: records.length,
+    cancelledSessions: records.filter(record => record.status === 'cancelled').length,
+    retrySessions: records.filter(record => record.retryOf).length,
     blockedSessions,
     failedSessions,
     elapsedHours: records.length ? (lastEnd - firstStart) / millisecondsPerHour : null,
@@ -232,14 +232,14 @@ export function releaseReport(estimate: Estimate, ledger: Usage[]) {
   const breakdown = [...byFeatureLane.entries()].sort().map(([key, records]) => {
     const summary = summarize(estimate, records);
     const tokens = summary.meteredSessions ? amount(summary.knownTokens) : 'Unavailable';
-    return `| ${key} | ${summary.sessions} | ${amount(summary.effortHours ?? 0)} | ${tokens} | ${summary.meteredSessions} | ${summary.blockedSessions} |`;
+    return `| ${key} | ${summary.sessions} | ${amount(summary.effortHours ?? 0)} | ${tokens} | ${summary.meteredSessions} | ${summary.blockedSessions} | ${summary.failedSessions} | ${summary.cancelledSessions} | ${summary.retrySessions} |`;
   });
   return [
     `# Release report for ${estimate.release}`, '', estimateReport(estimate, ledger), '',
     '## Feature and lane breakdown', '',
     ...(breakdown.length ? [
-      '| Feature | Lane | Sessions | Effort (h) | Known tokens | Metered sessions | Blocked sessions |',
-      '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
+      '| Feature | Lane | Sessions | Effort (h) | Known tokens | Metered sessions | Blocked sessions | Failed | Cancelled | Retries |',
+      '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
       ...breakdown,
     ] : ['No release sessions recorded.']),
   ].join('\n');
@@ -248,7 +248,7 @@ export function releaseReport(estimate: Estimate, ledger: Usage[]) {
 export function scorecard(estimate: Estimate, ledger: Usage[]) {
   const summary = summarize(estimate, ledger);
   const outcomes = summary.sessions
-    ? `${summary.blockedSessions} blocked and ${summary.failedSessions} failed out of ${summary.sessions} recorded sessions.`
+    ? `${summary.blockedSessions} blocked, ${summary.cancelledSessions} cancelled, ${summary.retrySessions} retries and ${summary.failedSessions} failed out of ${summary.sessions} recorded sessions.`
     : 'No release sessions recorded.';
   return [
     `# Release scorecard for ${estimate.release}`, '', estimateReport(estimate, ledger), '',
@@ -267,8 +267,8 @@ export function scorecard(estimate: Estimate, ledger: Usage[]) {
 }
 
 export function reportInputs(args: string[]) {
-  if (args.length > 2) throw new Error('Expected [estimates.json] [ledger.json]');
-  const [estimate = defaultEstimate, ledger = defaultLedger] = args;
+  if (!args[0] || args.length > 2) throw new Error('Expected estimates.json [ledger.json]');
+  const [estimate, ledger = defaultLedger] = args;
   return { estimate: parseEstimate(readJson(estimate)), ledger: readLedger(ledger) };
 }
 

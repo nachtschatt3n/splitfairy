@@ -17,14 +17,12 @@ The v0.16.9 estimate is stored in
 Run the commands from the repository root.
 
 ```sh
-npm run release:estimate
-npm run release:report
-npm run release:scorecard
+npm run release:estimate -- docs/releases/v0.16.9/estimates.json
+npm run release:report -- docs/releases/v0.16.9/estimates.json
+npm run release:scorecard -- docs/releases/v0.16.9/estimates.json
 ```
 
-Each command accepts optional estimates and ledger paths, in that order.
-The defaults are `docs/releases/v0.16.9/estimates.json` and
-`data/engineering/usage.json`. Commands print Markdown to standard output. Use
+Each command, including `release:retro`, requires the estimates file for the selected version. Pass a second file for a private ledger or use `SF_USAGE_LEDGER`. The default ledger is `data/engineering/usage.json`. In the release metrics file record measured `actualHours` and `actualTokens` or use null with a specific `measurementGap` explanation. Commands print Markdown to standard output. Use
 [Token accounting](token-accounting.md) to record the observed sessions first.
 
 ## Read the comparison
@@ -41,7 +39,7 @@ The defaults are `docs/releases/v0.16.9/estimates.json` and
 - Thresholds are inclusive at 50%, 80%, 100%, 125%, and 150% of the planned
   token budget. Partial accounting can establish a reached threshold from
   known usage. It leaves the complete release total unknown.
-- The release report includes feature and lane totals and blocked session
+- The release report includes feature and lane totals and blocked, cancelled, failed and retry session
   counts. Use these with the time and usage comparison to investigate forecast
   gaps, parallelism and blockers during the retrospective.
 - The scorecard includes only the estimate and aggregate metrics. Evidence
