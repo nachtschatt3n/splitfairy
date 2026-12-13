@@ -1,13 +1,12 @@
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync,existsSync,writeFileSync} from 'node:fs';
-import {spawn} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import nodemailer from 'nodemailer';
 import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 import {LOGO_CID} from './mail.js';
 import fastifyStatic from '@fastify/static';
-import {backupDue} from './backup-schedule.js';
+import {backupDue,startBackup} from './backup-schedule.js';
 import {Store,adminChanges} from './store.js';
 import {createApp} from './app.js';
 if(!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length<32 || !process.env.ADMIN_EMAIL)throw new Error('AUTH_SECRET (32+ characters) and ADMIN_EMAIL are required');
@@ -40,23 +39,22 @@ if(existsSync(publicDir)){await app.register(fastifyStatic,{root:publicDir,prefi
 await app.listen({host:'0.0.0.0',port:Number(process.env.PORT??3000)});
 app.log.info({dataDir,model:process.env.OLLAMA_MODEL},'Splitfairy started');
 const checkpoint=join(dataDir,'.last-backup-day');
-let lastBackupDate=await readFile(checkpoint,'utf8').catch(()=>''),backupRunning=false,retryAfter=0;
-const backupTimer=setInterval(()=>{
+let lastBackupDate=await readFile(checkpoint,'utf8').catch(()=>''),retryAfter=0;
+let job:ReturnType<typeof startBackup>|undefined;
+const backupTimer=setInterval(async()=>{
  const day=backupDue(new Date(),lastBackupDate);
- if(!day||backupRunning||Date.now()<retryAfter)return;
- backupRunning=true;
+ if(!day||job||Date.now()<retryAfter)return;
  try{
   store.prune();
-  const child=spawn(process.execPath,['dist/server/scripts/backup.js'],{stdio:'inherit',env:process.env});
-  child.on('error',error=>app.log.error({err:error},'backup failed to start'));
-  child.once('close',code=>{
-   backupRunning=false;
-   if(code!==0){retryAfter=Date.now()+600_000;app.log.error({code},'backup failed');return;}
-   lastBackupDate=day;
-   try{writeFileSync(checkpoint,day);}catch(err){app.log.error({err},'backup checkpoint failed');}
-   app.log.info({day},'daily backup completed');
-  });
- }catch(err){backupRunning=false;retryAfter=Date.now()+600_000;app.log.error({err},'backup preparation failed');}
+  job=startBackup();
+  await job.done;
+  lastBackupDate=day;
+  try{writeFileSync(checkpoint,day);}catch(err){app.log.error({err},'backup checkpoint failed');}
+  app.log.info({day},'daily backup completed');
+ }catch(err){
+  retryAfter=Date.now()+600_000;
+  app.log.error({err},'backup failed');
+ }finally{job=undefined;}
 },60_000);
 backupTimer.unref();
 let stopping=false;
@@ -64,7 +62,16 @@ async function shutdown(signal:string){
  if(stopping)return;stopping=true;
  app.log.info({signal},'shutting down');
  clearInterval(backupTimer);
- try{await app.close();}finally{db.close();process.exit(0);}
+ const deadline=setTimeout(()=>process.exit(1),15_000);
+ try{
+  job?.stop();
+  await Promise.all([app.close(),job?.done.catch(()=>{})]);
+  db.close();
+  process.exit(0);
+ }catch(err){
+  app.log.error({err},'shutdown failed');
+  process.exit(1);
+ }finally{clearTimeout(deadline);}
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
