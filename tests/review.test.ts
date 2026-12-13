@@ -5,7 +5,9 @@ import {tripDays} from '../apps/web/src/journey.js';
 import {ConflictError,freshTrip,InputError,Store} from '../apps/server/src/store.js';
 import {claimReceipt,resetInterruptedReceipts} from '../apps/server/src/receipt.js';
 import {buildStatements} from '../apps/web/src/statements.js';
-import {compileSplit,initialSplit} from '../apps/web/src/split.js';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {compileSplit,initialSplit,SplitEditor} from '../apps/web/src/split.js';
 import {draftFromReceipt} from '../apps/web/src/receipt-draft.js';
 import {expenseSchema,paymentSchema,type Command,type Receipt} from '../packages/domain/src/model.js';
 import {settleStatus} from '../packages/domain/src/settle-status.js';
@@ -184,4 +186,19 @@ it('review regression B14 only a matching prior revision can repair missing hist
  expect(repaired.expenses[0].allocations).toEqual(posted.expenses[0].allocations);
  expect(buildStatements(repaired).map(row=>row.balance)).toEqual([300,-300]);
  expect(store.expenseRevisions(actor,repaired.id,expense.id)).toHaveLength(2);
+});
+
+it.each(['equal','families'] as const)('review regression B20 %s USD preview matches the stored uneven cent',mode=>{
+ const {save,expense}=setup();
+ save('family',{id:'c',name:'Third'});
+ save('person',{id:'q',familyId:'a',name:'Q',weight:1});
+ const trip=save('person',{id:'r',familyId:'c',name:'R',weight:1});
+ const value=initialSplit(trip,trip.people,null,mode);
+ const html=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:100,value,onChange:()=>{}}));
+ expect(html).toContain('$0.33–$0.34 per '+(mode==='equal'?'person':'family'));
+ const compiled=compileSplit(value,trip.people,100,trip);
+ if('error' in compiled)throw new Error(compiled.error);
+ const saved=save('expense',{...expense,total:100,payers:[{familyId:'a',amount:100}],
+  lines:[{id:'one',label:'Lunch',amount:100,splits:[{...compiled,amount:100}]}]});
+ expect(saved.expenses[0].allocations.map(a=>a.amount).sort()).toEqual([33,33,34]);
 });
