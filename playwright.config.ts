@@ -10,6 +10,7 @@ export default defineConfig({
   {name:'mocked',testDir:'tests/browser',use:{baseURL:'http://127.0.0.1:5173',browserName:'chromium'}},
   {name:'iphone-webkit',...real,use:{...devices['iPhone 15'],...real.use}},
   {name:'iphone-chromium',...real,use:{...devices['iPhone 15'],...real.use,browserName:'chromium'}},
+  {name:'android-chromium',...real,testMatch:/(analytics|offline-sync|viewer|currency|flows|split)\.spec\.ts$/,use:{...devices['Pixel 7'],...real.use}},
   {name:'desktop-chromium',...real,use:{...devices['Desktop Chrome'],...real.use,viewport:{width:1366,height:900}}},
   // Layout-only checks at other desktop sizes and engines (the full flows run on the three projects above).
   {name:'laptop-chromium',...real,testMatch:/ux\.spec\.ts/,use:{...devices['Desktop Chrome'],...real.use,viewport:{width:1024,height:768}}},

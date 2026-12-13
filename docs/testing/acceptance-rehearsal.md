@@ -9,3 +9,5 @@
 7. Reconcile against a separate ledger, export, settle, archive.
 
 Keep all fixtures synthetic. Require zero unauthorized disclosures and exact cents. Record outstanding sync and any missing evidence.
+
+[Offline sync tests](../../tests/e2e/offline-sync.spec.ts) use two separate signed-in browser contexts against the real test server. An edit must arrive exactly once after reconnect. The second edit either collides with an earlier edit and remains available for review, or loses authorization and is removed with the revoked snapshot. Run these tests with the [device matrix](device-matrix.md). Physical camera, cold restart and upgrade evidence still need real phones.
