@@ -77,7 +77,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  };
  const candidate=editing?changes():null;
  // Who in each family owes what (family-level amounts, e.g. "by family", have no person).
- const perPerson=trip.people.map(p=>({name:p.name,familyId:p.familyId,amount:expense.allocations.filter(a=>a.personId===p.id).reduce((n,a)=>n+a.amount,0)})).filter(p=>p.amount);
+ const perPerson=trip.people.map(p=>({name:p.name,familyId:p.familyId,amount:(expense.allocations??[]).filter(a=>a.personId===p.id).reduce((n,a)=>n+a.amount,0)})).filter(p=>p.amount);
  const shares=trip.families.map(f=>({id:f.id,amount:shareOf(expense,f.id)})).filter(s=>s.amount);
  const submit=async(e:FormEvent)=>{
   e.preventDefault();
@@ -95,6 +95,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await persist({...value,status});};
  return <Sheet title={expense.title} eyebrow={expense.status==='void'?'Voided expense':'Expense'} onClose={onClose}>
   {failure&&<p role="alert">{failure}</p>}
+  {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">Missing historical shares. Ask an organizer to check the previous version before editing.</p>}
   {!editing||!editable?<div className="detail">
    <dl className="facts"><div><dt>Amount</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div><div><dt>Date</dt><dd>{fmt(expense.date)}</dd></div><div><dt>Paid by</dt><dd>{expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`).join(', ')}</dd></div><div><dt>Category</dt><dd>{CATEGORIES.find(([c])=>c===expense.category)?.[1]}</dd></div><div className="wide"><dt>Split</dt><dd>{describeSplit(trip,expense).replace(/^./,c=>c.toUpperCase())}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
@@ -151,7 +152,7 @@ function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
     {e.notes&&<p>{e.notes}</p>}
     <p className="helper">Replaced by {changedBy} on {new Date(changedAt).toLocaleString()}</p>
     {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{familyName(trip,p.familyId)} paid</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}
-    {Array.from(new Set(e.allocations.map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{familyName(trip,id)} share</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
+    {Array.from(new Set((e.allocations??[]).map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{familyName(trip,id)} share</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
    </details>))}
  </section>;
 }
@@ -161,8 +162,8 @@ const expenseCents=(value:string)=>parseCents(value.trim().replace(/^(-?)([.,])/
 type PayerAmounts=Pick<Expense,'payers'>;
 type AllocatedAmounts=Pick<Expense,'allocations'>;
 const paidBy=(data:PayerAmounts,id:string)=>data.payers.filter(row=>row.familyId===id).reduce((n,row)=>n+row.amount,0);
-const shareOf=(data:AllocatedAmounts,id:string)=>data.allocations.filter(row=>row.familyId===id).reduce((n,row)=>n+row.amount,0);
-const personShare=(data:AllocatedAmounts,id:string)=>data.allocations.filter(row=>row.personId===id).reduce((n,row)=>n+row.amount,0);
+const shareOf=(data:AllocatedAmounts,id:string)=>(data.allocations??[]).filter(row=>row.familyId===id).reduce((n,row)=>n+row.amount,0);
+const personShare=(data:AllocatedAmounts,id:string)=>(data.allocations??[]).filter(row=>row.personId===id).reduce((n,row)=>n+row.amount,0);
 
 function ExpenseChangePreview({trip,before,after}:{trip:Trip;before:Expense;after:Pick<Expense,'total'|'payers'|'allocations'>}){
  const format=(value:number)=>formatCurrency(value,trip.currency);

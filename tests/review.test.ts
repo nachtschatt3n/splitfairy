@@ -169,3 +169,19 @@ describe('review regression',()=>{
   expect(get().version).toBeGreaterThan(claimed.version);
  });
 });
+
+it('review regression B14 only a matching prior revision can repair missing history after a family move',()=>{
+ const {store,save,expense,get}=setup();
+ const posted=save('expense',expense);
+ save('expense',{...expense,title:'Renamed'},1);
+ const changed=save('person',{...posted.people[0],familyId:'a'},1);
+ changed.expenses[0].allocations=[];
+ store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(changed),changed.id);
+ expect(settleStatus(get(),later).valid).toBe(false);
+ const replacement={...expense,lines:[{...expense.lines[0],splits:[{amount:300,weights:[],fixed:[{familyId:'a',amount:300}]}]}]};
+ expect(()=>save('expense',replacement,2)).toThrow(/historical/i);
+ const repaired=save('expense',expense,2);
+ expect(repaired.expenses[0].allocations).toEqual(posted.expenses[0].allocations);
+ expect(buildStatements(repaired).map(row=>row.balance)).toEqual([300,-300]);
+ expect(store.expenseRevisions(actor,repaired.id,expense.id)).toHaveLength(2);
+});

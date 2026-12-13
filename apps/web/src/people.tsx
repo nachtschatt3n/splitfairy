@@ -46,7 +46,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   if(oldFamily?.solo&&familyId!==oldFamily.id)await remove('family',oldFamily);
   onClose();
  };
- const inExpenses=editing?trip.expenses.filter(x=>x.allocations.some(a=>a.personId===editing.id)).length:0;
+ const inExpenses=editing?trip.expenses.filter(x=>!x.allocations||x.allocations.some(a=>a.personId===editing.id)).length:0;
  const del=async()=>{
   if(!editing)return;
   if(trip.legs?.some(leg=>leg.people.includes(editing.id))||trip.stays?.some(stay=>stay.guests?.some(p=>p.id===editing.id))){

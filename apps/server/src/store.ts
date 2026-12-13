@@ -360,6 +360,9 @@ export class Store{
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
   const unchanged=old&&sameExpenseSplit(old,e);
+  if(old?.status==='posted'&&!old.allocations?.length&&
+    (role!=='organizer'||!unchanged||e.status!=='posted'||JSON.stringify(e.payers)!==JSON.stringify(old.payers)))
+   throw new InputError('Verify historical allocations with an organizer before changing this expense');
   if((e.status==='void'||old?.status==='void')&&(!unchanged||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
    throw new InputError('Void or restore without changing the amount, payers or split');
   }
@@ -382,14 +385,15 @@ export class Store{
   if(unchanged){
    // Only trust the server snapshot, including when a person now belongs to a different wallet.
    allocations=old.allocations;
-   if(old.status==='void'&&!allocations?.length){
+   if(old.status!=='draft'&&!allocations?.length){
     const row=this.db.prepare(`SELECT data FROM expense_revisions WHERE trip_id=? AND expense_id=?
      AND version<? AND json_extract(data,'$.status')<>'void' ORDER BY version DESC LIMIT 1`).get(tripId,e.id,old.version) as {data:string}|undefined;
     const prior:Expense|undefined=row&&JSON.parse(row.data);
-    if(!prior||!sameExpenseSplit(prior,e))throw new InputError('Historical split cannot be verified');
+    if(!prior||prior.id!==old.id||!sameExpenseSplit(prior,e)||
+       (old.status==='posted'&&(prior.status!=='posted'||prior.version!==old.version-1)))throw new InputError('Historical split cannot be verified');
     allocations=prior.allocations;
    }
-   if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||!trip.families.some(f=>f.id===a.familyId))||
+   if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||Math.abs(a.amount)>100_000_000||!trip.families.some(f=>f.id===a.familyId))||
       allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('Invalid historical allocations');
   }else{
    try{allocations=allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
