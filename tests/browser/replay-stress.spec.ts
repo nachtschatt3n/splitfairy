@@ -10,6 +10,7 @@ if (!Number.isSafeInteger(count) || count < 1) {
 
 const owner: User = { id: 'replay-owner', name: 'Owner', email: 'owner@example.invalid', admin: true };
 const caseSeed = 0x7d838a21;
+test.describe.configure({ mode: 'parallel' });
 
 function cases() {
   let state = caseSeed;
