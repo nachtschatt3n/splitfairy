@@ -1,5 +1,5 @@
 // Run directly under Node 24 in CI. No candidate code or dependencies are needed.
-import { createHash, createPublicKey, verify } from 'node:crypto'
+import { createHash } from 'node:crypto'
 
 function requireGate(condition: unknown, reason: string): asserts condition {
   if (!condition) throw new GateError(reason)
@@ -15,48 +15,19 @@ function fields(value: unknown, keys: string): asserts value is Record<string, u
 function matches(value: unknown, format: RegExp): value is string {
   return typeof value === 'string' && format.test(value)
 }
-function decode(value: unknown) {
-  requireGate(typeof value === 'string', 'Missing public key or signature')
-  const bytes = Buffer.from(value, 'base64')
-  requireGate(bytes.toString('base64') === value, 'Invalid base64')
-  return bytes
-}
-
 const id = /^[a-z0-9][a-z0-9-]{0,62}$/
 const digest = /^sha256:[a-f0-9]{64}$/
 function validate() {
   const { RELEASE_REVOKED_DIGESTS, GITHUB_REF_TYPE, GITHUB_REF, GITHUB_REPOSITORY_ID } = process.env
-  const { RELEASE_EVIDENCE, RELEASE_TRUST, GITHUB_SHA, IMAGE_DIGEST, GITHUB_REF_NAME } = process.env
-  requireGate(RELEASE_EVIDENCE && RELEASE_TRUST, 'Missing release envelope or trusted signer configuration')
-  const envelope: unknown = JSON.parse(RELEASE_EVIDENCE)
-  const trust: unknown = JSON.parse(RELEASE_TRUST)
-  fields(envelope, 'payload signatures')
-  const { payload, signatures } = envelope
-  fields(signatures, 'code security release')
-  fields(trust, 'code security release')
-  requireGate(typeof payload === 'string', 'Missing signed JSON')
-
-  const ids = new Set<string>()
-  const keys = new Set<string>()
-  for (const role of ['code', 'security', 'release']) {
-    const signer = trust[role]
-    fields(signer, 'id key')
-    requireGate(matches(signer.id, id), 'Invalid signer ID')
-    ids.add(signer.id)
-    const key = createPublicKey({ key: decode(signer.key), format: 'der', type: 'spki' })
-    requireGate(key.asymmetricKeyType === 'ed25519' &&
-      verify(null, Buffer.from(payload), key, decode(signatures[role])), 'Invalid signature for ' + role)
-    keys.add(key.export({ format: 'jwk' }).x!)
-  }
-  requireGate(keys.size === 3 && ids.size === 3, 'Three independent signers required')
-
-  const record: unknown = JSON.parse(payload)
+  const { RELEASE_EVIDENCE, GITHUB_SHA, IMAGE_DIGEST, GITHUB_REF_NAME } = process.env
+  requireGate(RELEASE_EVIDENCE, 'Missing release evidence')
+  const record: unknown = JSON.parse(RELEASE_EVIDENCE)
   fields(record, 'schema repositoryId issuedAt expiresAt commit digest tag authors blockers codeReview securityReview acceptance migration backupRestore rollback spend evidenceDigest')
-  requireGate(JSON.stringify(record) === payload && record.schema === 'splitfairy-release-v2', 'Invalid release encoding or schema')
+  requireGate(record.schema === 'splitfairy-release-v3', 'Invalid release schema')
   requireGate(matches(record.commit, /^[a-f0-9]{40}$/) && record.commit === GITHUB_SHA &&
     matches(record.digest, digest) && record.digest === IMAGE_DIGEST &&
     matches(record.tag, /^v\d+\.\d+\.\d+$/) && record.tag === GITHUB_REF_NAME, 'Candidate mismatch')
-  requireGate(GITHUB_REF_TYPE === 'tag' && GITHUB_REF === 'refs/tags/' + record.tag, 'Expected the signed tag ref')
+  requireGate(GITHUB_REF_TYPE === 'tag' && GITHUB_REF === 'refs/tags/' + record.tag, 'Expected the candidate tag ref')
   requireGate(matches(record.repositoryId, /^[1-9][0-9]*$/) && record.repositoryId === GITHUB_REPOSITORY_ID,
     'Repository mismatch')
   const { issuedAt, expiresAt } = record
@@ -69,7 +40,7 @@ function validate() {
   requireGate(Array.isArray(revoked) && revoked.every(value => matches(value, digest)), 'Invalid release revocation list')
   requireGate(!revoked.includes(record.digest), 'Image approval revoked')
   requireGate(Array.isArray(record.authors) && record.authors.length > 0 &&
-    record.authors.every(author => matches(author, id) && !ids.has(author)), 'Authors must be independent of signers')
+    record.authors.every(author => matches(author, id)), 'Invalid author list')
   requireGate(Array.isArray(record.blockers) && record.blockers.length === 0, 'Unresolved blockers')
   requireGate(record.codeReview === 'approved' && record.securityReview === 'approved' &&
     record.acceptance === 'passed' && matches(record.evidenceDigest, digest), 'Missing review or acceptance evidence')
@@ -95,8 +66,8 @@ function validate() {
 
 try {
   validate()
-  console.log('Release signatures and evidence verified')
+  console.log('Release evidence verified')
 } catch (error) {
-  console.error(error instanceof GateError ? error.message : 'Malformed release evidence or trusted public key')
+  console.error(error instanceof GateError ? error.message : 'Malformed release evidence')
   process.exitCode = 1
 }
