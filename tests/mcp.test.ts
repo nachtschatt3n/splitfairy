@@ -40,6 +40,18 @@ describe('MCP',()=>{
   const r=await fetch(`${base}/mcp`,{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},body:'{}'});
   expect(r.status).toBe(401);expect(r.headers.get('www-authenticate')).toContain('Bearer');
  });
+ it('respects USD trips and refuses explicitly mismatched expense units',async()=>{
+  const client=await connect();
+  try{
+   const trip=await call(client,'create_trip',{name:'Boston',currency:'USD',start:'2026-10-01',end:'2026-10-08'});
+   expect(trip.currency).toBe('USD');
+   for(const name of ['East','West'])await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name}});
+   const expense={trip_id:trip.id,title:'Taxi',paid_by:'East'};
+   await expect(call(client,'add_expense',{...expense,amount_eur:10})).rejects.toThrow(/USD/);
+   expect((await call(client,'add_expense',{...expense,amount_usd:10})).owes_usd).toEqual({East:5,West:5});
+   expect((await call(client,'get_balances',{trip_id:trip.id})).balances_usd).toEqual({East:5,West:-5});
+  }finally{await client.close();}
+ });
  it('runs a trip end to end with the tools',async()=>{
   const client=await connect();
   const names=(await client.listTools()).tools.map(t=>t.name).sort();

@@ -22,6 +22,8 @@ it('keeps extracted items in review and never posts an expense',async()=>{
 });
 it('normalizes printed receipt dates to ISO and drops impossible ones',async()=>{
  const {normalizeReceiptDate}=await import('../apps/server/src/receipt.js');
+ expect(normalizeReceiptDate('10/02/2026','USD')).toBe('2026-10-02');
+ expect(normalizeReceiptDate('12/31/26','USD')).toBe('2026-12-31');
  expect(normalizeReceiptDate('02.10.2026')).toBe('2026-10-02');
  expect(normalizeReceiptDate('2/10/26 18:42')).toBe('2026-10-02');
  expect(normalizeReceiptDate('2026-10-02')).toBe('2026-10-02');

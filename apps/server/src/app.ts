@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip} from './store.js';
 import {balances,settle} from '../../../packages/domain/src/accounting.js';
-import {TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
+import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
 import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_RECEIPT_PAGES} from './receipt.js';
 import {inviteEmail,signInEmail} from './mail.js';
 import {registerMcp} from './mcp.js';
@@ -18,7 +18,7 @@ import {localDay} from './day.js';
 
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
-const inviteSchema=z.object({email:emailSchema,role:z.enum(['organizer','member']).default('member')});
+const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
 const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{6}$/)),name:z.string().trim().max(80).optional()});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
 export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Public address for links in background emails (reminders); falls back to the last address the app was reached at. */publicUrl?:string;/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
@@ -37,7 +37,17 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  let seenOrigin:string|null=null;
  app.addHook('onRequest',async(request,reply)=>{
   if(request.url.startsWith('/api/')&&request.headers.host)seenOrigin=`${request.headers['x-forwarded-proto']??request.protocol}://${request.headers['x-forwarded-host']??request.headers.host}`;
+  const expected=request.headers['x-splitfairy-account'];
+  if(expected!==undefined){
+   // A session-only endpoint may ignore a supplied bearer token. Check both identities in that case.
+   const account=auth(request);
+   if(expected!==account.id||(request.headers.authorization&&request.cookies.splitfairy_session&&sessionUser(request).id!==expected)){
+    throw Object.assign(new Error('Account changed'),{statusCode:401});
+   }
+  }
   if(!['POST','PUT','PATCH','DELETE'].includes(request.method))return;
+  const {tripId}=request.params as {tripId?:string};
+  if(tripId)config.store.writeRole(auth(request),tripId);
   const origin=request.headers.origin;
   if(origin){try{if(new URL(origin).host!==request.headers.host){reply.status(403).send({error:'Cross-origin write denied'});}}catch{reply.status(403).send({error:'Invalid origin'});}}
  });
@@ -113,7 +123,6 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  function startSession(email:string,reply:any,name?:string){
   let user=config.store.userByEmail(email);const isNew=!user;
   if(!user){const local=email.split('@')[0].replace(/[._-]+/g,' ').trim();user={id:randomUUID(),email,name:name||local.replace(/\b\w/g,c=>c.toUpperCase())||'Traveller',admin:email===config.adminEmail.toLowerCase()};config.store.addUser(user);}
-  config.store.promoteInvites(email);
   const token=randomBytes(32).toString('base64url');
   config.store.db.prepare('INSERT INTO sessions(token_hash,user_id,expires) VALUES(?,?,?)').run(sha(token),user.id,Date.now()+30*86400_000);
   reply.setCookie('splitfairy_session',token,{httpOnly:true,sameSite:'strict',secure:config.secureCookies??false,path:'/',maxAge:30*86400});
@@ -127,6 +136,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const supplied=Buffer.from(codeHash(config.secret,input.email,input.code),'hex'),expected=Buffer.from(row.hash,'hex');
   if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){config.store.authBudget(input.email,'failure');reply.status(401);return {error:'Invalid or expired code'};}
   config.store.db.prepare('DELETE FROM codes WHERE email=?').run(input.email);
+  if(!config.store.canLogin(input.email,config.adminEmail,signupOpen())){reply.status(401);return {error:'This address can no longer sign in'};}
   return startSession(input.email,reply,input.name);
  });
  // Admin sign-in links: "/login#<token>". The token sits after the "#", so link previews in chat apps never
@@ -135,7 +145,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/admin/magic-links',{config:{rateLimit:{max:30,timeWindow:'1 hour'}}},async(request,reply)=>{
   const admin=sessionUser(request);if(!admin.admin)throw new AccessError();
   const body=z.object({email:emailSchema,valid:z.enum(['1h','24h','7d']).default('24h')}).parse(request.body);
-  if(!config.store.canLogin(body.email,config.adminEmail,signupOpen()))throw new InputError('This address cannot sign in: add the person to a trip with this email, or open sign-up');
+  if(!config.store.canLogin(body.email,config.adminEmail,signupOpen()))throw new InputError('This address cannot sign in: invite the address to a trip, or open sign-up');
   const token=randomBytes(32).toString('base64url'),expires=Date.now()+MAGIC_TTL[body.valid];
   config.store.db.prepare('INSERT INTO magic_links(email,token_hash,expires,created_by) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,created_by=excluded.created_by').run(body.email,sha(token),expires,admin.id);
   request.log.info({email:body.email,by:admin.email},'sign-in link created');
@@ -160,41 +170,44 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.put('/api/v1/me',async(request)=>{const user=auth(request),{name}=z.object({name:z.string().trim().min(1).max(80)}).parse(request.body);config.store.renameUser(user.id,name);return config.store.userById(user.id);});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
- app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{open:status.open,overdueDays:status.overdueDays}};}));
- app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen());reply.status(201);return trip;});
+ app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{open:status.open,overdueDays:status.overdueDays}};}));
+ app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
  // Live updates while the app is open: a tiny event whenever the trip changes; the app then fetches it.
  app.get('/api/v1/trips/:tripId/events',async(request,reply)=>{
   const user=auth(request),id=(request.params as any).tripId;config.store.role(user,id);
   reply.hijack();
   reply.raw.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
   reply.raw.write('retry: 3000\n\n');
-  const off=config.store.onTripChange(tripId=>{if(tripId===id)reply.raw.write(`data: ${JSON.stringify({trip:id})}\n\n`);});
-  const ping=setInterval(()=>reply.raw.write(': ping\n\n'),25_000);
-  request.raw.on('close',()=>{off();clearInterval(ping);});
+  const send=(line:string)=>{
+   try{config.store.role(auth(request),id);}
+   catch{reply.raw.end();return;}
+   reply.raw.write(line);
+  };
+  const off=config.store.onTripChange(tripId=>{if(tripId===id)send(`data: ${JSON.stringify({trip:id})}\n\n`);});
+  const ping=setInterval(()=>send(': ping\n\n'),25_000);
+  reply.raw.on('close',()=>{off();clearInterval(ping);});
  });
+ app.get('/api/v1/invites',async request=>config.store.invitations(auth(request)));
+ for(const action of ['accept','decline'] as const){
+  app.post(`/api/v1/invites/:id/${action}`,async request=>{
+   config.store.respondToInvite(auth(request),(request.params as {id:string}).id,action);
+   return {ok:true};
+  });
+ }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
  app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:siteUrl(request)});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
- const siteUrl=(request:{protocol:string;host:string})=>`${request.protocol}://${request.host}`;
+ const siteUrl=(request:{protocol:string;host:string})=>config.publicUrl??`${request.protocol}://${request.host}`;
  app.post('/api/v1/trips/:tripId/commands',async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
-  const known=new Set(command.entity==='person'?config.store.members(user,id).map(m=>m.email):[]);
   const trip=config.store.mutate(user,id,command);
   if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await prunePhotoFiles(id,trip);
   if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
-  // A person saved with a new email is invited to sign in; the mail is best effort because the change is already saved.
-  const person=command.entity==='person'&&command.action==='save'?trip.people.find(p=>p.id===(command.value as any)?.id):undefined;
-  if(person?.email&&!known.has(person.email)){
-   config.store.addMember(user,id,person.email,'member');
-   const mail=inviteEmail({inviter:user.name,tripName:trip.name,url:siteUrl(request),name:person.name});
-   try{await config.sendMail(person.email,mail.subject,mail.text,mail.html);}
-   catch(error){request.log.error({err:error},'invitation email failed');}
-  }
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
  });
  app.get('/api/v1/trips/:tripId/settlement',async(request)=>{
   const trip=config.store.getTrip(auth(request),(request.params as any).tripId);
   const out=balances(trip.families.map(f=>f.id),trip.expenses.filter(e=>e.status==='posted'),trip.payments);
-  return {balances:out,...settle(out)};
+  return {currency:trip.currency,balances:out,...settle(out)};
  });
  app.post('/api/v1/trips/:tripId/receipts',async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');
@@ -208,7 +221,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const pages=[await normalize(body.image)];for(const page of body.more)pages.push(await normalize(page));
   const id=body.uploadId??randomUUID();await mkdir(join(config.dataDir,'receipts',tripId),{recursive:true});
   for(const [i,page] of pages.entries()){try{await writeFile(receiptPage(config.dataDir,tripId,id,i+1),page,{flag:'wx',mode:0o600});}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}}
-  const trip=config.store.getTrip(user,tripId);const prior=trip.receipts.find(r=>r.id===id);if(prior)return prior;
+  config.store.writeRole(auth(request),tripId);
+  const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');const prior=trip.receipts.find(r=>r.id===id);if(prior)return prior;
   const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(pages.length>1?{pages:pages.length}:{})};trip.receipts.push(receipt);trip.version++;
   config.store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);config.store.notifyChange(tripId);reply.status(201);return receipt;
  });
@@ -245,8 +259,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!(trip.photos??[]).some(p=>p.id===photoId))throw new AccessError();
   const size=(request.query as {size?:string}).size==='thumb'?'-thumb':'';
   const image=await readFile(join(photoFolder(tripId),`${photoId}${size}.jpg`));
-  // Photo IDs are never reused, so the image can be cached for long.
-  reply.header('Content-Type','image/jpeg').header('Cache-Control','private, max-age=2592000, immutable');return reply.send(image);
+  config.store.role(auth(request),tripId);
+  reply.header('Content-Type','image/jpeg').header('Cache-Control','no-store');return reply.send(image);
  });
  app.delete('/api/v1/trips/:tripId/photos/:photoId',async(request)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string};
@@ -284,8 +298,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
   const file=(config.store.getTrip(user,tripId).files??[]).find(f=>f.id===fileId);if(!file)throw new AccessError();
   const data=await readFile(join(fileFolder(tripId),file.id));
+  config.store.role(auth(request),tripId);
   // Always a download, never rendered inside the app's origin.
-  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('Cache-Control','private, max-age=3600');
+  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('Cache-Control','no-store');
   return reply.send(data);
  });
  app.delete('/api/v1/trips/:tripId/files/:fileId',async(request)=>{
@@ -297,9 +312,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const user=auth(request),id=(request.params as any).tripId;config.store.deleteTrip(user,id);
   await rm(join(config.dataDir,'receipts',id),{recursive:true,force:true});await rm(join(config.dataDir,'photos',id),{recursive:true,force:true});await rm(join(config.dataDir,'files',id),{recursive:true,force:true});return {ok:true};
  });
- const memberParams=(request:any)=>({user:auth(request),id:request.params.tripId as string,email:emailSchema.parse(decodeURIComponent(request.params.email))});
+ const memberParams=(request:any)=>({user:auth(request),id:request.params.tripId as string,email:emailSchema.parse(request.params.email)});
  app.delete('/api/v1/trips/:tripId/members/:email',async(request)=>{const {user,id,email}=memberParams(request);config.store.removeMember(user,id,email);return {members:config.store.members(user,id)};});
- app.put('/api/v1/trips/:tripId/members/:email',async(request)=>{const {user,id,email}=memberParams(request);config.store.setRole(user,id,email,z.object({role:z.enum(['organizer','member'])}).parse(request.body).role);return {members:config.store.members(user,id)};});
+ app.put('/api/v1/trips/:tripId/members/:email',async(request)=>{const {user,id,email}=memberParams(request);config.store.setRole(user,id,email,z.object({role:z.enum(ROLES)}).parse(request.body).role);return {members:config.store.members(user,id)};});
  // Photos uploaded as separate receipts that belong to one long receipt: their photos become pages of the first, read again together.
  app.post('/api/v1/trips/:tripId/receipts/merge',async(request)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
@@ -321,7 +336,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const user=auth(request),{tripId,receiptId}=request.params as any,trip=config.store.getTrip(user,tripId);
   const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new AccessError();
   const page=Math.trunc(Number((request.query as any)?.page??1));if(!(page>=1&&page<=(receipt.pages??1)))throw new InputError('No such page');
-  const image=await readFile(receiptPage(config.dataDir,tripId,receiptId,page));reply.header('Content-Type','image/jpeg').header('Cache-Control','private, max-age=3600');return reply.send(image);
+  const image=await readFile(receiptPage(config.dataDir,tripId,receiptId,page));config.store.role(auth(request),tripId);reply.header('Content-Type','image/jpeg').header('Cache-Control','no-store');return reply.send(image);
  });
  if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl??'http://192.168.30.111:11434',config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error(error);}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
  registerMcp(app);

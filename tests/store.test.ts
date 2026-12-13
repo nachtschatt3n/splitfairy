@@ -28,7 +28,7 @@ describe('trip mutation store',()=>{
  });
  it('requires organizer to manage families',()=>{
   store.addUser(actor);const trip=store.createTrip(actor,'Italy','2026-10-01','2026-10-09');
-  const other={id:'u2',email:'b@example.com',name:'B',admin:false};store.addUser(other);store.addMember(actor,trip.id,other.email,'member');
+  const other={id:'u2',email:'b@example.com',name:'B',admin:false};store.addUser(other);store.respondToInvite(other,store.addMember(actor,trip.id,other.email,'member'),'accept');
   expect(()=>store.mutate(other,trip.id,cmd('family',{id:'f1',name:'Family A',version:0}))).toThrow();
  });
  it('freezes posted amounts and rejects changed event participants',()=>{
@@ -85,7 +85,7 @@ describe('receipt lifecycle',()=>{
 describe('review fixes',()=>{
  const member={id:'u2',email:'b@example.com',name:'B',admin:false};
  function base(){
-  store.addUser(actor);store.addUser(member);const trip=store.createTrip(actor,'Italy','2026-10-01','2026-10-09');store.addMember(actor,trip.id,member.email,'member');
+  store.addUser(actor);store.addUser(member);const trip=store.createTrip(actor,'Italy','2026-10-01','2026-10-09');store.respondToInvite(member,store.addMember(actor,trip.id,member.email,'member'),'accept');
   store.mutate(actor,trip.id,cmd('family',{id:'f1',name:'A',version:0},0,'b1'));
   store.mutate(actor,trip.id,cmd('family',{id:'f2',name:'B',version:0},0,'b2'));
   store.mutate(actor,trip.id,cmd('person',{id:'p1',name:'Ann',familyId:'f1',weight:1,version:0},0,'b3'));
@@ -249,5 +249,41 @@ describe('journey: stays, travel legs and routes',()=>{
   const t=store.mutate(actor,id,cmd('event',{id:'e',title:'Dinner',date:'2026-10-01',kind:'dinner',time:'20:00',participants:[],version:0},0,'j15'));
   expect(t.events[0].time).toBe('20:00');
   expect(()=>store.mutate(actor,id,cmd('event',{id:'f',title:'Bad',date:'2026-10-01',kind:'dinner',time:'25:00',participants:[],version:0},0,'j16'))).toThrow();
+ });
+});
+describe('invitation lifecycle',()=>{
+ it('ignores legacy invitations, retains legacy memberships and reads unchanged EUR amounts',()=>{
+  store.addUser(actor);
+  const old=store.createTrip(actor,'Legacy','2026-09-01','2026-09-05');
+  delete old.currency;
+  db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(old),old.id);
+  db.prepare('INSERT INTO invites VALUES(?,?,?)').run(old.id,'legacy@example.com','organizer');
+  const reopened=new Store(db);
+  expect(reopened.getTrip(actor,old.id).currency).toBe('EUR');
+  expect(reopened.listTrips(actor)[0].currency).toBe('EUR');
+  expect(reopened.canLogin('legacy@example.com',actor.email)).toBe(false);
+  expect(db.prepare('SELECT * FROM invites').all()).toHaveLength(1);
+ });
+ it('expires at seven days, blocks stale replies and records access changes',()=>{
+  const guest={...actor,id:'guest',email:'guest@example.com',admin:false};
+  store.addUser(actor);store.addUser(guest);
+  const {id}=store.createTrip(actor,'New','2026-09-01','2026-09-05');
+  const start=Date.now();
+  const first=store.addMember(actor,id,guest.email,'member');
+  expect(store.listTrips(guest)).toEqual([]);
+  const expires=Date.parse(store.invitations(guest)[0].expiresAt);
+  expect(expires-start).toBeGreaterThanOrEqual(7*86400_000);
+  expect(expires-Date.now()).toBeLessThanOrEqual(7*86400_000);
+  db.prepare('UPDATE trip_invitations SET expires=?').run(Date.now());
+  expect(store.canLogin(guest.email,actor.email)).toBe(false);
+  expect(()=>store.respondToInvite(guest,first,'accept')).toThrow();
+  const second=store.addMember(actor,id,guest.email,'member');
+  store.setRole(actor,id,guest.email,'viewer');
+  expect(()=>store.respondToInvite(guest,second,'accept')).toThrow();
+  store.respondToInvite(guest,store.invitations(guest)[0].id,'accept');
+  expect(()=>store.mutate(guest,id,cmd('shopping',{id:'x',text:'Tea',eventId:null,done:false}))).toThrow(/Access denied/);
+  store.removeMember(actor,id,guest.email);
+  expect(store.listTrips(guest)).toEqual([]);
+  expect(db.prepare('SELECT action FROM access_audit ORDER BY rowid').all().map(row=>row.action)).toEqual(['invite','invite','role','accept','revoke']);
  });
 });

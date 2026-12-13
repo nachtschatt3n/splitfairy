@@ -14,7 +14,7 @@ function local(now:Date,timeZone:string){
 /**
  * After a trip has ended, every family that still owes money gets an email once a week (from the day after
  * the last day, between 9:00 and 20:00) until the balances are settled. Sent to the family's people who have
- * an email address; organizers can pause reminders per trip. Returns what was sent, for logs and tests.
+ * active memberships; organizers can pause reminders per trip. Returns what was sent, for logs and tests.
  */
 export async function sendSettleReminders(store:Store,send:Send,publicUrl:string|null,{now=new Date(),timeZone='Europe/Berlin'}:{now?:Date;timeZone?:string}={}){
  const {day,hour}=local(now,timeZone);
@@ -35,7 +35,13 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
    const url=`${publicUrl.replace(/\/$/,'')}/trips/${trip.id}/settle`;
    let delivered:string[]=[];
    for(const [email,name] of recipients){
-    const mail=settleReminderEmail({name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url});
+    // Sending earlier emails yields to concurrent membership and contact changes.
+    if(!store.hasMembership(email,trip.id))continue;
+    const user=store.userByEmail(email);
+    if(!user)continue;
+    const current=store.getTrip(user,trip.id);
+    if(current.version!==trip.version||current.archived||current.remindersOff)continue;
+    const mail=settleReminderEmail({currency:current.currency,name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url});
     try{await send(email,mail.subject,mail.text,mail.html);delivered=[...delivered,email];}catch{/* try again next hour */}
    }
    if(delivered.length){

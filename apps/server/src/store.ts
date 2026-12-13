@@ -3,12 +3,18 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
 export class InputError extends Error{statusCode=400;constructor(message:string){super(message);}}
-export type Role='organizer'|'member';
+export type {Role};
+function readTrip(data:string):Trip{
+ const trip:Trip=JSON.parse(data);
+ trip.currency??='EUR';
+ if(!CURRENCIES.includes(trip.currency))throw new InputError('Unsupported trip currency');
+ return trip;
+}
 export const PHOTOS_PER_STAY=12;
 /** The families a signed-in user belongs to on a trip (through a person with their email). */
 export const familiesOf=(trip:Trip,email:string)=>new Set(trip.people.filter(p=>p.email&&p.email.toLowerCase()===email.toLowerCase()).map(p=>p.familyId));
@@ -38,6 +44,9 @@ export class Store{
   CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY,data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS memberships(trip_id TEXT NOT NULL,email TEXT NOT NULL,role TEXT NOT NULL,PRIMARY KEY(trip_id,email));
   CREATE TABLE IF NOT EXISTS invites(trip_id TEXT NOT NULL,email TEXT NOT NULL,role TEXT NOT NULL,PRIMARY KEY(trip_id,email));
+  CREATE TABLE IF NOT EXISTS trip_invitations(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,email TEXT NOT NULL,role TEXT NOT NULL,expires INTEGER NOT NULL,UNIQUE(trip_id,email));
+  CREATE INDEX IF NOT EXISTS invitation_recipient ON trip_invitations(email,expires);
+  CREATE TABLE IF NOT EXISTS access_audit(trip_id TEXT NOT NULL,actor_id TEXT NOT NULL,email TEXT NOT NULL,action TEXT NOT NULL,role TEXT,at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS codes(email TEXT PRIMARY KEY,hash TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS magic_links(email TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,created_by TEXT NOT NULL);
@@ -48,38 +57,90 @@ export class Store{
   CREATE TABLE IF NOT EXISTS auth_throttle(email TEXT PRIMARY KEY,window_start INTEGER NOT NULL,requests INTEGER NOT NULL,failures INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));`);
  }
- resetForTests(){this.db.exec('DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  addUser(user:User){this.db.prepare('INSERT INTO users(id,email,name,admin) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name').run(user.id,user.email.toLowerCase(),user.name,user.admin?1:0);}
  renameUser(id:string,name:string){this.db.prepare('UPDATE users SET name=? WHERE id=?').run(name,id);}
  userByEmail(email:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE email=?').get(email.toLowerCase()) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
  userById(id:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE id=?').get(id) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
- /**
-  * Who may get a sign-in code. With sign-up open: anyone. Otherwise only the admin and people who are in a
-  * trip right now: a person with this email in a family, a trip member, or a pending invite.
-  */
+ // Legacy invites have neither explicit consent nor an expiry. Preserve them for operator review only.
  canLogin(email:string,adminEmail:string,signupOpen=false){
   const e=email.toLowerCase();
-  if(e===adminEmail.toLowerCase()||signupOpen)return true;
-  return !!this.db.prepare('SELECT 1 FROM invites WHERE email=?').get(e)||!!this.db.prepare('SELECT 1 FROM memberships WHERE email=?').get(e)
-   ||!!this.db.prepare("SELECT 1 FROM trips, json_each(trips.data,'$.people') p WHERE lower(json_extract(p.value,'$.email'))=? LIMIT 1").get(e);
+  return signupOpen||e===adminEmail.toLowerCase()||this.hasMembership(e)||
+   !!this.db.prepare("SELECT 1 FROM trip_invitations i JOIN trips t ON t.id=i.trip_id WHERE i.email=? AND i.expires>? AND NOT json_extract(t.data,'$.archived')").get(e,Date.now());
+ }
+ hasMembership(email:string,tripId?:string){
+  return !!this.db.prepare("SELECT 1 FROM memberships WHERE email=? AND (? IS NULL OR trip_id=?) AND role IN ('organizer','member','viewer')").get(email.toLowerCase(),tripId??null,tripId??null);
  }
  setting(key:string){return (this.db.prepare('SELECT value FROM settings WHERE key=?').get(key) as {value:string}|undefined)?.value??null;}
  setSetting(key:string,value:string){this.db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,value);}
- promoteInvites(email:string){this.db.prepare('INSERT OR IGNORE INTO memberships(trip_id,email,role) SELECT trip_id,email,role FROM invites WHERE email=?').run(email);this.db.prepare('DELETE FROM invites WHERE email=?').run(email);}
  /** Admins create trips; with sign-up open, anyone signed in may (openSignup). */
- createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false):Trip{if(!user.admin&&!openSignup)throw new AccessError();if(!name.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start) throw new InputError('Name and valid dates required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');return trip;}
- role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row)throw new AccessError();return row.role;}
- getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return JSON.parse(row.data);}
- listTrips(user:User):Trip[]{return (this.db.prepare('SELECT data FROM trips WHERE id IN (SELECT trip_id FROM memberships WHERE email=?)').all(user.email.toLowerCase()) as {data:string}[]).map(r=>JSON.parse(r.data));}
- /** Everyone who can open the trip; joined means they have signed in at least once. */
- members(user:User,tripId:string){this.role(user,tripId);return (this.db.prepare('SELECT m.email,m.role,(u.id IS NOT NULL) joined FROM memberships m LEFT JOIN users u ON u.email=m.email WHERE m.trip_id=? UNION SELECT email,role,0 FROM invites WHERE trip_id=?').all(tripId,tripId) as {email:string;role:Role;joined:number}[]).map(m=>({email:m.email,role:m.role,joined:!!m.joined}));}
- addMember(actor:User,tripId:string,email:string,role:Role){if(this.role(actor,tripId)!=='organizer')throw new AccessError();if(this.getTrip(actor,tripId).archived)throw new InputError('Trip is archived');email=email.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new InputError('Invalid email');this.db.prepare('INSERT INTO invites(trip_id,email,role) VALUES(?,?,?) ON CONFLICT(trip_id,email) DO UPDATE SET role=excluded.role').run(tripId,email,role);if(this.userByEmail(email))this.promoteInvites(email);}
+ createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('Unsupported currency');if(!user.admin&&!openSignup)throw new AccessError();if(!name.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start) throw new InputError('Name and valid dates required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');return trip;}
+ role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row||!ROLES.includes(row.role))throw new AccessError();return row.role;}
+ getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return readTrip(row.data);}
+ listTrips(user:User):Trip[]{
+  const rows=this.db.prepare("SELECT data FROM trips WHERE id IN (SELECT trip_id FROM memberships WHERE email=? AND role IN ('organizer','member','viewer'))").all(user.email.toLowerCase()) as {data:string}[];
+  return rows.map(row=>readTrip(row.data));
+ }
+ writeRole(user:User,tripId:string){
+  const role=this.role(user,tripId);
+  if(role==='viewer')throw new AccessError();
+  return role;
+ }
+ members(user:User,tripId:string){
+  if(this.role(user,tripId)!=='organizer')return [];
+  const rows=this.db.prepare(`SELECT email,role,1 joined FROM memberships WHERE trip_id=?
+   UNION ALL SELECT email,role,0 FROM trip_invitations WHERE trip_id=? AND expires>? ORDER BY email`).all(tripId,tripId,Date.now()) as {email:string;role:Role;joined:number}[];
+  return rows.map(m=>({...m,joined:!!m.joined}));
+ }
+ invitations(user:User):Invitation[]{
+  const rows=this.db.prepare(`SELECT i.id,i.trip_id tripId,json_extract(t.data,'$.name') tripName,i.role,i.expires
+   FROM trip_invitations i JOIN trips t ON i.trip_id=t.id WHERE i.email=? AND i.expires>? AND NOT json_extract(t.data,'$.archived') ORDER BY i.expires`)
+   .all(user.email.toLowerCase(),Date.now()) as (Omit<Invitation,'expiresAt'>&{expires:number})[];
+  return rows.map(({expires,...row})=>({...row,expiresAt:new Date(expires).toISOString()}));
+ }
+ private accessChange<T>(change:()=>T){
+  this.db.exec('BEGIN IMMEDIATE');
+  try{const result=change();this.db.exec('COMMIT');return result;}
+  catch(error){this.db.exec('ROLLBACK');throw error;}
+ }
+ private audit(actor:User,tripId:string,email:string,action:string,role:Role|null){
+  this.db.prepare('INSERT INTO access_audit(trip_id,actor_id,email,action,role,at) VALUES(?,?,?,?,?,?)').run(tripId,actor.id,email,action,role,Date.now());
+  this.changed(tripId);
+ }
+ addMember(actor:User,tripId:string,email:string,role:Role){
+  return this.accessChange(()=>{
+   if(this.role(actor,tripId)!=='organizer')throw new AccessError();
+   if(this.getTrip(actor,tripId).archived)throw new InputError('Trip is archived');
+   email=email.trim().toLowerCase();
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!ROLES.includes(role))throw new InputError('Invalid invitation');
+   if(this.hasMembership(email,tripId))throw new ConflictError('Already a member');
+   const id=randomUUID();
+   this.db.prepare(`INSERT INTO trip_invitations(id,trip_id,email,role,expires) VALUES(?,?,?,?,?)
+    ON CONFLICT(trip_id,email) DO UPDATE SET id=excluded.id,role=excluded.role,expires=excluded.expires`).run(id,tripId,email,role,Date.now()+7*86400_000);
+   this.audit(actor,tripId,email,'invite',role);
+   return id;
+  });
+ }
+ respondToInvite(user:User,id:string,action:'accept'|'decline'){
+  this.accessChange(()=>{
+   const email=user.email.toLowerCase();
+   const invite=this.db.prepare(`DELETE FROM trip_invitations WHERE id=? AND email=? AND expires>?
+    AND trip_id IN (SELECT id FROM trips WHERE NOT json_extract(data,'$.archived')) RETURNING trip_id,role`)
+    .get(id,email,Date.now()) as {trip_id:string;role:Role}|undefined;
+   if(!invite||!ROLES.includes(invite.role))throw new AccessError();
+   if(action==='accept'){
+    if(this.hasMembership(email,invite.trip_id))throw new ConflictError('Already a member');
+    this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(invite.trip_id,email,invite.role);
+   }
+   this.audit(user,invite.trip_id,email,action,invite.role);
+  });
+ }
  /** Retry a failed extraction or dismiss a receipt from the inbox. */
  updateReceipt(actor:User,tripId:string,receiptId:string,action:'retry'|'dismiss'):Trip{
-  const role=this.role(actor,tripId);
+  const role=this.writeRole(actor,tripId);
   this.db.exec('BEGIN IMMEDIATE');
   try{
-   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip:Trip=JSON.parse(row.data);
+   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
    if(trip.archived)throw new InputError('Trip is archived');
    const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('Receipt not found');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
@@ -92,7 +153,7 @@ export class Store{
  }
  /** Checks that receipts can be combined (same trip, yours or you organize, not read or posted yet) and returns them in order with their photo counts. */
  receiptsToMerge(actor:User,tripId:string,ids:string[]):{id:string;pages:number}[]{
-  const role=this.role(actor,tripId),trip=this.getTrip(actor,tripId);
+  const role=this.writeRole(actor,tripId),trip=this.getTrip(actor,tripId);
   if(trip.archived)throw new InputError('Trip is archived');
   if(new Set(ids).size!==ids.length)throw new InputError('Choose different receipts');
   return ids.map(id=>{
@@ -106,7 +167,8 @@ export class Store{
  mergeReceipts(actor:User,tripId:string,plan:{id:string;pages:number}[],pages:number):Trip{
   this.db.exec('BEGIN IMMEDIATE');
   try{
-   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip:Trip=JSON.parse(row.data);
+   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
+   this.receiptsToMerge(actor,tripId,plan.map(p=>p.id));
    const receipts=plan.map(p=>trip.receipts.find(r=>r.id===p.id));
    if(receipts.some(r=>!r||!['queued','review','failed'].includes(r.status)||(r.pages??1)!==plan.find(p=>p.id===r.id)!.pages))throw new ConflictError('The receipts changed; try again');
    const [target]=receipts as Receipt[];
@@ -132,15 +194,23 @@ export class Store{
  issueCode(email:string,hash:string,expires:number){this.db.prepare('INSERT INTO codes(email,hash,expires,attempts) VALUES(?,?,?,0) ON CONFLICT(email) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,attempts=0').run(email,hash,expires);}
  /** Organizers can revoke access; nobody removes themselves, so a trip always keeps an organizer. */
  removeMember(actor:User,tripId:string,email:string){
-  if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
-  if(email===actor.email.toLowerCase())throw new InputError('You cannot remove your own access');
-  this.db.prepare('DELETE FROM memberships WHERE trip_id=? AND email=?').run(tripId,email);this.db.prepare('DELETE FROM invites WHERE trip_id=? AND email=?').run(tripId,email);
+  this.accessChange(()=>{
+   if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
+   if(email===actor.email.toLowerCase())throw new InputError('You cannot remove your own access');
+   this.db.prepare('DELETE FROM memberships WHERE trip_id=? AND email=?').run(tripId,email);
+   this.db.prepare('DELETE FROM trip_invitations WHERE trip_id=? AND email=?').run(tripId,email);
+   this.audit(actor,tripId,email,'revoke',null);
+  });
  }
  setRole(actor:User,tripId:string,email:string,role:Role){
-  if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
-  if(email===actor.email.toLowerCase()&&role!=='organizer'&&(this.db.prepare("SELECT count(*) n FROM memberships WHERE trip_id=? AND role='organizer'").get(tripId) as {n:number}).n<2)throw new InputError('A trip needs at least one organizer');
-  const changed=Number(this.db.prepare('UPDATE memberships SET role=? WHERE trip_id=? AND email=?').run(role,tripId,email).changes)+Number(this.db.prepare('UPDATE invites SET role=? WHERE trip_id=? AND email=?').run(role,tripId,email).changes);
-  if(!changed)throw new InputError('Not a member of this trip');
+  this.accessChange(()=>{
+   if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
+   if(email===actor.email.toLowerCase()&&role!=='organizer'&&(this.db.prepare("SELECT count(*) n FROM memberships WHERE trip_id=? AND role='organizer'").get(tripId) as {n:number}).n<2)throw new InputError('A trip needs at least one organizer');
+   if(!ROLES.includes(role))throw new InputError('Unknown role');
+   const changed=Number(this.db.prepare('UPDATE memberships SET role=? WHERE trip_id=? AND email=?').run(role,tripId,email).changes)+Number(this.db.prepare('UPDATE trip_invitations SET role=?,id=? WHERE trip_id=? AND email=? AND expires>?').run(role,randomUUID(),tripId,email,Date.now()).changes);
+   if(!changed)throw new InputError('Not a member of this trip');
+   this.audit(actor,tripId,email,'role',role);
+  });
  }
  /** Only a trip without money in it can be deleted; anything else is archived so history stays auditable. */
  deleteTrip(actor:User,tripId:string){
@@ -148,11 +218,10 @@ export class Store{
   const trip=this.getTrip(actor,tripId);
   if(trip.expenses.length||trip.payments.length)throw new InputError('Trips with expenses or repayments can be archived, not deleted');
   this.db.exec('BEGIN IMMEDIATE');
-  try{for(const table of ['memberships','invites','expense_revisions','mutations'])this.db.prepare(`DELETE FROM ${table} WHERE trip_id=?`).run(tripId);this.db.prepare('DELETE FROM trips WHERE id=?').run(tripId);this.db.exec('COMMIT');}
+  try{for(const table of ['memberships','invites','trip_invitations','expense_revisions','mutations'])this.db.prepare(`DELETE FROM ${table} WHERE trip_id=?`).run(tripId);this.db.prepare('DELETE FROM trips WHERE id=?').run(tripId);this.db.exec('COMMIT');this.changed(tripId);}
   catch(error){this.db.exec('ROLLBACK');throw error;}
  }
- /** Remove expired sign-in state and old idempotency keys. */
- /** Adds a photo of a stay; anyone on the trip may. Re-sending the same upload ID is a no-op. */
+ /** Adds a photo of a stay for members and organizers. Re-sending the same upload ID is a no-op. */
  addPhoto(actor:User,tripId:string,photoId:string,target:{stayId?:string;eventId?:string}):Photo{
   return this.editTrip(actor,tripId,trip=>{
    const prior=(trip.photos??[]).find(p=>p.id===photoId);if(prior)return prior;
@@ -167,14 +236,14 @@ export class Store{
  }
  /** Removes a photo; only whoever added it or an organizer may. */
  removePhoto(actor:User,tripId:string,photoId:string):Trip{
-  const role=this.role(actor,tripId);
+  const role=this.writeRole(actor,tripId);
   return this.editTrip(actor,tripId,trip=>{
    const photo=(trip.photos??[]).find(p=>p.id===photoId);if(!photo)throw new InputError('Photo not found');
    if(photo.authorId!==actor.id&&role!=='organizer')throw new AccessError();
    trip.photos=(trip.photos??[]).filter(p=>p.id!==photoId);return trip;
   },'delete photo');
  }
- /** Attaches a document to a stay; anyone on the trip may. */
+ /** Attaches a document to a stay for members and organizers. */
  addFile(actor:User,tripId:string,file:{id:string;stayId:string;name:string;mime:string;size:number}):StayFile{
   return this.editTrip(actor,tripId,trip=>{
    if(!(trip.stays??[]).some(s=>s.id===file.stayId))throw new InputError('Stay not found');
@@ -184,7 +253,7 @@ export class Store{
   },'add file');
  }
  removeFile(actor:User,tripId:string,fileId:string):Trip{
-  const role=this.role(actor,tripId);
+  const role=this.writeRole(actor,tripId);
   return this.editTrip(actor,tripId,trip=>{
    const file=(trip.files??[]).find(f=>f.id===fileId);if(!file)throw new InputError('File not found');
    if(file.authorId!==actor.id&&role!=='organizer')throw new AccessError();
@@ -192,10 +261,10 @@ export class Store{
   },'delete file');
  }
  private editTrip<T>(actor:User,tripId:string,change:(trip:Trip)=>T,description:string):T{
-  this.role(actor,tripId);
+  this.writeRole(actor,tripId);
   this.db.exec('BEGIN IMMEDIATE');
   try{
-   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip:Trip=JSON.parse(row.data);
+   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
    if(trip.archived)throw new InputError('Trip is archived');
    const snapshot=()=>JSON.stringify([trip.photos??[],trip.files??[]]);const before=snapshot();const result=change(trip);
    if(snapshot()!==before){
@@ -233,17 +302,18 @@ export class Store{
   this.db.prepare('DELETE FROM mutations WHERE created<?').run(now-180*86400_000);
  }
  mutate(actor:User,tripId:string,raw:Command):Trip{
-  const command=commandSchema.parse(raw);const role=this.role(actor,tripId);
+  const command=commandSchema.parse(raw);const role=this.writeRole(actor,tripId);
   if(['family','person','trip'].includes(command.entity)&&role!=='organizer')throw new AccessError();
   this.db.exec('BEGIN IMMEDIATE');
   try{
-   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip:Trip=JSON.parse(row.data);
+   const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
    const prior=this.db.prepare('SELECT user_id,trip_id FROM mutations WHERE id=?').get(command.mutationId) as {user_id:string;trip_id:string}|undefined;
    if(prior){if(prior.user_id!==actor.id||prior.trip_id!==tripId)throw new ConflictError('Mutation ID reused');this.db.exec('COMMIT');return trip;}
    if(trip.archived&&command.entity!=='trip')throw new InputError('Trip is archived');
    if(command.entity==='trip'){
     if(command.expectedVersion!==trip.version)throw new ConflictError();
     const v=command.value as Partial<Trip>;
+    if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('Trip currency cannot change');
     if(typeof v.name==='string'&&v.name.trim())trip.name=v.name.trim().slice(0,160);
     if(v.archived===true&&!trip.archived){
      // A trip is archived once it is done, and it is only done when everyone is square.

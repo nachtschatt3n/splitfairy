@@ -48,7 +48,7 @@ function tools(server:McpServer,api:Api,baseUrl:string){
   ({trip_id})=>guard(async()=>{const view=await trip(trip_id);return {role:view.role,url:link(trip_id),trip:view.trip};}));
 
  server.registerTool('create_trip',{title:'Create a trip',description:'Creates a trip; you become its organizer.',
-  inputSchema:{name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
+  inputSchema:{currency:z.enum(['EUR','USD']).default('EUR'),name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
   input=>guard(async()=>{const created=await api('POST','/api/v1/trips',input);return {...created,url:link(created.id)};}));
 
  server.registerTool('update_trip',{title:'Update a trip',description:'Changes the name, dates, theme or archived flag (organizers only).',
@@ -82,13 +82,16 @@ function tools(server:McpServer,api:Api,baseUrl:string){
    await command(trip_id,entity,'delete',old.version,{id});return {deleted:id};
   }));
 
- server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (euros per person), percent (per person, adds up to 100), adjust (euros on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
-  inputSchema:{trip_id:z.string(),title:z.string().min(1).max(160),amount_eur:z.number().describe('Total in euros; negative for a refund'),paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
+ server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
+  inputSchema:{trip_id:z.string(),title:z.string().min(1).max(160),amount_eur:z.number().optional().describe('EUR trips only, negative for refunds'),amount_usd:z.number().optional().describe('USD trips only, negative for refunds'),paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
    category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),
    split:z.object({mode:z.enum(SPLIT_MODES).default('families'),families:z.array(z.string()).optional().describe('families mode: which families (default all)'),
     people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()}},
   input=>guard(async()=>{
-   const view=await trip(input.trip_id),t=view.trip,total=Math.round(input.amount_eur*100);
+   const view=await trip(input.trip_id),t=view.trip,currency=t.currency??'EUR';
+   const amount=currency==='USD'?input.amount_usd:input.amount_eur;
+   if(amount===undefined||(input.amount_usd!==undefined&&input.amount_eur!==undefined))throw new Error('Provide only the amount in '+currency);
+   const total=Math.round(amount*100);
    if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
    let weights:{id:string;weight:number}[]=[],fixed:{familyId:string;amount:number}[]=[],personFixed:{personId:string;amount:number}[]=[];
@@ -106,16 +109,17 @@ function tools(server:McpServer,api:Api,baseUrl:string){
     lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0});
    const saved=next.trip.expenses.find((e:any)=>e.id===id);
    const owes:Record<string,number>={};for(const a of saved.allocations)owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]=(owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]??0)+a.amount/100;
-   return {id,title:saved.title,total_eur:saved.total/100,paid_by:payer.name,owes_eur:owes,url:link(input.trip_id,'/spend')};
+   return {id,title:saved.title,currency,['total_'+currency.toLowerCase()]:saved.total/100,paid_by:payer.name,['owes_'+currency.toLowerCase()]:owes,url:link(input.trip_id,'/spend')};
   }));
 
  server.registerTool('get_balances',{title:'Balances and settle up',description:'What each family is owed (positive) or owes (negative), and the fewest repayments to settle up.',
   inputSchema:{trip_id:z.string()}},
   ({trip_id})=>guard(async()=>{const [view,result]=await Promise.all([trip(trip_id),api('GET',`/api/v1/trips/${encodeURIComponent(trip_id)}/settlement`)]);const name=(id:string)=>view.trip.families.find(f=>f.id===id)?.name??id;
-   return {balances_eur:Object.fromEntries(Object.entries(result.balances as Record<string,number>).map(([id,v])=>[name(id),v/100])),transfers:(result.transfers as {from:string;to:string;amount:number}[]).map(x=>({from:name(x.from),to:name(x.to),amount_eur:x.amount/100})),optimal:result.optimal};}));
+   const currency=view.trip.currency??'EUR';
+   return {currency,['balances_'+currency.toLowerCase()]:Object.fromEntries(Object.entries(result.balances as Record<string,number>).map(([id,v])=>[name(id),v/100])),transfers:(result.transfers as {from:string;to:string;amount:number}[]).map(x=>({from:name(x.from),to:name(x.to),['amount_'+currency.toLowerCase()]:x.amount/100})),optimal:result.optimal};}));
 
- server.registerTool('invite_member',{title:'Invite someone',description:'Lets someone sign in to the trip with their email (organizers only).',
-  inputSchema:{trip_id:z.string(),email:z.string().email(),role:z.enum(['member','organizer']).default('member')}},
+ server.registerTool('invite_member',{title:'Invite someone',description:'Sends a seven-day invitation requiring explicit acceptance (organizers only).',
+  inputSchema:{trip_id:z.string(),email:z.string().email(),role:z.enum(['member','organizer','viewer']).default('member')}},
   ({trip_id,email,role})=>guard(async()=>api('POST',`/api/v1/trips/${encodeURIComponent(trip_id)}/invites`,{email,role})));
 }
 
