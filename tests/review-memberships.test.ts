@@ -98,3 +98,8 @@ it('rejects a matching digest of a different database and rolls back a failed au
  expect(apply().stderr).toContain('Review failed');
  expect(store.hasMembership(legacy,tripId)).toBe(true);
 });
+it('a revoked acceptance cannot confirm a recreated legacy grant',()=>{
+ store.removeMember(owner,tripId,guest.email);
+ store.db.prepare('INSERT INTO memberships VALUES(?,?,?)').run(tripId,guest.email,'member');
+ expect(JSON.parse(run().stdout)).toEqual({organizers:1,explicit:0,legacy:2});
+});

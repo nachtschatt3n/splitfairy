@@ -65,7 +65,7 @@ Splitfairy is a single Node.js 24 container that serves the app and its API. The
 
 ```sh
 docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
-  -e ADMIN_EMAIL=you@example.com \
+  -e ADMIN_EMAIL=you@example.com -e PUBLIC_URL=https://splitfairy.example.com \
   -e AUTH_SECRET="$(openssl rand -hex 32)" \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
@@ -77,11 +77,12 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 
 | Variable | Purpose |
 |---|---|
-| `ADMIN_EMAIL` | The only address that can sign in before anyone is invited; creates trips. |
+| `ADMIN_EMAIL` | Authoritative installation administrator. [Preview rotation](docs/operations/deployment.md) before changing this setting. |
 | `AUTH_SECRET` | Random string, at least 32 characters. Signs sign-in codes. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail for sign-in codes and invitations. `SMTP_SECURE=false` means STARTTLS on 587, `true` means TLS on 465. |
 | `SIGNUP_OPEN` | `true` lets anyone sign up with an email code. The default allows the administrator, current trip members and people with eligible invitations. The admin can change it under People & settings. |
-| `PUBLIC_URL` | Public address used in reminder emails, e.g. `https://splitfairy.example.com`. Without it, the last address the app was reached at is used. |
+| `PUBLIC_URL` | HTTPS origin for all links. Required in production along with SMTP_HOST. Local development defaults to localhost on the server port. |
+| `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Use manual review if the model fails. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |

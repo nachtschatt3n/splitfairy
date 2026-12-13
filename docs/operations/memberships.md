@@ -39,3 +39,5 @@ node scripts/review-memberships.ts --db "$DB"
 ```
 
 Audit entries and revocations commit together. Any change to the database can invalidate the inventory. On failure check counts and audit records, resolve the cause and restart with a fresh checkpoint and review. Before reopening writes verify organizers, accepted grants, revocations and ledger totals in isolation. If verification fails, keep writers stopped and follow [rollback](rollback.md) with the matching database and attachments. Account for work after the checkpoint before any restore.
+
+The inventory considers the latest recorded acceptance, reconfirmation or revocation for each trip and address in audit insertion order. A recreated legacy membership after revocation requires review even when the previous grant was accepted. Role-only updates preserve the evidence for the current grant.

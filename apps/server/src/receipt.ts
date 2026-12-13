@@ -2,9 +2,13 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import sharp from 'sharp';
 import {z} from 'zod';
-import type {Currency,Trip} from '../../../packages/domain/src/model.js';
+import {money,type Currency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
 import type {Store} from './store.js';
-const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),total:z.number().finite(),items:z.array(z.object({label:z.string().min(1).max(300),amount:z.number().finite()})).max(500)});
+const price=z.number().finite().refine(n=>{
+ const cents=Math.round(n*100);
+ return n===cents/100&&money.safeParse(cents).success;
+});
+const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
 /** Receipts print dates as 02.10.2026, 02/10/26 or 2026-10-02; the app stores ISO dates. Returns '' when unsure. */
 export function normalizeReceiptDate(value:string,currency:Currency='EUR'):string{
  const text=value.trim();
@@ -15,12 +19,35 @@ export function normalizeReceiptDate(value:string,currency:Currency='EUR'):strin
  if(date.getUTCFullYear()!==y||date.getUTCMonth()!==m-1||date.getUTCDate()!==d)return '';
  return date.toISOString().slice(0,10);
 }
-export function resetInterruptedReceipts(store:Store){for(const row of store.db.prepare('SELECT id,data FROM trips').all() as {id:string;data:string}[]){const trip:Trip=JSON.parse(row.data);let changed=false;for(const receipt of trip.receipts)if(receipt.status==='processing'){receipt.status='queued';receipt.version++;changed=true;}if(changed)store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),trip.id);store.notifyChange(trip.id);}}
-export function claimReceipt(store:Store):{tripId:string;receiptId:string}|null{
- const rows=store.db.prepare('SELECT id,data FROM trips').all() as {id:string;data:string}[];
- for(const row of rows){const trip:Trip=JSON.parse(row.data);const receipt=trip.receipts.find(r=>r.status==='queued');if(receipt){receipt.status='processing';receipt.version++;store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),row.id);store.notifyChange(row.id);return {tripId:row.id,receiptId:receipt.id};}}
+type Row={id:string;data:string};
+type Job={tripId:string;receiptId:string};
+function parseTrip(row:Row){
+ try{
+  const trip:Trip=JSON.parse(row.data);
+  if(/^[a-z0-9_-]+$/i.test(row.id)&&trip.id===row.id&&Number.isSafeInteger(trip.version)&&Array.isArray(trip.receipts)&&trip.receipts.every(r=>
+   typeof r.id==='string'&&/^[a-z0-9_-]+$/i.test(r.id)&&Number.isSafeInteger(r.version)&&Number.isInteger(r.pages??1)&&(r.pages??1)>=1&&(r.pages??1)<=MAX_RECEIPT_PAGES))return trip;
+ }catch{/* Leave the damaged row untouched. */}
+}
+function persist(store:Store,row:Row,trip:Trip){
+ trip.version++;
+ const updated=store.db.prepare('UPDATE trips SET data=? WHERE id=? AND data=?').run(JSON.stringify(trip),row.id,row.data);
+ if(updated.changes)store.notifyChange(row.id);
+ return !!updated.changes;
+}
+function transition(store:Store,reset:boolean):Job|null{
+ for(const row of store.db.prepare('SELECT id,data FROM trips').all() as Row[]){
+  const trip=parseTrip(row);if(!trip)continue;
+  const matches=trip.receipts.filter(r=>r.status===(reset?'processing':'queued'));
+  if(!matches.length)continue;
+  for(const r of reset?matches:[matches[0]]){
+   r.status=reset?'queued':'processing';r.version++;
+  }
+  if(persist(store,row,trip)&&!reset)return {tripId:row.id,receiptId:matches[0].id};
+ }
  return null;
 }
+export function resetInterruptedReceipts(store:Store){transition(store,true);}
+export function claimReceipt(store:Store){return transition(store,false);}
 const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},total:{type:'number'},items:{type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}}},required:['merchant','date','total','items']};
 const prompt=(currency:Currency)=>[
  'Transcribe this shopping receipt faithfully, line by line from top to bottom.',
@@ -57,16 +84,24 @@ export const MAX_RECEIPT_PAGES=8;
 async function forModel(image:Buffer){try{return await sharp(image).rotate().grayscale().normalize().sharpen({sigma:1}).jpeg({quality:90}).toBuffer();}catch{return image;}}
 
 export async function processReceipt(store:Store,dataDir:string,url:string,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
- const row=store.db.prepare('SELECT data FROM trips WHERE id=?').get(job.tripId) as {data:string}|undefined;if(!row)return;
+ const load=()=>{
+  const row=store.db.prepare('SELECT id,data FROM trips WHERE id=?').get(job.tripId) as Row|undefined;
+  const trip=row&&parseTrip(row),receipt=trip?.receipts.find(r=>r.id===job.receiptId);
+  if(row&&trip&&receipt?.status==='processing')return {row,trip,receipt};
+ };
+ const start=load();if(!start)return;
+ const finish=(update:Partial<Receipt>)=>{
+  const fresh=load();if(!fresh||fresh.receipt.version!==start.receipt.version)return;
+  Object.assign(fresh.receipt,update);fresh.receipt.version++;
+  persist(store,fresh.row,fresh.trip);
+ };
  try{
-  const candidate:Trip=JSON.parse(row.data);
-  const currency=candidate.currency??'EUR';
-  const pages=Math.max(1,candidate.receipts?.find((r:{id:string})=>r.id===job.receiptId)?.pages??1);
+  const currency=start.trip.currency??'EUR',pages=start.receipt.pages??1;
   const image=await Promise.all(Array.from({length:pages},async(_,i)=>forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,i+1)))));
   let parsed=await ask(url,model,image,fetcher,currency);
   // Items that do not add up to the total usually mean a misread line: one self-check, kept only if it is closer.
   if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,currency,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}
-  const fresh=store.db.prepare('SELECT data FROM trips WHERE id=?').get(job.tripId) as {data:string}|undefined;if(!fresh)return;const trip:Trip=JSON.parse(fresh.data),receipt=trip.receipts.find(r=>r.id===job.receiptId);if(!receipt||receipt.status!=='processing')return;
-  receipt.merchant=parsed.merchant;receipt.date=normalizeReceiptDate(parsed.date,currency);receipt.total=Math.round(parsed.total*100);receipt.items=parsed.items.map(i=>({label:i.label,amount:Math.round(i.amount*100)}));receipt.status='review';receipt.error=null;receipt.version++;trip.version++;store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),trip.id);store.notifyChange(trip.id);
- }catch(error){const latest=store.db.prepare('SELECT data FROM trips WHERE id=?').get(job.tripId) as {data:string}|undefined;if(!latest)return;const trip:Trip=JSON.parse(latest.data),receipt=trip.receipts.find(r=>r.id===job.receiptId);if(receipt&&receipt.status==='processing'){receipt.status='failed';receipt.error=error instanceof Error?error.message:'Extraction failed';receipt.version++;trip.version++;store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),trip.id);store.notifyChange(trip.id);}}
+  finish({merchant:parsed.merchant,date:normalizeReceiptDate(parsed.date,currency),total:cents(parsed.total),
+   items:parsed.items.map(i=>({label:i.label,amount:cents(i.amount)})),status:'review',error:null});
+ }catch{finish({status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'});}
 }
