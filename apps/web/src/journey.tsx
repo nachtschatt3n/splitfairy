@@ -1,7 +1,8 @@
 import {useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
 import type {Event,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Sheet,cents,euro,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
+import {formatCurrency} from './currency.js';
+import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
 import {TransportIcon} from './packing.js';
 import {AirlineBadge,parseFlight} from './airlines.js';
 import {AddPhotosButton,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
@@ -103,11 +104,11 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     </>:<p className="helper">No people on the trip yet. You can add the stay now and choose who stays later.</p>}
    </fieldset>
    {simple&&mayEdit?<>
-    <div className="form-row"><label>Booking cost (optional)<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="480.00"/></label>
+    <div className="form-row"><label>Booking cost (optional) · {trip.currency??'EUR'}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="480.00"/></label>
      <label>Paid by (optional)<select value={payer} onChange={e=>setPayer(e.target.value)}><option value="">Not paid yet</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
     {total>0&&guestPeople.length>0?<SplitEditor trip={trip} people={guestPeople} total={total} value={split} onChange={setSplit} legend="How is the booking split?"/>
      :<p className="helper">{linked?'Clear the cost to remove it from Spend (it is voided and can be restored).':'Add the cost and who paid to put it in Spend, split among the people staying.'}</p>}
-   </>:linked&&<p className="helper">Booking cost: <strong>{euro(linked.total)}</strong>, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
+   </>:linked&&<p className="helper">Booking cost: <strong>{formatCurrency(linked.total,trip.currency)}</strong>, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{stay?'Save changes':'Add stay'} <ArrowRight size={17}/></Button>
    {stay&&<Button kind="delete" disabled={busy} onClick={()=>void del()}>Remove stay</Button>}
@@ -204,7 +205,7 @@ export function StayCard({trip,stay,mode,onEdit,onPhoto,photos}:{trip:Trip;stay:
  const title=mode==='checkin'?`Check in · ${stay.name}`:mode==='checkout'?`Check out · ${stay.name}`:`Staying at ${stay.name}`;
  return <article className={`tl-card stay ${mode}`} aria-label={title}>
   {mode==='checkin'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} onOpen={onPhoto}/>}
-  <div className="event-head">{mode==='staying'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} compact onOpen={onPhoto}/>}<div><span className="event-type">{mode==='checkout'?'Leaving':`${n} night${n===1?'':'s'}`}{stay.guests?.length&&mode!=='checkout'?` · ${stay.guests.length} staying`:''}{cost?` · ${euro(cost.total)}`:''}</span><h3>{title}</h3>
+  <div className="event-head">{mode==='staying'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} compact onOpen={onPhoto}/>}<div><span className="event-type">{mode==='checkout'?'Leaving':`${n} night${n===1?'':'s'}`}{stay.guests?.length&&mode!=='checkout'?` · ${stay.guests.length} staying`:''}{cost?` · ${formatCurrency(cost.total,trip.currency)}`:''}</span><h3>{title}</h3>
    <p>{mode==='checkin'&&stay.checkIn?`From ${fmtTime(stay.checkIn)}`:mode==='checkout'&&stay.checkOut?`By ${fmtTime(stay.checkOut)}`:`${fmt(stay.from)} – ${fmt(stay.to)}`}{stay.note&&mode!=='staying'?` · ${stay.note}`:''}</p>
    {(()=>{const rows=(stay.schedule??[]).filter(r=>mode==='checkin'?!r.arriveDate||r.arriveDate===stay.from:mode==='checkout'?!r.departDate||r.departDate===stay.to:false).filter(r=>mode==='checkin'?r.arriveTime||r.arriveDate:r.departTime||r.departDate);
     return rows.length>0&&<ul className="schedule-list" aria-label={mode==='checkin'?'Arrivals':'Departures'}>{rows.map(r=><li key={r.id}><strong>{scheduleWho(trip,r)}</strong> {mode==='checkin'?'arrives':'leaves'}{(mode==='checkin'?r.arriveTime:r.departTime)?` at ${fmtTime(mode==='checkin'?r.arriveTime:r.departTime)}`:''}</li>)}</ul>;})()}

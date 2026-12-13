@@ -3,7 +3,6 @@ import {Info,Trash2,X} from 'lucide-react';
 import type {Command} from '../../../packages/domain/src/model.js';
 /** The traveller's local calendar day (UTC would be yesterday just after midnight in Europe). */
 export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
-export const euro=(n:number)=>new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format(n/100);
 /** How dates and times are shown. Kept on this device for now (later per user); German style by default. */
 export type DisplaySettings={date:'dmy'|'written'|'iso';time:'24h'|'12h'};
 const DISPLAY_KEY='splitfairy-display';

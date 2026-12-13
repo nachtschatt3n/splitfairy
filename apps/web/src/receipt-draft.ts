@@ -1,4 +1,5 @@
 import type {Expense,ExpenseInput,Receipt,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import {formatCurrency} from './currency.js';
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
 /** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split). */
@@ -60,7 +61,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(!draft.items.length)problems.push('Add at least one item.');
  if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
  if(total===null)problems.push('Enter the receipt total.');
- else if(difference!==0)problems.push(`Items are ${formatCents(Math.abs(difference!))} € ${difference!>0?'below':'above'} the receipt total.`);
+ else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),trip.currency)} ${difference!>0?'below':'above'} the receipt total.`);
  for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
  if(empty.length)problems.push(`${empty.map(g=>g.name).join(', ')} has nobody to share the cost.`);

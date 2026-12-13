@@ -55,7 +55,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 
 1. Every person has a **share**, for example 1 for adults and 0.5 for children. A family's share of a cost is the sum of its members' shares among the people taking part.
 2. An expense is split among the people it's for: everyone, the people joining a meal or activity, or a selection. A scanned receipt is split **item by item**, so the sunscreen can go to everyone while the dinner groceries go only to the people eating.
-3. Amounts are whole cents. Leftover cents are distributed deterministically, so every expense adds up exactly.
+3. When you create a trip, choose euros (EUR) or US dollars (USD). Existing trips use EUR. Each trip keeps its chosen currency for expenses, receipt review and repayments. Amounts are stored in whole cents, and leftover cents are distributed deterministically so every expense adds up exactly. Splitfairy does no currency conversion.
 4. **Balances** are per family: what they paid minus their share, plus repayments. **Settle up** finds the minimum number of transfers for groups of up to 15 wallets, and a clearly labelled simplified plan beyond that.
 5. Nothing is silently lost. Expenses are voided instead of deleted and can be restored, and every change to an expense is kept as a revision. A trip with money in it can only be archived, not deleted.
 
@@ -120,7 +120,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Only invited email addresses can sign in. Receipt photos go only to the Ollama endpoint you configure. Offline changes stay in the browser until they sync, and signing out asks before discarding anything unsynced. Splitfairy uses euros and English, and has no bank transfers, currency conversion or public signup.
+Only invited email addresses can sign in. Receipt photos go only to the Ollama endpoint you configure. Offline changes stay in the browser until they sync, and signing out asks before discarding anything unsynced. Splitfairy uses English and records expenses and repayments in the trip’s currency. Bank transfers and currency conversion are outside its scope.
 
 ## License
 

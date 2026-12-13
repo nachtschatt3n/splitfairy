@@ -94,6 +94,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}await save('trip',{name:name.trim()||trip.name,start,end,theme},trip);onClose();}}>
    <label>Trip name<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>First day<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Last day<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
+   <p className="helper">Trip currency is {trip.currency??'EUR'}.</p>
    <ThemePicker value={theme} onChange={setTheme} name="trip-theme"/>
    {outside>0&&<p className="helper">{outside} plan{outside===1?' falls':'s fall'} outside these dates. {outside===1?'It stays':'They stay'} on the trip; move {outside===1?'it':'them'} in the plan if needed.</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
