@@ -204,5 +204,5 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  await page.reload();await openSection(page,'Spend');
  await expect(page.locator('.list-row',{hasText:'Pastéis de nata'})).toContainText('€7.20');
  await openSection(page,'People');
- await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Signed in');
+ await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Member');
 });

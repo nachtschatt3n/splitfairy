@@ -1,3 +1,4 @@
+import {ReviewExpense} from './conflicts.js';
 import {AccessTokens} from './tokens.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
@@ -12,10 +13,11 @@ const NEW_FAMILY='__new',ON_OWN='__solo';
 type PersonDraft={person?:Person;familyId:string};
 
 function AccountBadge({person,members}:{person:Person;members:Member[]}){
+ if(!members.length)return null;
  if(!person.email)return <span className="badge muted">No account</span>;
  const member=members.find(m=>m.email===person.email);
  if(!member)return <span className="badge muted">No access</span>;
- return member.joined?<span className="badge ok">Signed in</span>:<span className="badge">Invited</span>;
+ return member.joined?<span className="badge ok">Member</span>:<span className="badge">Invited</span>;
 }
 
 function PersonRow({person,members,canEdit,onEdit}:{person:Person;members:Member[];canEdit:boolean;onEdit:()=>void}){
@@ -86,7 +88,7 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
 }
 
 function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;onDeleted:()=>void;onMessage:(m:string)=>void}){
- const openRepayments=settleStatus(trip,today()).transfers.length;
+ const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
  const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
@@ -103,7 +105,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
   <div className="settings-block">
    <h3>{trip.archived?'Archived':'Archive'}</h3>
    <p>{trip.archived?'This trip is read-only. Unarchive it to make changes again.':'When the trip is over and settled, archive it. It becomes read-only and stays in everyone’s history.'}</p>
-   {!trip.archived&&openRepayments>0?<p className="helper">Settle up first: {openRepayments} repayment{openRepayments===1?' is':'s are'} still open. A trip can be archived once everyone is square.</p>
+   {!trip.archived&&!settlement.valid?<p role="alert">Review the ledger before archiving.</p>:!trip.archived&&openRepayments>0?<p className="helper">Settle up first: {openRepayments} repayment{openRepayments===1?' is':'s are'} still open. A trip can be archived once everyone is square.</p>
     :<Button kind="secondary" disabled={busy} onClick={async()=>{await save('trip',{archived:!trip.archived},trip);onClose();}}>{trip.archived?'Unarchive trip':'Archive trip'}</Button>}
    <label className="check-label"><input type="checkbox" checked={!trip.remindersOff} disabled={busy} onChange={e=>void save('trip',{reminders:e.target.checked},trip)}/> Weekly settle-up reminders by email after the trip, until everyone is square</label>
   </div>
@@ -185,7 +187,7 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
     <p className="helper">Only accepted invitations grant access. Viewers can read this trip. Members can add expenses. Organizers manage people and access.</p>
     {members.map(m=>{const person=trip.people.find(p=>p.email===m.email);const self=m.email===user?.email;return <div className="member-row" key={m.email}>
      <span className="list-icon"><Mail size={18}/></span>
-     <div><strong>{person?.name??m.email}</strong><small>{person?`${m.email} · `:''}{m.role==='organizer'?'Organizer':m.role==='viewer'?'Viewer':'Member'} · {m.joined?'signed in':'invited'}{self?' · you':''}</small></div>
+     <div><strong>{person?.name??m.email}</strong><small>{person?`${m.email} · `:''}{m.role==='organizer'?'Organizer':m.role==='viewer'?'Viewer':'Member'} · {m.joined?'accepted':'invited'}{self?' · you':''}</small></div>
      {organizer&&!self&&<div className="member-actions">
       <button type="button" className="text-button" onClick={()=>void memberAction(()=>api.setRole(trip.id,m.email,m.role==='organizer'?'member':'organizer'),`${person?.name??m.email} is now ${m.role==='organizer'?'a member':'an organizer'}.`)}>{m.role==='organizer'?'Make member':'Make organizer'}</button>
       {m.role!=='organizer'&&<button type="button" className="text-button" onClick={()=>void memberAction(()=>api.setRole(trip.id,m.email,m.role==='viewer'?'member':'viewer'),'Access updated.')}>{m.role==='viewer'?'Make member':'Make viewer'}</button>}
@@ -212,6 +214,7 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
       <button className="text-button" onClick={async()=>{if(confirm('Discard this receipt photo?')){await localDb.photos.delete(photo.id);onRefresh();}}}>Discard photo</button>
      </div>)}
      {queued.filter(q=>q.state!=='pending').map(q=><div className="conflict" key={q.id}><strong>{q.state==='conflict'?`Your ${q.command.entity} change clashed with a newer edit`:`Your ${q.command.entity} change was not accepted`}</strong><span>{q.error}</span>
+      <ReviewExpense command={q.command} trip={trip} refresh={onRefresh}/>
       <details><summary>Review my change</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(q.command.value,null,2)}</pre></details>
       <button className="text-button" onClick={async()=>{await localDb.outbox.update(q.id,{state:'pending',error:undefined});onRefresh();}}>Retry unchanged</button>
       <button className="text-button" onClick={async()=>{if(confirm('Discard this change permanently?')){await localDb.outbox.delete(q.id);onRefresh();}}}>Discard my local change</button></div>)}

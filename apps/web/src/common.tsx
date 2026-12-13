@@ -25,7 +25,13 @@ export const fmtTime=(hhmm:string|undefined)=>{
  const [h,m]=hhmm.split(':').map(Number);return `${h%12||12}:${pad(m)} ${h<12?'am':'pm'}`;
 };
 export const uid=()=>crypto.randomUUID();
-export const cents=(s:string)=>Math.round(Number(s.replace(',','.'))*100);
+/** Ordinary entry uses unsigned decimal amounts. The refund control owns the sign. */
+export function cents(input:string){
+ const parts=/^(\d+)(?:[.,](\d{0,2}))?$/.exec(input.trim());
+ if(!parts)return NaN;
+ const value=Number(parts[1])*100+Number((parts[2]??'').padEnd(2,'0'));
+ return Number.isSafeInteger(value)&&value<=100_000_000?value:NaN;
+}
 export const money=(n:number)=>String((n/100).toFixed(2));
 /** `quiet` skips the "Saved." note, for small taps like ticking an item. */
 export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:{quiet?:boolean})=>Promise<void>;

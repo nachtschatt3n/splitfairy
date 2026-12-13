@@ -9,7 +9,7 @@ import {Button,Sheet,cents,fmt,money,today,uid,type Remove,type Save} from './co
 
 const CATEGORIES:[Expense['category'],string][]=[['food','Food'],['activity','Activity'],['transport','Transport'],['stay','Stay'],['other','Other']];
 const familyName=(trip:Trip,id:string)=>trip.families.find(f=>f.id===id)?.name??'Removed family';
-export const canChange=(trip:Trip,user:User|null|undefined,role:string,item:{authorId:string})=>role==='organizer'||item.authorId===user?.id;
+export const canChange=(trip:Trip,user:User|null|undefined,role:string,item:{authorId:string})=>!trip.archived&&role!=='viewer'&&(role==='organizer'||(!!user&&item.authorId===user.id));
 
 /** A single-line, single-split expense (not from a receipt) can be edited completely, split options included; anything richer keeps its split. */
 function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].splits.length===1?e.lines[0].splits[0]:null;return split&&!e.receiptIds.length?split:null;}

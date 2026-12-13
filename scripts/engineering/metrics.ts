@@ -5,7 +5,7 @@ import {
 import { dirname } from 'node:path';
 import { z } from 'zod';
 
-export const defaultLedger = 'data/engineering/usage.json';
+export const defaultLedger = process.env.SF_USAGE_LEDGER || 'data/engineering/usage.json';
 const defaultEstimate = 'docs/releases/v0.16.9/estimates.json';
 const thresholds = [50, 80, 100, 125, 150];
 const millisecondsPerHour = 3_600_000;
@@ -112,7 +112,14 @@ export function readLedger(path: string): Usage[] {
 export function collectUsage(path: string, record: Usage): 'added' | 'duplicate' {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const lock = `${path}.lock`;
-  mkdirSync(lock, { mode: 0o700 });
+  for(let attempt=0;;attempt++){
+    try { mkdirSync(lock,{mode:0o700}); break; }
+    catch(error){
+      if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
+      if(attempt===40)throw new Error('Ledger busy. Check for an interrupted writer before removing the .lock directory.');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
+    }
+  }
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     const existing = readLedger(path);
@@ -193,7 +200,7 @@ export function estimateReport(estimate: Estimate, records: Usage[]) {
     ? `${amount(summary.knownTokens / estimate.tokens * 100)}% of estimate across recorded sessions`
     : 'Actual token total unavailable';
   const reached = summary.crossedThresholds.map((threshold) => `${threshold}%`).join(', ');
-  const budget = summary.meteredSessions ? (reached || 'None reached') : 'Unavailable';
+  const budget = summary.meteredSessions ? (reached || 'None reached') + (summary.tokenTotalAvailable?'':' (partial coverage, lower bound)') : 'Unavailable';
   const reportedCosts = [...summary.costs.entries()].sort()
     .map(([currency, cost]) => `${currency} ${amount(cost)}`).join(', ');
   const cost = summary.costReports

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: splitfairy-${{ github.ref }}
+  group: splitfairy-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ github.ref_type }}
   # Never cancel main: every main commit needs its sha- image so it can be released later.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
@@ -69,6 +69,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build commit image
+        id: candidate
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -81,11 +82,18 @@ jobs:
           provenance: ${{ github.event_name == 'push' }}
           sbom: ${{ github.event_name == 'push' }}
       - name: Smoke-test the container
-        if: github.event_name != 'push'
+        env:
+          CANDIDATE_DIGEST: ${{ steps.candidate.outputs.digest }}
         run: |
+          set -euo pipefail
+          candidate="$IMAGE:sha-$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            candidate="$IMAGE@$CANDIDATE_DIGEST"
+            docker pull "$candidate"
+          fi
           docker run -d --name splitfairy -p 3000:3000 \
             -e ADMIN_EMAIL=ci@example.invalid -e AUTH_SECRET="$(openssl rand -hex 32)" \
-            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            "$candidate"
           for i in $(seq 1 30); do curl -sf localhost:3000/readyz && break; sleep 1; done
           curl -sf localhost:3000/readyz
           curl -sf localhost:3000/ | grep -q '<title>Splitfairy'

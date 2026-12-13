@@ -83,7 +83,7 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
  return <>
   <section className="card spend-summary" aria-label="Trip spending">
    <div className="spend-total"><span className="eyebrow">Spent so far</span><strong>{formatCurrency(spent,trip.currency)}</strong><small>{posted.length} expense{posted.length===1?'':'s'}{trip.people.length&&spent>0?` · about ${formatCurrency(Math.round(spent/trip.people.length),trip.currency)} per person`:''}{pendingTotal>0?` · ${formatCurrency(pendingTotal,trip.currency)} in receipts to check`:''}</small></div>
-   <div className="spend-actions"><Button onClick={()=>setAdding({})} disabled={!trip.families.length||!trip.people.length}><Plus size={17}/> Add expense</Button><Button kind="secondary" onClick={onScan}><Camera size={17}/> Scan a receipt</Button></div>
+   {role!=='viewer'&&!trip.archived&&<div className="spend-actions"><Button onClick={()=>setAdding({})} disabled={!trip.families.length||!trip.people.length}><Plus size={17}/> Add expense</Button><Button kind="secondary" onClick={onScan}><Camera size={17}/> Scan a receipt</Button></div>}
    {byCategory.length>0&&<div className="spend-breakdown">
     <div className="spend-bar" aria-hidden="true">{byCategory.map(x=><span key={x.c} className={`cat-${x.c}`} style={{flexGrow:x.amount}}/>)}</div>
     <ul className="spend-legend">{byCategory.map(x=><li key={x.c}><i className={`cat-${x.c}`}/>{x.label} <b>{formatCurrency(x.amount,trip.currency)}</b></li>)}</ul>
@@ -113,7 +113,7 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
    {voided.length>0&&<button type="button" className="text-button" onClick={()=>setShowVoid(v=>!v)}>{showVoid?'Hide voided expenses':`Show voided expenses (${voided.length})`}</button>}
   </section>
   {adding&&<ExpenseForm trip={trip} save={save} busy={busy} forEvent={adding.eventId} onClose={()=>setAdding(false)}/>}
-  {(()=>{const e=trip.expenses.find(x=>x.id===openExpense);return e?<ExpenseSheet key={e.id} trip={trip} expense={e} editable={canChange(trip,user,role,e)} save={save} busy={busy} onClose={()=>setOpenExpense(null)}/>:null;})()}
+  {(()=>{const e=trip.expenses.find(x=>x.id===openExpense);return e?<ExpenseSheet key={e.id} trip={trip} expense={e} editable={role!=='viewer'&&!trip.archived&&canChange(trip,user,role,e)} save={save} busy={busy} onClose={()=>setOpenExpense(null)}/>:null;})()}
   {receipt&&receipt.status==='review'&&<ReceiptReview key={receipt.id} trip={trip} receipt={receipt} today={today()} busy={busy} onClose={()=>setReview(null)} onDismiss={()=>{setReview(null);onReceiptAction(receipt.id,'dismiss');}} onConfirm={expense=>{save('expense',expense);setReview(null);}}/>}
  </>;
 }

@@ -36,7 +36,8 @@
     "test:finance": "vitest run tests/accounting.test.ts tests/financial-properties.test.ts",
     "test:privacy": "vitest run tests/api.test.ts tests/mcp.test.ts tests/reminders.test.ts tests/store.test.ts",
     "test:offline": "vitest run tests/offline-queue.test.ts tests/overlay.test.ts",
-    "test:restore": "vitest run tests/restore.test.ts"
+    "test:restore": "vitest run tests/restore.test.ts",
+    "restore:dev": "tsx scripts/restore.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",

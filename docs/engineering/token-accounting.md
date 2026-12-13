@@ -61,3 +61,4 @@ after confirming no collector is running.
 
 For a separate private ledger, pass its path as the second argument. Keep its
 parent directory outside Git or under the ignored `data/` directory.
+For parallel work, set SF_USAGE_LEDGER to the same absolute private ledger path in every worktree. A stale .lock directory requires verifying that no writer remains before manual recovery.
