@@ -329,7 +329,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.post('/api/v1/trips/:tripId/receipts/:receiptId/:action',async(request)=>{
   const user=auth(request),{tripId,receiptId,action}=request.params as {tripId:string;receiptId:string;action:string};
-  if(action!=='retry'&&action!=='dismiss')throw Object.assign(new Error('Not found'),{statusCode:404});
+  if(action!=='retry'&&action!=='manual'&&action!=='dismiss')throw Object.assign(new Error('Not found'),{statusCode:404});
   return {trip:visibleTrip(config.store.updateReceipt(user,tripId,receiptId,action),user),role:config.store.role(user,tripId)};
  });
  app.get('/api/v1/trips/:tripId/receipts/:receiptId/image',async(request,reply)=>{
