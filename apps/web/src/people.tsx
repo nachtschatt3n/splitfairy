@@ -207,6 +207,7 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
       <label>Dates<select value={getDisplay().date} onChange={e=>onDisplay({...getDisplay(),date:e.target.value as DisplaySettings['date']})}><option value="dmy">DD.MM.YY (03.10.26)</option><option value="written">Written (Sat 3 Oct)</option><option value="iso">YYYY-MM-DD (2026-10-03)</option></select></label>
       <label>Times<select value={getDisplay().time} onChange={e=>onDisplay({...getDisplay(),time:e.target.value as DisplaySettings['time']})}><option value="24h">24-hour (20:30)</option><option value="12h">12-hour (8:30 pm)</option></select></label>
      </div></div></div>
+    {user?.admin&&<UsagePanel key={user.id} accountId={user.id}/>}
     {user?.admin&&<SignupSetting onChange={onSignupChange}/>}
     {user?.admin&&<MagicLinkTool trip={trip}/>}
     <AccessTokens/>
@@ -232,4 +233,29 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
   {tripSheet&&<TripSheet trip={trip} save={save} busy={busy} onClose={()=>setTripSheet(false)} onDeleted={onTripDeleted} onMessage={onMessage}/>}
   {familySheet&&<FamilySheet trip={trip} family={familySheet.family} save={save} remove={remove} busy={busy} onClose={()=>setFamilySheet(null)}/>}
  </>;
+}
+
+function UsagePanel({accountId}:{accountId:string}){
+ const [usage,setUsage]=useState<Awaited<ReturnType<typeof api.adminUsage>>|null>(null);
+ const [busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+ const load=async()=>{
+  setUsage(null);setBusy(true);setFailed(false);
+  try{setUsage(await api.adminUsage(accountId));}
+  catch{setFailed(true);}
+  finally{setBusy(false);}
+ };
+ return <section className="settings-block" aria-labelledby="usage-title">
+  <h3 id="usage-title">Usage analytics (admin)</h3>
+  <p>Totals across all trips for the last 30 days, including today (UTC). No individual activity is shown.</p>
+  <div aria-live="polite">
+   {usage&&<dl className="facts">
+    <div><dt>Trips created</dt><dd>{usage.trips}</dd></div>
+    <div><dt>Invitations accepted</dt><dd>{usage.invitations}</dd></div>
+    <div><dt>Expenses added, including drafts</dt><dd>{usage.expenses}</dd></div>
+    <div><dt>Receipts uploaded</dt><dd>{usage.receipts}</dd></div>
+   </dl>}
+  </div>
+  {failed&&<p role="alert">Couldn’t load usage. Check your connection and admin access.</p>}
+  <Button kind="ghost" disabled={busy} onClick={()=>void load()}>{busy?'Loading usage…':usage?'Refresh usage':'Show usage'}</Button>
+ </section>;
 }

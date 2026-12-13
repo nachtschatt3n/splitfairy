@@ -1,3 +1,4 @@
+import {pruneUsage,recordUsage,usageTotals} from './usage.js';
 import Fastify,{LogController,type FastifyInstance} from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
@@ -104,6 +105,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
  app.get('/api/v1/config',async()=>({signupOpen:signupOpen()}));
+ app.get('/api/v1/admin/usage',async request=>{
+  if(!sessionUser(request).admin)throw new AccessError();
+  return usageTotals(config.store.db);
+ });
  app.get('/api/v1/admin/settings',async request=>{if(!sessionUser(request).admin)throw new AccessError();return {signupOpen:signupOpen()};});
  app.put('/api/v1/admin/settings',async request=>{
   if(!sessionUser(request).admin)throw new AccessError();
@@ -239,6 +244,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(pages.length>1?{pages:pages.length}:{})};
    trip.receipts.push(receipt);trip.version++;
    config.store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);
+   recordUsage(config.store.db,'receipt');
    config.store.notifyChange(tripId);reply.status(201);return receipt;
   });
  });
@@ -367,12 +373,17 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
+ const expireUsage=()=>{
+  try{pruneUsage(config.store.db);}
+  catch{app.log.warn('usage counter cleanup failed');}
+ };
+ expireUsage();
  if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl??'http://192.168.30.111:11434',config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
  registerMcp(app,origin);
  // Weekly settle-up reminders after a trip ended: checked every hour (sent in the daytime, once a week per family).
  if(config.startWorker!==false){
   const remind=()=>sendSettleReminders(config.store,config.sendMail,origin,{timeZone:config.timeZone}).then(sent=>{for(const s of sent)app.log.info({recipients:s.to.length},'settle reminder sent');}).catch(error=>app.log.error('settle reminders failed'));
-  const first=setTimeout(remind,60_000),hourly=setInterval(remind,3_600_000);first.unref();hourly.unref();
+  const first=setTimeout(remind,60_000),hourly=setInterval(()=>{expireUsage();void remind();},3_600_000);first.unref();hourly.unref();
   app.addHook('onClose',async()=>{clearTimeout(first);clearInterval(hourly);});
  }
  return app;

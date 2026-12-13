@@ -30,6 +30,7 @@ export const api={
  peekMagic:(token:string)=>request<{email:string}>('/auth/magic/peek',{method:'POST',body:JSON.stringify({token})}),
  useMagic:(token:string)=>request<User&{isNew?:boolean}>('/auth/magic',{method:'POST',body:JSON.stringify({token})}),
  config:()=>request<{signupOpen:boolean}>('/config'),
+ adminUsage:(id:string)=>request<{trips:number;invitations:number;expenses:number;receipts:number}>('/admin/usage',{headers:{'X-Splitfairy-Account':id},cache:'no-store'}),
  adminSettings:()=>request<{signupOpen:boolean}>('/admin/settings'),
  setAdminSettings:(settings:{signupOpen:boolean})=>request<{signupOpen:boolean}>('/admin/settings',{method:'PUT',body:JSON.stringify(settings)}),
  requestCode:(email:string)=>request<{ok:boolean}>('/auth/request',{method:'POST',body:JSON.stringify({email})}),

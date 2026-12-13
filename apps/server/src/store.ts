@@ -1,3 +1,4 @@
+import {recordUsage} from './usage.js';
 import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
@@ -61,6 +62,7 @@ export class Store{
   CREATE TABLE IF NOT EXISTS codes(email TEXT PRIMARY KEY,hash TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS magic_links(email TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,created_by TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS daily_usage(day INTEGER PRIMARY KEY,trips INTEGER NOT NULL,invitations INTEGER NOT NULL,expenses INTEGER NOT NULL,receipts INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS settle_reminders(trip_id TEXT NOT NULL,family_id TEXT NOT NULL,last_sent TEXT NOT NULL,PRIMARY KEY(trip_id,family_id));
   CREATE TABLE IF NOT EXISTS access_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,prefix TEXT NOT NULL,created_at TEXT NOT NULL,last_used_at TEXT);
@@ -83,7 +85,7 @@ export class Store{
    if(changes.length)this.db.prepare('DELETE FROM codes WHERE email=?').run(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);
@@ -106,7 +108,7 @@ export class Store{
  setting(key:string){return (this.db.prepare('SELECT value FROM settings WHERE key=?').get(key) as {value:string}|undefined)?.value??null;}
  setSetting(key:string,value:string){this.db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,value);}
  /** Admins create trips; with sign-up open, anyone signed in may (openSignup). */
- createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('Unsupported currency');if(!user.admin&&!openSignup)throw new AccessError();checkDates(start,end);if(!name.trim())throw new InputError('Name required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');return trip;}
+ createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('Unsupported currency');if(!user.admin&&!openSignup)throw new AccessError();checkDates(start,end);if(!name.trim())throw new InputError('Name required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');recordUsage(this.db,'trip');return trip;}
  role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row||!ROLES.includes(row.role))throw new AccessError();return row.role;}
  getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return readTrip(row.data);}
  expenseRevisions(user:User,tripId:string,expenseId:string){
@@ -178,6 +180,7 @@ export class Store{
    }
    this.audit(user,invite.trip_id,email,action,invite.role);
   });
+  if(action==='accept')recordUsage(this.db,'invitation');
  }
  /** Retry extraction, enter manual review, or dismiss a receipt from the inbox. */
  updateReceipt(actor:User,tripId:string,receiptId:string,action:'retry'|'manual'|'dismiss'):Trip{
@@ -522,7 +525,9 @@ export class Store{
    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);
    this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());
    if(paymentDigest)this.db.prepare('INSERT INTO repayment_mutations(id,digest) VALUES(?,?)').run(command.mutationId,paymentDigest);
-   this.db.exec('COMMIT');return trip;
+   this.db.exec('COMMIT');
+   if(command.entity==='expense'&&command.action==='save'&&command.expectedVersion===0)recordUsage(this.db,'expense');
+   return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
 }
