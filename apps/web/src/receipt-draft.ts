@@ -1,4 +1,4 @@
-import type {Expense,ExpenseInput,Receipt,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import {money as validCents,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
@@ -10,7 +10,7 @@ export function parseCents(value:string):number|null{
  const normalized=value.trim().replace(/\s/g,'').replace(',','.');
  if(!/^-?\d+(\.\d{0,2})?$/.test(normalized))return null;
  const cents=Math.round(Number(normalized)*100);
- return Number.isSafeInteger(cents)?cents:null;
+ return validCents.safeParse(cents).success?cents:null;
 }
 export const formatCents=(n:number)=>(n/100).toFixed(2);
 export function draftFromReceipt(receipt:Receipt,trip:Trip,fallbackDate:string,makeKey:()=>string):ReceiptDraft{
@@ -50,7 +50,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   const amount=parseCents(item.amount)??0;
   // Each custom split is its own row, named after its item.
   const custom=item.target===CUSTOM,id=custom?`${CUSTOM}:${item.key}`:item.target;
-  const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).length;
+  const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).filter(share=>share.weight>0).length;
   const group=groups.get(id)??{target:id,name:custom?`${item.label.trim()||'Item'} · custom split`:targetName(trip,item.target),people,amount:0,items:0};
   group.amount+=amount;group.items++;groups.set(id,group);
  }
@@ -65,7 +65,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
  if(empty.length)problems.push(`${empty.map(g=>g.name).join(', ')} has nobody to share the cost.`);
- if(!draft.payer)problems.push('Choose who paid.');
+ if(!trip.families.some(f=>f.id===draft.payer))problems.push('Choose who paid.');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date))problems.push('Choose a date.');
  if(!draft.title.trim())problems.push('Give the expense a name.');
  return {reviewed,total,difference,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};

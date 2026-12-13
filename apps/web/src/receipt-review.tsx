@@ -1,16 +1,39 @@
-import {useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
 import type {Expense,ExpenseInput,Receipt,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 import {fmt} from './common.js';
 import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,formatCents,parseCents,personTarget,reviewSummary,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
+import {receiptDraftStorage} from './offline.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 const shortDate=fmt;
-export function ReceiptReview({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:{trip:Trip;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;onConfirm:(expense:ExpenseInput)=>void;onDismiss:()=>void}){
+type ReviewProps={trip:Trip;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;onConfirm:(expense:ExpenseInput)=>void;onDismiss:()=>void};
+export function ReceiptReview(props:ReviewProps){
+ const {trip,receipt}=props;
+ return <ReceiptEditor key={`${trip.id}:${receipt.id}:${receipt.version}`} {...props}/>;
+}
+function ReceiptEditor({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:ReviewProps){
  const [draft,setDraft]=useState<ReceiptDraft>(()=>draftFromReceipt(receipt,trip,today,()=>crypto.randomUUID()));
  const [bulk,setBulk]=useState('');
  // Items with "Custom split…" use the same split editor as a new expense; its result goes into the draft here.
  const [splits,setSplits]=useState<Record<string,SplitState>>({});
+ const [storage]=useState(()=>receiptDraftStorage(trip.id,receipt.id,receipt.version));
+ const [loading,setLoading]=useState(true),[storageError,setStorageError]=useState(false);
+ const baseline=useRef({draft,splits});
+ useEffect(()=>{
+  let active=true;
+  void storage.load().then(saved=>{
+   if(!active||!saved)return;
+   baseline.current=saved;setDraft(saved.draft);setSplits(saved.splits);
+  }).catch(()=>{if(active)setStorageError(true);}).finally(()=>{if(active)setLoading(false);});
+  return ()=>{active=false;};
+ },[storage]);
+ useEffect(()=>{
+  if(!loading&&(draft!==baseline.current.draft||splits!==baseline.current.splits)){
+   void storage.save({draft,splits}).catch(()=>setStorageError(true));
+  }
+ },[draft,splits,loading,storage]);
+ const addItem=(label='',amount='')=>setDraft(current=>({...current,items:[...current.items,{key:crypto.randomUUID(),label,amount,target:''}]}));
  const resolved=useMemo<ReceiptDraft>(()=>({...draft,items:draft.items.map(item=>{
   if(item.target!==CUSTOM)return item;
   const state=splits[item.key];if(!state)return {...item,custom:{error:'finish its split.'}};
@@ -34,7 +57,7 @@ export function ReceiptReview({trip,receipt,today,busy,onClose,onConfirm,onDismi
  const targetOptions=<>{targetChoices}<optgroup label="Something else"><option value={CUSTOM}>Custom split…</option></optgroup></>;
  return <div className="modal-backdrop"><div className="modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-review-title">
   <div className="modal-head"><div><span className="eyebrow">Check · Assign · Confirm</span><h2 id="receipt-review-title">Review {receipt.merchant||'receipt'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X/></button></div>
-  <div className="receipt-layout">
+  {loading?<p role="status">Loading receipt draft…</p>:<div className="receipt-layout">
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={(receipt.pages??1)>1?`Receipt photo ${i+1} of ${receipt.pages}`:'Original receipt photo'}/><small>{(receipt.pages??1)>1?`Photo ${i+1} of ${receipt.pages} · open full size`:'Open full size'}</small></a>;})}</div>
    <div className="receipt-fields">
     <div className="form-row"><label>Name<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Date<input type="date" value={draft.date} onChange={e=>setDraft({...draft,date:e.target.value})}/></label></div>
@@ -56,7 +79,8 @@ export function ReceiptReview({trip,receipt,today,busy,onClose,onConfirm,onDismi
       {item.target===CUSTOM&&splits[item.key]&&<div className="receipt-item-split"><SplitEditor trip={trip} people={trip.people} total={parseCents(item.amount)??0} value={splits[item.key]} onChange={next=>setSplits(s=>({...s,[item.key]:next}))} legend={`How is ${item.label.trim()||`item ${i+1}`} split?`}/></div>}
      </div>;})}
      <div className="receipt-item-actions">
-      <button type="button" className="text-button" onClick={()=>setDraft(d=>({...d,items:[...d.items,{key:crypto.randomUUID(),label:'',amount:'',target:''}]}))}><Plus size={15}/> Add item</button>
+      <button type="button" className="text-button" onClick={()=>addItem()}><Plus size={15}/> Add item</button>
+      {trip.currency==='USD'&&<><button type="button" className="text-button" onClick={()=>addItem('Sales tax')}><Plus size={15}/> Add sales tax</button><button type="button" className="text-button" onClick={()=>addItem('Tip')}><Plus size={15}/> Add tip</button></>}
       {summary.difference!==null&&summary.difference!==0&&<button type="button" className="text-button" onClick={()=>setDraft(d=>({...d,items:[...d.items,{key:crypto.randomUUID(),label:summary.difference!<0?'Discount':'Deposit or other',amount:formatCents(summary.difference!),target:''}]}))}><Plus size={15}/> Add the {formatCurrency(Math.abs(summary.difference),trip.currency)} difference as a line</button>}
      </div>
     </div>
@@ -66,8 +90,9 @@ export function ReceiptReview({trip,receipt,today,busy,onClose,onConfirm,onDismi
     </div>
     <div className={`receipt-total ${summary.difference===0?'matched':'mismatch'}`} role="status"><span>Items {formatCurrency(summary.reviewed,trip.currency)} · Receipt {summary.total===null?'—':formatCurrency(summary.total,trip.currency)}</span><strong>{summary.difference===0?'Totals match':summary.difference===null?'Total missing':`Difference ${formatCurrency(summary.difference,trip.currency)}`}</strong></div>
     {summary.problems.length>0&&<ul className="review-problems">{summary.problems.map(p=><li key={p}>{p}</li>)}</ul>}
+    {storageError&&<p className="form-error" role="alert">This device could not save or restore the review draft.</p>}
     <div className="receipt-actions"><button type="button" className="btn btn-ghost" onClick={()=>{if(window.confirm('Remove this receipt from the inbox? No expense will be created.'))onDismiss();}}>Discard receipt</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={busy||!summary.ready}>Confirm expense <Check size={17}/></button></div>
    </div>
-  </div>
+  </div>}
  </div></div>;
 }

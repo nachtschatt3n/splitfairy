@@ -26,7 +26,8 @@ const prompt=(currency:Currency)=>[
  'Transcribe this shopping receipt faithfully, line by line from top to bottom.',
  'Each item is one printed line: its label and the price printed at the right end of that same line. Never move a price to another line.',
  'The photo may be tilted: follow each printed line along its slant to find its price, which can then sit higher or lower than the label.',
- 'Only purchased items, discounts and deposits are items. Do not list subtotal, total, payment, change or tax-summary lines as items.',
+ 'Record purchased items, discounts and deposits. Do not list subtotal, total, payment or change as items.',
+ currency==='USD'?'Include printed sales tax, service charges and the actual tip if they are added to the final amount. Omit suggested tips, duplicate summaries and taxes already included in item prices.':'Omit tax summaries and taxes already included in item prices.',
  'A deposit charge (Pfand, deposito) is a positive item; only a deposit return (Leergut, Pfandrückgabe) or a discount is negative.',
  `Return prices and the final total in ${currency} as numbers. Never convert amounts. Give the purchase date as YYYY-MM-DD, or an empty string if it is not printed. Interpret numeric dates as ${currency==='USD'?'month/day/year':'day/month/year'}.`,
  'Do not invent unreadable items. Return JSON only.'].join(' ');

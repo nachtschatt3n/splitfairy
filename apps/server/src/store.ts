@@ -148,8 +148,8 @@ export class Store{
    this.audit(user,invite.trip_id,email,action,invite.role);
   });
  }
- /** Retry a failed extraction or dismiss a receipt from the inbox. */
- updateReceipt(actor:User,tripId:string,receiptId:string,action:'retry'|'dismiss'):Trip{
+ /** Retry extraction, enter manual review, or dismiss a receipt from the inbox. */
+ updateReceipt(actor:User,tripId:string,receiptId:string,action:'retry'|'manual'|'dismiss'):Trip{
   const role=this.writeRole(actor,tripId);
   this.db.exec('BEGIN IMMEDIATE');
   try{
@@ -158,6 +158,7 @@ export class Store{
    const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('Receipt not found');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
    if(action==='retry'){if(receipt.status!=='failed')throw new InputError('Only failed receipts can be retried');receipt.status='queued';receipt.error=null;}
+   else if(action==='manual'){if(receipt.status!=='failed')throw new InputError('Only failed receipts can be entered manually');receipt.status='review';receipt.error=null;}
    else{if(!['failed','review'].includes(receipt.status))throw new InputError('This receipt cannot be dismissed');receipt.status='dismissed';}
    receipt.version++;trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${action} receipt`});trip.activity=trip.activity.slice(0,300);

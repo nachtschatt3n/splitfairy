@@ -11,14 +11,22 @@ function fakeApi(){
   receipts:[{id:'r1',status:'review',merchant:'Coop',date:'2026-10-02',total:1547,items:[{label:'Spaghetti',amount:129},{label:'Passata',amount:99},{label:'Parmigiano',amount:449},{label:'Sunscreen',amount:895},{label:'Deposit',amount:-25}],error:null,version:2,authorId:'u'}]};
  return {user,trip};
 }
-async function mount(page:Page){
+async function mount(page:Page,options:{trusted?:boolean;manual?:boolean}={}){
  const {user,trip}=fakeApi();
+ if(options.manual){
+  trip.currency='USD';
+  Object.assign(trip.receipts[0],{status:'failed',merchant:'',items:[],total:null});
+ }
  await page.route('**/api/v1/**',async route=>{
   const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
   let data:any={ok:true};
   if(path.endsWith('/me'))data=user;
   else if(path.endsWith('/trips')&&method==='GET')data=[{id:trip.id,name:trip.name,start:trip.start,end:trip.end,archived:false}];
   else if(path.endsWith('/trips/t'))data={trip,role:'organizer',members:[{email:user.email,role:'organizer'}]};
+  else if(path.endsWith('/receipts/r1/manual')){
+   trip.receipts[0].status='review';trip.receipts[0].version++;
+   data={trip,role:'organizer'};
+  }
   else if(path.endsWith('/commands')){
    const command=route.request().postDataJSON();const value=command.value;
    const key=({family:'families',person:'people',event:'events',shopping:'shopping',expense:'expenses',payment:'payments'} as any)[command.entity];
@@ -31,7 +39,7 @@ async function mount(page:Page){
   else if(path.includes('/receipts/')&&path.endsWith('/image')){await route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="500"><rect width="100%" height="100%" fill="#fff"/><text x="20" y="40">COOP</text></svg>'});return;}
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
  });
- await page.addInitScript(()=>localStorage.setItem('splitfairy-personal-device','u'));
+ if(options.trusted!==false)await page.addInitScript(()=>{if(!localStorage.getItem('test-device-initialized')){localStorage.setItem('splitfairy-personal-device','u');localStorage.setItem('test-device-initialized','yes');}});
  await page.goto('/trips/t');
  return trip;
 }
@@ -75,3 +83,54 @@ for(const viewport of [{name:'mobile',width:390,height:844},{name:'desktop',widt
   await shot(page,`${viewport.name}-balances`);
  });
 }
+
+for(const trusted of [true,false]){
+ test(`manual USD review with tax and tip ${trusted?'persists on a personal device':'stays in memory on a shared device'}`,async({page})=>{
+  const trip=await mount(page,{trusted,manual:true});
+  await page.getByRole('button',{name:'Expenses'}).click();
+  await page.getByRole('button',{name:'Edit manually'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByLabel('Name',{exact:true}).fill('Lunch');
+  await dialog.getByLabel('Receipt total').fill('24.10');
+  await dialog.getByRole('button',{name:'Add item',exact:true}).click();
+  await dialog.getByLabel('Item 1',{exact:true}).fill('Meal');
+  await dialog.getByLabel('Amount for item 1').fill('20.00');
+  await dialog.getByRole('button',{name:'Add sales tax'}).click();
+  await dialog.getByLabel('Amount for item 2').fill('1.10');
+  await expect(dialog.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
+  await dialog.getByRole('button',{name:'Add tip'}).click();
+  await dialog.getByLabel('Amount for item 3').fill('3.00');
+  await expect(dialog.getByText('Totals match')).toBeVisible();
+  expect(trip.expenses).toHaveLength(0);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Review',exact:true}).click();
+  await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue(trusted?'Lunch':'Receipt');
+  if(trusted){
+   await expect(dialog.getByLabel('Item 2',{exact:true})).toHaveValue('Sales tax');
+   await expect(dialog.getByLabel('Item 3',{exact:true})).toHaveValue('Tip');
+   trip.receipts[0].version++;
+   await page.reload();
+   await page.getByRole('button',{name:'Review',exact:true}).click();
+   await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Receipt');
+  }
+ });
+}
+
+
+test('turning off personal-device access removes receipt drafts',async({page})=>{
+ await mount(page);
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Name',{exact:true}).fill('Unsaved review');
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('button',{name:'People & settings'}).click();
+ const setting=page.getByLabel('Allow offline access on this personal device');
+ await setting.uncheck();
+ await expect(setting).not.toBeChecked();
+ await setting.check();
+ await expect(setting).toBeChecked();
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Coop');
+});

@@ -2,13 +2,20 @@ import Dexie,{type Table} from 'dexie';
 import type {Command,TripView} from '../../../packages/domain/src/model.js';
 import {api,ApiError,bindAccount} from './api.js';
 import {overlay} from './overlay.js';
+import type {ReceiptDraft} from './receipt-draft.js';
+import type {SplitState} from './split.js';
+
+export type ReceiptReviewState={draft:ReceiptDraft;splits:Record<string,SplitState>};
+type ReceiptDraftKey=[tripId:string,receiptId:string,version:number];
+type ReceiptDraftRecord={tripId:string;receiptId:string;version:number;state:ReceiptReviewState};
 /** conflict: someone changed the item first. rejected: the server refused the change (e.g. it depends on a change that was itself refused). */
 export type Pending={id:string;tripId:string;command:Command;state:'pending'|'conflict'|'rejected';error?:string;seq?:number};
 class OfflineDb extends Dexie{
  snapshots!:Table<{id:string;view:TripView},string>;
  outbox!:Table<Pending,string>;
  photos!:Table<{id:string;tripId:string;file:File;more?:File[];error?:string},string>;
- constructor(readonly owner:string){super('splitfairy-user-'+owner);this.version(1).stores({snapshots:'id',outbox:'id,tripId,state'});this.version(2).stores({snapshots:'id',outbox:'id,tripId,state',photos:'id,tripId'});this.version(3).stores({snapshots:'id',outbox:'id,tripId,state,seq',photos:'id,tripId'});}
+ receiptDrafts!:Table<ReceiptDraftRecord,ReceiptDraftKey>;
+ constructor(readonly owner:string){super('splitfairy-user-'+owner);this.version(1).stores({snapshots:'id',outbox:'id,tripId,state'});this.version(2).stores({snapshots:'id',outbox:'id,tripId,state',photos:'id,tripId'});this.version(3).stores({snapshots:'id',outbox:'id,tripId,state,seq',photos:'id,tripId'});this.version(4).stores({receiptDrafts:'[tripId+receiptId+version],tripId'});}
 }
 // The legacy unowned database is deliberately never opened or replayed.
 export let localDb:OfflineDb;
@@ -26,10 +33,11 @@ export function openAccount(owner:string){
 }
 export async function forgetTrip(id:string){
  const db=localDb;
- await db.transaction('rw',db.snapshots,db.outbox,db.photos,async()=>{
+ await db.transaction('rw',db.snapshots,db.outbox,db.photos,db.receiptDrafts,async()=>{
   await db.snapshots.delete(id);
   await db.outbox.where('tripId').equals(id).delete();
   await db.photos.where('tripId').equals(id).delete();
+  await db.receiptDrafts.where('tripId').equals(id).delete();
  });
 }
 
@@ -38,7 +46,7 @@ let lastSeq=0,rejectedPhotos=0;
 /** Photos parked because the server refused them since the last call; lets the UI tell the user once. */
 export function takeRejectedPhotos(){const n=rejectedPhotos;rejectedPhotos=0;return n;}
 /** Everything still only on this device, across all trips. */
-export async function unsyncedCount(){if(!trusted())return 0;return (await localDb.outbox.count())+(await localDb.photos.count());}
+export async function unsyncedCount(includeReceiptDrafts=false){if(!trusted())return 0;return (await localDb.outbox.count())+(await localDb.photos.count())+(includeReceiptDrafts?await localDb.receiptDrafts.count():0);}
 /** Shrinks camera photos before storing or sending them: receipts stay legible at 2000px. */
 export async function shrinkPhoto(file:File):Promise<File>{
  try{
@@ -61,7 +69,42 @@ export function classifyFailure(error:unknown):'retry-later'|'conflict'|'rejecte
  return 'rejected';
 }
 export async function cachedTrip(id:string){if(!trusted())return null;return (await localDb.snapshots.get(id))?.view??null;}
-export async function saveTrip(view:TripView){await localDb.snapshots.put({id:view.trip.id,view});}
+export async function saveTrip(view:TripView){
+ const db=localDb,trip=view.trip;
+ const versions=new Map(trip.archived||view.role==='viewer'?[]:trip.receipts.filter(r=>r.status==='review').map(r=>[r.id,r.version]));
+ await db.transaction('rw',db.snapshots,db.receiptDrafts,async()=>{
+  await db.snapshots.put({id:trip.id,view});
+  await db.receiptDrafts.where('tripId').equals(trip.id).filter(r=>versions.get(r.receiptId)!==r.version).delete();
+ });
+}
+
+/** A draft session remains bound to the account that opened the review. */
+export function receiptDraftStorage(tripId:string,receiptId:string,version:number){
+ const db=localDb;
+ const enabled=()=>!!db&&db===localDb&&trusted();
+ const key:ReceiptDraftKey=[tripId,receiptId,version];
+ const access=async()=>{
+  if(!enabled())return false;
+  const view=(await db.snapshots.get(tripId))?.view;
+  return enabled()&&view?.role!=='viewer'&&!view?.trip.archived&&!!view?.trip.receipts.some(r=>r.id===receiptId&&r.version===version&&r.status==='review');
+ };
+ return {
+  load:async()=>{
+   if(!enabled())return undefined;
+   return db.transaction('r',db.snapshots,db.receiptDrafts,async()=>{
+    if(!await access())return undefined;
+    const record=await db.receiptDrafts.get(key);
+    return enabled()?record?.state:undefined;
+   });
+  },
+  save:async(state:ReceiptReviewState)=>{
+   if(!enabled())return;
+   await db.transaction('rw',db.snapshots,db.receiptDrafts,async()=>{
+    if(await access())await db.receiptDrafts.put({tripId,receiptId,version,state});
+   });
+  },
+ };
+}
 export async function queue(tripId:string,command:Command){if(!trusted())throw new Error('Offline saving requires a personal device.');await localDb.outbox.put({id:command.mutationId,tripId,command,state:'pending',seq:nextSeq()});}
 export async function pendingFor(tripId:string){if(!trusted())return [];return replayOrder(await localDb.outbox.where('tripId').equals(tripId).toArray());}
 export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new Error('Reconnect to upload on a shared device.');await localDb.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});}
@@ -100,4 +143,4 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
   return {...latest,trip:overlay(latest.trip,(await pendingFor(tripId)).filter(e=>e.state==='pending').map(e=>e.command))};
  }catch(error){if(classifyFailure(error)==='signed-out')throw new SessionExpired();throw error;}
 }
-export async function clearOffline(){const db=localDb;await db.transaction('rw',db.snapshots,db.outbox,db.photos,async()=>{await db.snapshots.clear();await db.outbox.clear();await db.photos.clear();});}
+export async function clearOffline(){const db=localDb;await db.transaction('rw',db.snapshots,db.outbox,db.photos,db.receiptDrafts,async()=>{await db.snapshots.clear();await db.outbox.clear();await db.photos.clear();await db.receiptDrafts.clear();});}
