@@ -1,0 +1,64 @@
+# Release evidence gate
+
+The tag workflow checks the [main push workflow](https://docs.github.com/en/rest/actions/workflow-runs) for the exact commit, resolves the [registry manifest digest](https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/) and runs the verifier from protected main under Node 24. It then [promotes by digest](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) and verifies the resulting version. A failed gate stops promotion. A registry verification failure after publication requires immediate operator investigation and the [deployment rollback procedure](../deployment.md).
+
+## Establish trust outside Git
+
+Administrators must protect main, workflow changes, package write access and creation or replacement of version tags. Restrict the GitHub `release` environment to protected release tags and require an independent reviewer who checks the workflow on the tagged commit before allowing the job. Older workflows or other credentials with package write access can bypass this job. Check these controls before enabling releases.
+
+Assign three distinct reviewers independent of all authors. Use stable lowercase pseudonymous IDs. Verify identities and public key fingerprints separately. Each reviewer keeps a separate Ed25519 private key offline. For example, each can generate a key and export its public key in a private directory outside the repository.
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -aes-256-cbc -out reviewer.pem
+openssl pkey -in reviewer.pem -pubout -outform DER | openssl base64 -A
+```
+
+Set the protected environment secret `RELEASE_TRUST` to a JSON object with exactly three properties, `code`, `security` and `release`. Each value has the form `{"id":"reviewer-a","key":"<base64 SPKI DER>"}`. Keep trust administration separate from evidence preparation. Rotate compromised keys and invalidate pending evidence. Never give CI private keys.
+
+## Prepare and sign a candidate
+
+1. Wait for main CI success. Get the full commit SHA and the top-level digest of `ghcr.io/nachtschatt3n/splitfairy:sha-<commit>` from the main build. Confirm the registry agrees. Choose the authorized version.
+2. Keep the private evidence bundle outside Git. Include authors, independent reviews and finding dispositions, acceptance results, migration applicability and tests, backup and restore checks, rollback rehearsal, estimated and actual spend with variances, and release approval. Hash the fixed bundle bytes with SHA-256. Reviewers independently check the bundle, its hash, the candidate and the complete author list. The verifier checks signed assertions, identity separation and binding. It cannot establish the truth of private records or detect omitted authors.
+3. Prepare `draft.json` outside Git. Replace placeholders with real values only after the work passes. An empty blockers array records zero unresolved blockers. Use `not-applicable` for migration only with a documented reason. Minutes and tokens are nonnegative integers. If unavailable, record `"unavailable: <specific reason>"` in the affected field and obtain explicit spend approval.
+
+```json
+{
+  "schema": "splitfairy-release-v1",
+  "commit": "<40 lowercase hex digits>",
+  "digest": "sha256:<64 lowercase hex digits>",
+  "tag": "v1.2.3",
+  "authors": ["builder"],
+  "blockers": [],
+  "codeReview": "approved",
+  "securityReview": "approved",
+  "acceptance": "passed",
+  "migration": "tested",
+  "backupRestore": "passed",
+  "rollback": "passed",
+  "spend": {"minutes": 25, "tokens": 6500, "approved": true},
+  "evidenceDigest": "sha256:<64 lowercase hex digits>"
+}
+```
+
+Each reviewer checks the exact same compact UTF-8 bytes with no trailing newline. Each signs locally using their own key and returns only the signature for their role, for example `code.sig`.
+
+```sh
+node -e 'process.stdout.write(JSON.stringify(require("./draft.json")))' > payload
+openssl pkeyutl -sign -rawin -inkey reviewer.pem -in payload -out code.sig
+```
+
+Combine the signatures in the private directory. Use a separately verified copy of the public trust configuration for local validation.
+
+```sh
+node --input-type=module <<'JS' > envelope.json
+import { readFileSync } from 'node:fs'
+const payload = readFileSync('payload', 'utf8')
+const signatures = Object.fromEntries(['code', 'security', 'release'].map(role =>
+  [role, readFileSync(role + '.sig').toString('base64')]))
+console.log(JSON.stringify({ payload, signatures }))
+JS
+export RELEASE_EVIDENCE="$(cat envelope.json)" RELEASE_TRUST="$(cat trust.json)"
+```
+
+Set `GITHUB_SHA`, `GITHUB_REF_NAME` and `IMAGE_DIGEST` independently to the expected commit, version tag and digest. Run `npm run release:gate` from the trusted checkout. This local command checks the envelope only. Set the protected environment secret `RELEASE_EVIDENCE` to the envelope for this release. Clear it after use. A status file edit grants no approval. If any signed value changes, repeat the review and collect all three signatures again. Tagging still requires explicit authorization.

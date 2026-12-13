@@ -2,9 +2,9 @@
 
 The public application repository publishes `ghcr.io/nachtschatt3n/splitfairy`. `cberg-home-nextgen` owns all Kubernetes manifests and secrets. No application workflow holds Kubernetes credentials.
 
-1. Pull request CI runs two jobs in parallel. **verify** runs typecheck, unit/API tests, the production build, and the browser tests. **image** builds the container and smoke-tests it: readiness, the PWA shell, a backup run, and a clean exit on SIGTERM.
+1. Pull request CI runs two jobs in parallel. **verify** checks documentation and agent instructions, then runs typecheck, unit/API tests, the production build, and the browser tests. **image** builds the container and smoke-tests it: readiness, the PWA shell, a backup run, and a clean exit on SIGTERM.
 2. Every push to `main` runs the same two jobs. The image is published as a candidate tagged `sha-<commit>`. Main runs are never cancelled, so every main commit stays releasable. Nothing deploys from `main`.
-3. Tag a commit that is on `main` with `v<major>.<minor>.<patch>` (for example `git tag v0.3.1 && git push origin v0.3.1`). The tag run does not test again. It checks that **verify** passed for that exact commit, waits for its `sha-` image, and re-tags it with the version without rebuilding. An untested or failed commit is never released. A release takes about a minute after `main` is green.
+3. Wait for successful main CI. Follow the [release gate procedure](engineering/release-gate.md) to verify independent signed approvals. Only with explicit release authorization, tag the exact main commit with `v<major>.<minor>.<patch>`. The tag workflow verifies the main push, commit, version, candidate digest and approvals. It promotes the approved digest without rebuilding.
 4. In `cberg-home-nextgen` (`kubernetes/apps/my-software-production/splitfairy/app/image-automation.yaml`), an ImagePolicy selects the newest tag matching `^v\d+\.\d+\.\d+$`. Flux ImageUpdateAutomation rewrites the HelmRelease tag marker and commits to `main`, then Flux deploys. `sha-*` and pre-release tags are ignored.
 5. Confirm HTTPRoute, readiness, receipt extraction, SMTP delivery, Longhorn binding, alerts and log ingestion after the first release. Verify the real Gemma endpoint from the private network.
 

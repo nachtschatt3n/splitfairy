@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
         env:
           SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
+      - run: npm run docs:check
+      - run: npm run agents:check
       - run: npm run check
       - name: Cache Playwright browsers
         id: browsers
@@ -97,36 +99,47 @@ jobs:
     permissions:
       contents: read
       packages: write
-      checks: read
+      actions: read
+    environment: release
     steps:
-      - name: Require a tested main commit
+      - name: Require successful CI for this main push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 1 40); do
-            state=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=verify" \
-              --jq '[.check_runs[] | select(.status=="completed")] | if length==0 then "pending" elif any(.conclusion=="success") then "success" else "failure" end')
-            echo "verify for ${GITHUB_SHA}: $state"
-            [ "$state" = success ] && exit 0
-            [ "$state" = failure ] && { echo "::error::verify failed for this commit; not releasing"; exit 1; }
-            sleep 30
-          done
-          echo "::error::no verify result for this commit (tag a commit that is on main)"; exit 1
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}" |
+            jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] |
+              .head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success"'
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/engineering
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Wait for the main image
+      - name: Resolve candidate digest
         run: |
-          for i in $(seq 1 40); do
-            docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" >/dev/null 2>&1 && exit 0
-            echo "Waiting for ${IMAGE}:sha-${GITHUB_SHA}"; sleep 30
-          done
-          exit 1
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{json .Manifest}}' | jq -er .digest)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+      - name: Verify independent release approvals
+        env:
+          RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
+          RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}
+        run: node scripts/engineering/release-gate.ts
       - name: Promote tested image without rebuilding
         run: |
-          docker buildx imagetools create --tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:sha-${GITHUB_SHA}"
-          docker buildx imagetools inspect "${IMAGE}:${GITHUB_REF_NAME}"
-          echo "Released ${IMAGE}:${GITHUB_REF_NAME} from tested sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          docker buildx imagetools create --prefer-index=false --tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}@${IMAGE_DIGEST}"
+          docker buildx imagetools inspect "${IMAGE}:${GITHUB_REF_NAME}" --format '{{json .Manifest}}' |
+            jq -e --arg digest "$IMAGE_DIGEST" '.digest == $digest'
+          echo "Released ${IMAGE}:${GITHUB_REF_NAME} from ${GITHUB_SHA} at ${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"
