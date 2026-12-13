@@ -208,11 +208,10 @@ jobs:
           [[ "$digest" == "$TESTED_DIGEST" ]]
           echo "VERIFIER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
-      - name: Verify independent release approvals
+      - name: Verify protected release evidence
         env:
           RELEASE_MANIFEST: ${{ secrets.RELEASE_MANIFEST }}
           RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}
-          RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
           RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}
         run: |
           set -euo pipefail

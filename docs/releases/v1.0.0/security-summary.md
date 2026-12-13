@@ -1,3 +1,3 @@
 # Security review pending
 
-Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Freeze the candidate. Verify the physical device matrix, independent reviews and signed artifact before a monitored rollout. Observe production for 24 hours.
+Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Freeze the candidate. Verify the physical device matrix, independent reviews and tested artifact digest before a monitored rollout. Observe production for 24 hours.

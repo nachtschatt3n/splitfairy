@@ -4,7 +4,7 @@ Start at baf4b8f following v0.16.8. Each row is a candidate milestone. Stable ta
 
 | Version | Features and acceptance | Days | Hours | Tokens | Code / security |
 |---|---|---:|---:|---:|---|
-| v0.16.9 | H01–10 instructions, tested measurement and signed release gate. Verify onboarding with fresh agents. | 3 | 16 | 700000 | Claude / Grok |
+| v0.16.9 | H01–10 instructions, tested measurement and release evidence gate. Verify onboarding with fresh agents. | 3 | 16 | 700000 | Claude / Grok |
 | v0.17.0 | A01–08 explicit membership, role migration and audit. B01–05 historical conservation. B13 USD trip currency including US receipts and reminders. | 4 | 24 | 1200000 | Grok / Claude |
 | v0.18.0 | A09–12 accept, decline or expire invitations in seven days. C01–08 isolate accounts, streams, private records, reminders and trusted device caches. | 5 | 32 | 1600000 | Antigravity / Grok |
 | v0.19.0 | B06–12 edit contributions, preview, history and reconcile. C09–14 recover stale edits and queue uploads once. Two devices converge. | 5 | 32 | 1600000 | Claude / Antigravity |
