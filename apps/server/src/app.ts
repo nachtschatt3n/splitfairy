@@ -7,7 +7,6 @@ import {copyFile,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import sharp from 'sharp';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip} from './store.js';
-import {balances,settle} from '../../../packages/domain/src/accounting.js';
 import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
 import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_RECEIPT_PAGES} from './receipt.js';
 import {inviteEmail,signInEmail} from './mail.js';
@@ -170,7 +169,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.put('/api/v1/me',async(request)=>{const user=auth(request),{name}=z.object({name:z.string().trim().min(1).max(80)}).parse(request.body);config.store.renameUser(user.id,name);return config.store.userById(user.id);});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
- app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{open:status.open,overdueDays:status.overdueDays}};}));
+ app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
  app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
  // Live updates while the app is open: a tiny event whenever the trip changes; the app then fetches it.
  app.get('/api/v1/trips/:tripId/events',async(request,reply)=>{
@@ -206,8 +205,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.get('/api/v1/trips/:tripId/settlement',async(request)=>{
   const trip=config.store.getTrip(auth(request),(request.params as any).tripId);
-  const out=balances(trip.families.map(f=>f.id),trip.expenses.filter(e=>e.status==='posted'),trip.payments);
-  return {currency:trip.currency,balances:out,...settle(out)};
+  const status=settleStatus(trip,localDay(config.timeZone));
+  if(!status.valid)throw new InputError('Invalid balances. Review the ledger before settling.');
+  return {currency:trip.currency,balances:status.balances,transfers:status.transfers,optimal:status.optimal};
  });
  app.post('/api/v1/trips/:tripId/receipts',async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');

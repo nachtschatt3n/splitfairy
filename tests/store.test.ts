@@ -107,6 +107,27 @@ describe('review fixes',()=>{
   const t=store.mutate(actor,id,{mutationId:'b8',entity:'trip',action:'save',expectedVersion:store.getTrip(actor,id).version,value:{archived:true}});
   expect(store.mutate(actor,id,{mutationId:'b9',entity:'trip',action:'save',expectedVersion:t.version,value:{archived:false}}).archived).toBe(false);
  });
+ it('keeps stored splits across family moves, metadata and void/restore, then validates deliberate edits',()=>{
+  const id=base();
+  const expense={id:'taxi',title:'Taxi',date:'2026-10-01',category:'transport',total:10000,
+   payers:[{familyId:'f1',amount:6000},{familyId:'f2',amount:4000}],
+   lines:[{id:'l',label:'Taxi',amount:10000,splits:[{amount:10000,weights:[{id:'p1',weight:1}]}]}],
+   notes:'',receiptIds:[],status:'posted',version:0};
+  const save=(value:unknown,version:number)=>store.mutate(actor,id,cmd('expense',value,version,'t'+version)).expenses[0];
+  const posted=save(expense,0);
+  store.mutate(actor,id,cmd('person',{id:'p1',name:'Ann',familyId:'f2',weight:.5},1,'move'));
+  const renamed=save({...expense,title:'Ride',lines:[{...expense.lines[0],label:'Ride'}],allocations:[]},1);
+  expect(renamed.allocations).toEqual([{personId:'p1',familyId:'f1',amount:10000}]);
+  expect(renamed.payers).toEqual(posted.payers);
+  expect(()=>save({...renamed,payers:[{familyId:'f2',amount:1}]},2)).toThrow(/Payers/);
+  expect(()=>save({...renamed,status:'void',payers:[{familyId:'f2',amount:10000}]},2)).toThrow(/void/i);
+  const voided=save({...renamed,status:'void'},2);
+  expect(voided.allocations).toEqual(posted.allocations);
+  expect(save({...voided,status:'posted'},3).allocations).toEqual(posted.allocations);
+  expect(save({...expense,lines:[{...expense.lines[0],splits:[{amount:10000,weights:[],fixed:[{familyId:'f2',amount:10000}]}]}]},4).allocations).toEqual([{personId:null,familyId:'f2',amount:10000}]);
+  const revision=db.prepare("SELECT data FROM expense_revisions WHERE trip_id=? AND expense_id='taxi' AND version=4").get(id);
+  expect(JSON.parse(String(revision?.data)).allocations).toEqual(posted.allocations);
+ });
  it('voids an event expense after the event changed, and keeps paying families',()=>{
   const id=base();
   store.mutate(actor,id,cmd('event',{id:'e1',title:'Dinner',date:'2026-10-01',kind:'dinner',owner:'',notes:'',participants:[{id:'p1',weight:1}],version:0},0,'c1'));
@@ -114,7 +135,14 @@ describe('review fixes',()=>{
   store.mutate(actor,id,cmd('expense',expense,0,'c2'));
   store.mutate(actor,id,cmd('event',{id:'e1',title:'Dinner',date:'2026-10-01',kind:'dinner',owner:'',notes:'',participants:[],version:1},1,'c3'));
   expect(()=>store.mutate(actor,id,{mutationId:'c4',entity:'family',action:'delete',expectedVersion:1,value:{id:'f2'}})).toThrow(/in use/);
-  expect(store.mutate(actor,id,cmd('expense',{...expense,status:'void'},1,'c5')).expenses[0].status).toBe('void');
+  const renamed=store.mutate(actor,id,cmd('expense',{...expense,title:'Late dinner'},1,'c5')).expenses[0];
+  const voided=store.mutate(actor,id,cmd('expense',{...renamed,status:'void'},2,'c6')).expenses[0];
+  expect(voided.status).toBe('void');
+  // Older voids lost their allocations; recover the last matching saved revision.
+  const legacy=store.getTrip(actor,id);
+  legacy.expenses[0].allocations=[];
+  db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(legacy),id);
+  expect(store.mutate(actor,id,cmd('expense',{...voided,status:'posted'},3,'c7')).expenses[0].allocations).toEqual(renamed.allocations);
  });
 });
 describe('planning',()=>{

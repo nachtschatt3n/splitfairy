@@ -71,3 +71,15 @@ export type Role=typeof ROLES[number];
 export type Invitation={id:string;tripId:string;tripName:string;role:Role;expiresAt:string};
 export type Member={email:string;role:Role;joined:boolean};
 export type TripView={trip:Trip;role:Role;cursor:number;members?:Member[]};
+
+/** Payer corrections and display labels do not change who incurred a cost.
+ * Keep array order because it breaks ties in cent allocation. */
+export function sameExpenseSplit(a:ExpenseInput,b:ExpenseInput):boolean{
+ const shares=(e:ExpenseInput)=>e.lines.map(line=>[line.amount,line.splits.map(split=>[
+  split.amount,split.eventId??null,split.eventVersion??null,
+  split.weights.map(p=>[p.id,p.weight]),
+  (split.fixed??[]).map(f=>[f.familyId,f.amount]),
+  (split.personFixed??[]).map(p=>[p.personId,p.amount]),
+ ])]);
+ return a.total===b.total&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
+}

@@ -72,3 +72,18 @@ it('sends USD amounts only to accepted, active trip members',async()=>{
  expect(await remind()).toHaveLength(1);
  expect(messages[0]).toContain('$50.00');
 });
+it('reports invalid balances separately, prevents archiving and sends no reminders',async()=>{
+ const {store,id}=trip();
+ const t=store.getTrip(actor,id);
+ t.expenses[0].allocations[0].amount++;
+ store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(t),id);
+ expect(settleStatus(t,'2026-09-28')).toMatchObject({valid:false,open:true,transfers:[],optimal:false});
+ expect(()=>store.mutate(actor,id,cmd('trip',{archived:true},t.version))).toThrow(/invalid/i);
+ let mailed=false;
+ await sendSettleReminders(store,async()=>{mailed=true;},'https://trips.example',at('2026-09-28T08:00:00Z'));
+ expect(mailed).toBe(false);
+ t.expenses[0].allocations.forEach(a=>a.amount=5000.5);
+ t.expenses[0].total=10001;
+ t.expenses[0].payers[0].amount=10001;
+ expect(settleStatus(t,'2026-09-28').valid).toBe(false);
+});

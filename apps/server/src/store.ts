@@ -3,7 +3,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
@@ -318,6 +318,7 @@ export class Store{
     if(v.archived===true&&!trip.archived){
      // A trip is archived once it is done, and it is only done when everyone is square.
      const status=settleStatus(trip,localDay());
+     if(!status.valid)throw new InputError('Invalid balances must be resolved before archiving');
      if(status.open)throw new InputError(`Settle up first: ${status.transfers.length} repayment${status.transfers.length===1?' is':'s are'} still open`);
     }
     if(typeof v.archived==='boolean')trip.archived=v.archived;
@@ -384,8 +385,13 @@ export class Store{
        if(e.status==='void'&&!old)throw new InputError('Cannot void a new expense');
        for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
        if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
-       // Voiding keeps the lines as history; they need not match events that changed since.
-       if(e.status!=='void')for(const line of e.lines)for(const split of line.splits){
+       if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
+       const unchanged=old&&sameExpenseSplit(old,e);
+       if((e.status==='void'||old?.status==='void')&&(!unchanged||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
+        throw new InputError('Void or restore without changing the amount, payers or split');
+       }
+       // Only a new split needs today's participants. Historic assignments can outlive an event edit.
+       if(!unchanged)for(const line of e.lines)for(const split of line.splits){
         if(split.eventId){const event=trip.events.find(e=>e.id===split.eventId);if(!event||event.version!==split.eventVersion)throw new ConflictError('Event participants changed; review split again');
          if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
         for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
@@ -400,8 +406,22 @@ export class Store{
         if(!old&&receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
        }
        let allocations:Expense['allocations'];
-       try{allocations=e.status==='void'?[]:allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
-       catch(error){throw new InputError(error instanceof Error?error.message:'Invalid split');}
+       if(unchanged){
+        // Only trust the server snapshot, including when a person now belongs to a different wallet.
+        allocations=old.allocations;
+        if(old.status==='void'&&!allocations?.length){
+         const row=this.db.prepare(`SELECT data FROM expense_revisions WHERE trip_id=? AND expense_id=?
+          AND version<? AND json_extract(data,'$.status')<>'void' ORDER BY version DESC LIMIT 1`).get(tripId,e.id,old.version) as {data:string}|undefined;
+         const prior:Expense|undefined=row&&JSON.parse(row.data);
+         if(!prior||!sameExpenseSplit(prior,e))throw new InputError('Historical split cannot be verified');
+         allocations=prior.allocations;
+        }
+        if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||!trip.families.some(f=>f.id===a.familyId))||
+           allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('Invalid historical allocations');
+       }else{
+        try{allocations=allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
+        catch(error){throw new InputError(error instanceof Error?error.message:'Invalid split');}
+       }
        for(const id of e.receiptIds){
         const receipt=trip.receipts.find(r=>r.id===id)!;
         // A voided expense releases its receipt back to the inbox so it can be posted again correctly.

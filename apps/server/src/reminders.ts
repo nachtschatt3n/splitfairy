@@ -22,7 +22,7 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
  if(hour<9||hour>=20||!publicUrl)return sent;
  for(const row of store.db.prepare('SELECT id,data FROM trips').all() as {id:string;data:string}[]){
   const trip:Trip=JSON.parse(row.data);if(trip.archived||trip.remindersOff)continue;
-  const status=settleStatus(trip,day);if(!status.ended||!status.open)continue;
+  const status=settleStatus(trip,day);if(!status.valid||!status.ended||!status.open)continue;
   for(const familyId of new Set(status.transfers.map(t=>t.from))){
    const last=store.db.prepare('SELECT last_sent FROM settle_reminders WHERE trip_id=? AND family_id=?').get(trip.id,familyId) as {last_sent:string}|undefined;
    // An hour of slack so the weekly email does not drift later every week.

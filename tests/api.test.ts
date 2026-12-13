@@ -143,8 +143,18 @@ describe('full lifecycle of trips, access and expenses',()=>{
   const admin=await signIn('admin@example.com');
   const trip=(await a.inject({method:'POST',url:'/api/v1/trips',headers:{cookie:admin},payload:{name:'Porto',start:'2026-10-01',end:'2026-10-05'}})).json();
   let n=0;const cmd=(cookie:string,entity:string,action:'save'|'delete',value:any,expectedVersion=0)=>a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/commands`,headers:{cookie},payload:{mutationId:`m${n++}`,entity,action,expectedVersion,value}});
-  return {a,admin,trip,cmd,signIn};
+  return {a,admin,trip,cmd,signIn,store};
  }
+ it('marks invalid ledgers in trip lists and withholds repayment advice',async()=>{
+  const {a,admin,trip,store}=await setup();
+  trip.payments=[{id:'p',from:'unknown',to:'missing',amount:3,date:'2026-10-04'}];
+  store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),trip.id);
+  const headers={cookie:admin};
+  expect((await a.inject({method:'GET',url:'/api/v1/trips',headers})).json()).toMatchObject([{settle:{valid:false,open:true}}]);
+  const result=await a.inject({method:'GET',url:'/api/v1/trips/'+trip.id+'/settlement',headers});
+  expect(result.statusCode).toBe(400);
+  expect(result.json().error).toMatch(/invalid balances/i);
+ });
  it('edits trip dates, refuses impossible ones, and deletes only trips without money',async()=>{
   const {a,admin,trip,cmd}=await setup();
   const moved=await cmd(admin,'trip','save',{name:'Porto & Douro',start:'2026-10-02',end:'2026-10-09'},0);
