@@ -72,6 +72,12 @@
     "vitest": "^5.0.3"
   },
   "overrides": {
-    "@babel/plugin-transform-runtime": "^7.29.0"
+    "@babel/plugin-transform-runtime": "^7.29.0",
+    "@fastify/static": {
+      "glob": "15.0.3"
+    },
+    "workbox-build": {
+      "glob": "15.0.3"
+    }
   }
 }
