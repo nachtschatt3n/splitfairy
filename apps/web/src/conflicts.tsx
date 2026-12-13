@@ -30,7 +30,7 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
  try{allocations=allocateExpense({...next,splits:next.lines.flatMap(l=>l.splits)},trip.people);}
  catch{reason='Check the participants and totals before re-entering this expense.';}
  const resubmit=async()=>{
-  if(!trusted()||!confirm('Replace the saved expense with this proposal using the current participants?'))return;
+  if(!trusted()||!confirm('Replace all saved fields, including other members’ edits, with this proposal using the current participants?'))return;
   const db=localDb;
   try{
    await db.transaction('rw',db.outbox,async()=>{
@@ -50,6 +50,17 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
   {trip.families.map(f=>{
    const net=(rows:typeof allocations,payers:typeof next.payers)=>payers.filter(p=>p.familyId===f.id).reduce((n,p)=>n+p.amount,0)-rows.filter(a=>a.familyId===f.id).reduce((n,a)=>n+a.amount,0);
    return <p key={f.id}>{f.name} net · {money(net(current?.allocations??[],current?.payers??[]))} → {money(net(allocations,next.payers))}</p>;
+  })}
+  {trip.people.map(person=>{
+   const share=(rows:typeof allocations)=>rows.filter(a=>a.personId===person.id).reduce((sum,a)=>sum+a.amount,0);
+   const before=share(current?.allocations??[]),after=share(allocations);
+   return before===after?null:<p key={person.id}>{person.name} share · {money(before)} → {money(after)}</p>;
+  })}
+  {current&&(['date','category','notes','receiptIds','payers','lines','status'] as const).map(field=>{
+   const before=JSON.stringify(current[field],null,2),after=JSON.stringify(next[field],null,2);
+   return before===after?null:<details key={field}><summary>Changed {field}</summary>
+    <p>On server</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{before}</pre>
+    <p>Proposed</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{after}</pre></details>;
   })}
   {(reason||error)&&<p role="alert">{reason||error}</p>}
   <button type="button" className="text-button" disabled={!!reason||!next.title} onClick={resubmit}>Submit reviewed expense</button>

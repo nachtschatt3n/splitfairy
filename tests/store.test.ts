@@ -65,6 +65,15 @@ describe('receipt lifecycle',()=>{
   store.mutate(actor,tripId,cmd('expense',{...expense,status:'void'},1,'r4'));
   expect(store.getTrip(actor,tripId).receipts[0]).toMatchObject({status:'review',expenseId:null});
  });
+ it('opens a failed scan for manual correction once',()=>{
+  const {tripId}=setup();
+  const trip=store.getTrip(actor,tripId);
+  trip.receipts[0].status='failed';
+  trip.receipts[0].error='Unreadable';
+  store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);
+  expect(store.updateReceipt(actor,tripId,'rc','manual').receipts[0]).toMatchObject({status:'review',error:null});
+  expect(()=>store.updateReceipt(actor,tripId,'rc','manual')).toThrow(/failed/);
+ });
  it('retries failed and dismisses reviewable receipts only',()=>{
   const {tripId}=setup();
   expect(()=>store.updateReceipt(actor,tripId,'rc','retry')).toThrow(/failed/);
