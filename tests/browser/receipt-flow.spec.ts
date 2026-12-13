@@ -11,8 +11,9 @@ function fakeApi(){
   receipts:[{id:'r1',status:'review',merchant:'Coop',date:'2026-10-02',total:1547,items:[{label:'Spaghetti',amount:129},{label:'Passata',amount:99},{label:'Parmigiano',amount:449},{label:'Sunscreen',amount:895},{label:'Deposit',amount:-25}],error:null,version:2,authorId:'u'}]};
  return {user,trip};
 }
-async function mount(page:Page,options:{trusted?:boolean;manual?:boolean;viewer?:boolean;archived?:boolean;released?:boolean}={}){
+async function mount(page:Page,options:{trusted?:boolean;manual?:boolean;viewer?:boolean;archived?:boolean;released?:boolean;invalid?:boolean;lostResponse?:unknown[]}={}){
  const {user,trip}=fakeApi();
+ if(options.invalid)Object.assign(trip.receipts[0],{total:100_000_001,date:'2026-02-31'});
  if(options.archived)trip.archived=true;
  if(options.released)trip.expenses.push({id:'old',title:'Voided shop',status:'void',receiptIds:['r1'],
   category:'food',total:1547,date:'2026-10-02',lines:[],payers:[],allocations:[],version:2,authorId:'u'});
@@ -35,11 +36,18 @@ async function mount(page:Page,options:{trusted?:boolean;manual?:boolean;viewer?
   }
   else if(path.endsWith('/commands')){
    const command=route.request().postDataJSON();const value=command.value;
+   const attempts=options.lostResponse;
+   if(attempts){
+    attempts.push(command);
+    if(attempts.length>1&&command.mutationId===(attempts[0] as typeof command).mutationId)
+     return route.fulfill({json:{trip,role:'organizer'}});
+   }
    const key=({family:'families',person:'people',event:'events',shopping:'shopping',expense:'expenses',payment:'payments'} as any)[command.entity];
    const list=trip[key],index=list.findIndex((x:any)=>x.id===value.id);
    const saved={...value,version:(index<0?0:list[index].version)+1,authorId:'u'};
-   if(command.entity==='expense'){saved.allocations=value.status==='void'?[]:allocateExpense({total:value.total,payers:value.payers,splits:value.lines.flatMap((l:any)=>l.splits)},trip.people);for(const id of value.receiptIds){const r=trip.receipts.find((x:any)=>x.id===id);r.status='posted';r.expenseId=value.id;}}
+   if(command.entity==='expense'){saved.allocations=value.status==='void'?[]:allocateExpense({total:value.total,payers:value.payers,splits:value.lines.flatMap((l:any)=>l.splits)},trip.people);for(const id of value.receiptIds){const r=trip.receipts.find((x:any)=>x.id===id);r.status=value.status==='void'?'review':'posted';r.expenseId=value.status==='void'?undefined:value.id;}}
    if(index<0)list.push(saved);else list[index]=saved;trip.version++;
+   if(attempts?.length===1)return route.abort();
    data={trip,role:'organizer'};
   }
   else if(path.includes('/receipts/')&&path.endsWith('/image')){await route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="500"><rect width="100%" height="100%" fill="#fff"/><text x="20" y="40">COOP</text></svg>'});return;}
@@ -216,7 +224,161 @@ test('review regression E08 keyboard users can dismiss a receipt and return to R
  await review.focus();
  await page.keyboard.press('Enter');
  await expect(page.getByRole('dialog')).toBeVisible();
+ const dialog=page.getByRole('dialog');
+ const close=dialog.getByRole('button',{name:'Close',exact:true});
+ await expect(close).toBeFocused();
+ await expect(dialog.getByText('Totals match')).toBeVisible();
+ await page.keyboard.press('Shift+Tab');
+ await expect(dialog.getByRole('button',{name:'Confirm expense'})).toBeFocused();
+ await page.keyboard.press('Tab');
+ await expect(close).toBeFocused();
  await page.keyboard.press('Escape');
- await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(dialog).toHaveCount(0);
  await expect(review).toBeFocused();
+});
+
+for(const trusted of [false,true]){
+ test(`review regression B19 unchanged manual retry after lost response (trusted=${trusted})`,async({page})=>{
+  const attempts:unknown[]=[];
+  const trip=await mount(page,{trusted,lostResponse:attempts});
+  await page.getByRole('button',{name:'Expenses'}).click();
+  await page.getByRole('button',{name:'Add expense'}).first().click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByLabel('Amount in EUR').fill('12.34');
+  await dialog.getByLabel('What was it?').fill('Bus');
+  const save=dialog.getByRole('button',{name:'Save expense'});
+  await save.evaluate(button=>{(button as HTMLButtonElement).click();(button as HTMLButtonElement).click();});
+  await expect.poll(()=>attempts.length).toBeGreaterThan(0);
+  if(trusted){
+   await expect(dialog).toHaveCount(0);
+   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  }else{
+   await expect(dialog.getByRole('alert')).toBeVisible();
+   expect(attempts).toHaveLength(1);
+   await expect(dialog.getByLabel('What was it?')).toHaveValue('Bus');
+   await save.click();
+  }
+  await expect.poll(()=>attempts.length).toBe(2);
+  expect(attempts[1]).toEqual(attempts[0]);
+  await expect(dialog).toHaveCount(0);
+  expect(trip.expenses).toHaveLength(1);
+ });
+}
+
+test('review regression A16 a role change closes receipt writes',async({page})=>{
+ const options={viewer:false,trusted:false};
+ const trip=await mount(page,options);
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Confirm expense'})).toBeEnabled();
+ options.viewer=true;trip.version++;
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Add expense|Scan a receipt|Review/}).and(page.locator(':enabled'))).toHaveCount(0);
+ expect(trip.expenses).toHaveLength(0);
+});
+
+test('review regression D07 lost confirmation and double tap keep a single posted receipt',async({page})=>{
+ const attempts:unknown[]=[];
+ const trip=await mount(page,{trusted:false,manual:true,lostResponse:attempts});
+ const dialog=await fillManualLunch(page);
+ const confirm=dialog.getByRole('button',{name:'Confirm expense'});
+ await confirm.evaluate(button=>{(button as HTMLButtonElement).click();(button as HTMLButtonElement).click();});
+ await expect(dialog.getByRole('alert')).toBeVisible();
+ expect(attempts).toHaveLength(1);
+ expect(trip.expenses).toHaveLength(1);
+ await confirm.click();
+ await expect(dialog).toHaveCount(0);
+ expect(attempts).toHaveLength(2);
+ expect(attempts[1]).toEqual(attempts[0]);
+ expect(trip.expenses).toHaveLength(1);
+});
+
+test('review regression D08 correcting the date clears the suggested meal until assigned',async({page})=>{
+ await mount(page,{trusted:false});
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Date',{exact:true}).fill('2026-10-04');
+ const confirm=dialog.getByRole('button',{name:'Confirm expense'});
+ await expect(confirm).toBeDisabled();
+ await dialog.getByRole('button',{name:'Apply to all'}).click();
+ await expect(confirm).toBeEnabled();
+});
+
+test('review regression E08 landscape choices and scanner remain usable on either side of 741px',async({page})=>{
+ await mount(page,{trusted:false});
+ await page.setViewportSize({width:741,height:390});
+ await page.getByRole('button',{name:'Add new'}).click();
+ const dialog=page.getByRole('dialog');
+ for(const width of [740,741,844]){
+  await page.setViewportSize({width,height:390});
+  expect(await dialog.locator('.choice-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2);
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ }
+ await dialog.getByRole('button',{name:/Scan a receipt/}).click();
+ await dialog.getByLabel('Choose receipt photos or files').setInputFiles({name:'example.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>')});
+ const button=dialog.getByRole('button',{name:'Remove receipt 1'});
+ await expect(button).toHaveCSS('width','44px');
+ await expect(button).toHaveCSS('height','44px');
+ const preview=await dialog.getByRole('img',{name:'Receipt 1'}).getAttribute('src');
+ await page.keyboard.press('Escape');
+ await expect(dialog).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(async url=>fetch(url!).then(()=>true,()=>false),preview)).toBe(false);
+});
+
+test('review regression D11 restoring or reposting removes the pending receipt',async({page})=>{
+ await mount(page,{trusted:false});
+ await page.getByRole('button',{name:'Expenses'}).click();
+ const spend=page.getByRole('region',{name:'Trip spending'});
+ const pending=page.getByRole('button',{name:'Review receipt Coop'});
+ const post=async()=>{
+  await pending.click();
+  await page.getByRole('button',{name:'Confirm expense'}).click();
+  await expect(spend).not.toContainText('in receipts to check');
+  await expect(pending).toHaveCount(0);
+ };
+ const release=async()=>{
+  await page.getByRole('button',{name:'Open Coop'}).click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Void expense'}).click();
+  await expect(spend).toContainText('€15.47 in receipts to check');
+  await expect(pending).toBeVisible();
+ };
+ await post();await release();
+ await page.getByRole('button',{name:/Show voided expenses/}).click();
+ await page.getByRole('button',{name:'Open Coop'}).click();
+ await page.getByRole('button',{name:'Restore expense'}).click();
+ await expect(spend).not.toContainText('in receipts to check');
+ await expect(pending).toHaveCount(0);
+ await release();await post();
+});
+
+test('review regression E08 date controls fit at phone, zoomed and tablet widths',async({page})=>{
+ await mount(page,{trusted:false});
+ await page.getByRole('button',{name:'Expenses'}).click();
+ const dialog=page.getByRole('dialog');
+ for(const name of ['Add expense','Review']){
+  await page.getByRole('button',{name,exact:true}).first().click();
+  const date=dialog.getByLabel('Date',{exact:true});
+  for(const width of [320,390,740,741,820]){
+   await page.setViewportSize({width,height:640});
+   await expect(date).toBeVisible();
+   expect(await date.evaluate(el=>el.clientWidth>=140&&el.scrollWidth<=el.clientWidth)).toBe(true);
+   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+ }
+});
+
+test('review regression D08 invalid extractions stay out of pending totals',async({page})=>{
+ await mount(page,{trusted:false,invalid:true});
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await expect(page.getByRole('region',{name:'Trip spending'})).not.toContainText('in receipts to check');
+ await expect(page.getByText('Date missing')).toBeVisible();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(page.getByLabel('Date',{exact:true})).toHaveValue('');
+ await expect(page.getByLabel('Receipt total')).toHaveValue('');
+ await expect(page.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
 });

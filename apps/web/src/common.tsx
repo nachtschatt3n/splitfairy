@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Info,Trash2,X} from 'lucide-react';
 import type {Command} from '../../../packages/domain/src/model.js';
 /** The traveller's local calendar day (UTC would be yesterday just after midnight in Europe). */
@@ -34,7 +34,7 @@ export function cents(input:string){
 }
 export const money=(n:number)=>String((n/100).toFixed(2));
 /** `quiet` skips the "Saved." note, for small taps like ticking an item. */
-export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:{quiet?:boolean;mutationId?:string})=>Promise<void>;
+export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>Promise<void>;
 export type Remove=(entity:Command['entity'],old:{id:string;version:number})=>Promise<void>;
 /** The split sparkle: two identical halves of a four-point star. Drawn in currentColor so it follows the theme. */
 export function LogoMark({size=24}:{size?:number}){return <svg viewBox="0 0 256 256" width={size} height={size} aria-hidden="true" className="logo-mark"><path fill="currentColor" d="M117 5Q129 49 157 77L77 157Q49 129 5 117Q93 93 117 5ZM179 99Q207 127 251 139Q163 163 139 251Q127 207 99 179Z"/></svg>;}
@@ -61,6 +61,33 @@ const pendingBack=new Map<string,{cancelled:boolean}>();
  */
 export function useBackToClose(onClose:()=>void){
  const id=useId(),close=useRef(onClose);close.current=onClose;
+ // Capture the opener before React focuses any autoFocus field during commit.
+ const [opener]=useState(()=>document.activeElement);
+ useLayoutEffect(()=>{
+  const dialog=Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).at(-1);
+  if(!dialog)return;
+  const active=()=>Array.from(document.querySelectorAll('[role="dialog"]')).at(-1)===dialog;
+  const controls=()=>Array.from(dialog.querySelectorAll<HTMLElement>('a[href],button,input,textarea,select,summary,[tabindex]'))
+   .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&el.getClientRects().length);
+  const contain=()=>{if(active()&&!dialog.contains(document.activeElement))controls()[0]?.focus();};
+  const keydown=(event:KeyboardEvent)=>{
+   if(!active()||event.defaultPrevented)return;
+   if(event.key==='Escape'){event.preventDefault();close.current();return;}
+   if(event.key!=='Tab')return;
+   const items=controls(),first=items[0],last=items.at(-1);
+   if(!dialog.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){
+    event.preventDefault();(event.shiftKey?last:first)?.focus();
+   }
+  };
+  contain();
+  document.addEventListener('keydown',keydown);
+  document.addEventListener('focusin',contain);
+  return ()=>{
+   document.removeEventListener('keydown',keydown);
+   document.removeEventListener('focusin',contain);
+   if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true});
+  };
+ },[opener]);
  useEffect(()=>{
   const pending=pendingBack.get(id);
   const closing=[...pendingBack.keys()].find(other=>other!==id&&history.state?.sheet===other);

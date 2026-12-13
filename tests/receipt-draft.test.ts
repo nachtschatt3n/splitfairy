@@ -68,3 +68,19 @@ describe('receipt review draft',()=>{
   expect(byFamily('A')).toBe(175+600);expect(byFamily('B')).toBe(175+300);
  });
 });
+
+it('D08 requires a valid date, deliberate sharing and bounded integer extractions',()=>{
+ for(const date of ['','2026-02-31']){
+  const draft=draftFromReceipt({...receipt,date},trip,receipt.date,key);
+  expect(draft.date).toBe('');
+  expect(reviewSummary(draft,trip).problems).toContain('Choose a date.');
+  draft.date=receipt.date;
+  expect(reviewSummary(draft,trip).ready).toBe(false);
+ }
+ for(const amount of [100_000_001,-100_000_001,1.1]){
+  const draft=draftFromReceipt({...receipt,total:amount,items:[{label:'Bread',amount}]},trip,receipt.date,key);
+  expect(draft.total).toBe('');
+  expect(draft.items[0].amount).toBe('');
+  expect(reviewSummary(draft,trip).ready).toBe(false);
+ }
+});

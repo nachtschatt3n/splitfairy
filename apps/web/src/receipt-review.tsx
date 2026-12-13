@@ -1,18 +1,21 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
-import type {Expense,ExpenseInput,Receipt,Trip} from '../../../packages/domain/src/model.js';
+import type {Expense,Receipt,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
-import {fmt} from './common.js';
+import {useExpenseSave} from './use-expense-save.js';
+import {fmt,useBackToClose,type Save} from './common.js';
 import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,formatCents,parseCents,personTarget,reviewSummary,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
 import {receiptDraftStorage} from './offline.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 const shortDate=fmt;
-type ReviewProps={trip:Trip;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;onConfirm:(expense:ExpenseInput)=>void;onDismiss:()=>void};
+type ReviewProps={trip:Trip;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;save:Save;onDismiss:()=>void};
 export function ReceiptReview(props:ReviewProps){
  const {trip,receipt}=props;
  return <ReceiptEditor key={`${trip.id}:${receipt.id}:${receipt.version}`} {...props}/>;
 }
-function ReceiptEditor({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:ReviewProps){
+function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewProps){
+ useBackToClose(onClose);
+ const {submit,saving,failure}=useExpenseSave(save,onClose);
  const [draft,setDraft]=useState<ReceiptDraft>(()=>draftFromReceipt(receipt,trip,today,()=>crypto.randomUUID()));
  const [bulk,setBulk]=useState('');
  // Items with "Custom split…" use the same split editor as a new expense; its result goes into the draft here.
@@ -48,8 +51,10 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:Rev
  // "Only <payer>": the family that paid keeps it (their own snacks, the toilet paper for their flat).
  const payerName=trip.families.find(f=>f.id===draft.payer)?.name,payerTarget=payerName?familyTarget(draft.payer):'';
  const [moreOpen,setMoreOpen]=useState<string[]>([]);
- const setTarget=(key:string,target:string)=>{if(target===CUSTOM&&!splits[key])setSplits(s=>({...s,[key]:initialSplit(trip,trip.people)}));setItem(key,{target});};
- const confirm=()=>{try{onConfirm(expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID()));}catch{/* the summary already lists the problem */}};
+ const changeDate=(date:string)=>setDraft(d=>({...d,date,items:d.items.map(item=>item.suggested
+  ?{...item,target:'',suggested:false,needsTarget:trip.people.length>1}:item)}));
+ const setTarget=(key:string,target:string)=>{if(target===CUSTOM&&!splits[key])setSplits(s=>({...s,[key]:initialSplit(trip,trip.people)}));setItem(key,{target,suggested:false,needsTarget:false});};
+ const confirm=()=>submit(expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID()));
  // Everyone, a meal or activity (its people), or one family only, e.g. the croissants only the Schupps had.
  const families=trip.families.filter(f=>trip.people.some(p=>p.familyId===f.id));
  const targetChoices=<><option value="">General · everyone</option>{families.length>1&&<optgroup label="Only one family">{families.map(f=><option key={f.id} value={familyTarget(f.id)}>Only {f.name}</option>)}</optgroup>}{trip.people.length>1&&<optgroup label="Only one person">{trip.people.map(p=><option key={p.id} value={personTarget(p.id)}>Only {p.name}</option>)}</optgroup>}{events.length>0&&<optgroup label="A meal or activity">{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.title} · {shortDate(e.date)}{e.participants.length?'':' (nobody joining)'}</option>)}</optgroup>}</>;
@@ -60,21 +65,21 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:Rev
   {loading?<p role="status">Loading receipt draft…</p>:<div className="receipt-layout">
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={(receipt.pages??1)>1?`Receipt photo ${i+1} of ${receipt.pages}`:'Original receipt photo'}/><small>{(receipt.pages??1)>1?`Photo ${i+1} of ${receipt.pages} · open full size`:'Open full size'}</small></a>;})}</div>
    <div className="receipt-fields">
-    <div className="form-row"><label>Name<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Date<input type="date" value={draft.date} onChange={e=>setDraft({...draft,date:e.target.value})}/></label></div>
+    <div className="form-row"><label>Name<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Date<input type="date" value={draft.date} required onChange={e=>changeDate(e.target.value)}/></label></div>
     <div className="form-row"><label>Paid by<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}><option value="food">Food</option><option value="activity">Activity</option><option value="transport">Transport</option><option value="stay">Stay</option><option value="other">Other</option></select></label><label>Receipt total ({trip.currency??'EUR'})<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
-    <div className="receipt-bulk"><label>Assign every item to<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk}))}))}>Apply to all</button></div>
+    <div className="receipt-bulk"><label>Assign every item to<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk,suggested:false,needsTarget:false}))}))}>Apply to all</button></div>
     <div className="receipt-items" aria-label="Receipt items">
      <div className="receipt-tally" aria-label="Running totals">{summary.groups.map(g=><span key={g.target||'general'}><b>{formatCurrency(g.amount,trip.currency)}</b> {g.target?g.name:'Everyone'}</span>)}</div>
-     {draft.items.map((item,i)=>{const other=item.target!==''&&item.target!==payerTarget;const more=other||moreOpen.includes(item.key);return <div className={`receipt-item ${summary.invalid.includes(item.key)?'invalid':''}`} key={item.key}>
+     {draft.items.map((item,i)=>{const other=item.target!==''&&item.target!==payerTarget;const more=item.needsTarget||other||moreOpen.includes(item.key);return <div className={`receipt-item ${summary.invalid.includes(item.key)?'invalid':''}`} key={item.key}>
       <input aria-label={`Item ${i+1}`} value={item.label} onChange={e=>setItem(item.key,{label:e.target.value})}/>
       <input aria-label={`Amount for item ${i+1} in ${trip.currency??'EUR'}`} inputMode="decimal" value={item.amount} onChange={e=>setItem(item.key,{amount:e.target.value})}/>
       {/* The two everyday answers are one tap; everything else is behind More. */}
       <div className="receipt-target" role="group" aria-label={`Who shares item ${i+1}`}>
-       <button type="button" aria-pressed={item.target===''} onClick={()=>{setTarget(item.key,'');setMoreOpen(m=>m.filter(k=>k!==item.key));}}>Everyone</button>
+       <button type="button" aria-pressed={!item.needsTarget&&item.target===''} onClick={()=>{setTarget(item.key,'');setMoreOpen(m=>m.filter(k=>k!==item.key));}}>Everyone</button>
        {payerTarget&&<button type="button" aria-pressed={item.target===payerTarget} onClick={()=>{setTarget(item.key,payerTarget);setMoreOpen(m=>m.filter(k=>k!==item.key));}}>Only {payerName}</button>}
        <button type="button" aria-pressed={other} aria-expanded={more} onClick={()=>setMoreOpen(m=>m.includes(item.key)?m.filter(k=>k!==item.key):[...m,item.key])}>{other?targetName(trip,item.target):'More…'}</button>
       </div>
-      {more&&<select aria-label={`Assign item ${i+1}`} value={item.target} onChange={e=>setTarget(item.key,e.target.value)}>{targetOptions}</select>}
+      {more&&<select aria-label={`Assign item ${i+1}`} value={item.needsTarget?'unassigned':item.target} onChange={e=>setTarget(item.key,e.target.value)}>{item.needsTarget&&<option value="unassigned" disabled>Choose who shares</option>}{targetOptions}</select>}
       <button type="button" className="icon-button" aria-label={`Remove item ${i+1}`} onClick={()=>setDraft(d=>({...d,items:d.items.filter(x=>x.key!==item.key)}))}><Trash2 size={16}/></button>
       {item.target===CUSTOM&&splits[item.key]&&<div className="receipt-item-split"><SplitEditor trip={trip} people={trip.people} total={parseCents(item.amount)??0} value={splits[item.key]} onChange={next=>setSplits(s=>({...s,[item.key]:next}))} legend={`How is ${item.label.trim()||`item ${i+1}`} split?`}/></div>}
      </div>;})}
@@ -90,8 +95,9 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,onConfirm,onDismiss}:Rev
     </div>
     <div className={`receipt-total ${summary.difference===0?'matched':'mismatch'}`} role="status"><span>Items {formatCurrency(summary.reviewed,trip.currency)} · Receipt {summary.total===null?'—':formatCurrency(summary.total,trip.currency)}</span><strong>{summary.difference===0?'Totals match':summary.difference===null?'Total missing':`Difference ${formatCurrency(summary.difference,trip.currency)}`}</strong></div>
     {summary.problems.length>0&&<ul className="review-problems">{summary.problems.map(p=><li key={p}>{p}</li>)}</ul>}
+    {failure&&<p className="form-error" role="alert">{failure}</p>}
     {storageError&&<p className="form-error" role="alert">This device could not save or restore the review draft.</p>}
-    <div className="receipt-actions"><button type="button" className="btn btn-ghost" onClick={()=>{if(window.confirm('Remove this receipt from the inbox? No expense will be created.'))onDismiss();}}>Discard receipt</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={busy||!summary.ready}>Confirm expense <Check size={17}/></button></div>
+    <div className="receipt-actions"><button type="button" className="btn btn-ghost" disabled={saving||busy} onClick={()=>{if(window.confirm('Remove this receipt from the inbox? No expense will be created.'))onDismiss();}}>Discard receipt</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={saving||busy||!summary.ready}>Confirm expense <Check size={17}/></button></div>
    </div>
   </div>}
  </div></div>;
