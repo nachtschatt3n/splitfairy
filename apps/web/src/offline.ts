@@ -141,7 +141,10 @@ export function syncTrip(tripId:string):Promise<TripView>{
  // Edits queued while a sync runs are sent by a follow-up sync instead of waiting for the next poll.
  if(!trusted())return api.trip(tripId);
  const db=localDb;
- const active=running.get(tripId);if(active)return active.catch(()=>undefined).then(()=>{
+ const active=running.get(tripId);if(active)return active.catch(error=>{
+  // A concurrent refresh cannot retry after the session or trip grant ended.
+  if(error instanceof SessionExpired||error instanceof ApiError&&error.tripDenied)throw error;
+ }).then(()=>{
   if(db!==localDb||!trusted())throw new SessionExpired();
   return syncTrip(tripId);
  });

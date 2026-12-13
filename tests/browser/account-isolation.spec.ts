@@ -50,7 +50,7 @@ async function setup(page: Page) {
     if (path === '/trips/shared' || path === '/trips/denied') {
       const id = path.split('/').at(-1)!;
       state.reads.push(account);
-      if (state.forbidden.has(id)) return route.fulfill({ status: 403, json: { error: 'Access denied' } });
+      if (state.forbidden.has(id)) return route.fulfill({ status: 403, json: { error: 'Access denied',code:'TRIP_ACCESS_DENIED' } });
       if (id === 'shared' && state.heldResponse) {
         const response = state.heldResponse;
         state.heldResponse = undefined;
@@ -119,7 +119,8 @@ test('expired replay preserves the original outbox and uses account headers afte
   await queueFamilyOffline(page, state);
   state.commandStatus = 401;
   state.offline = false;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  // Overlapping reconnect and refresh must share a terminal authentication failure.
+  await page.evaluate(() => {window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'));});
   await expect(page.getByText('Sign in again to sync your changes.')).toBeVisible();
   await signInAsOther(page);
   await expect(page.getByRole('button', { name: `Switch trip, current: ${otherName}` }).first()).toBeVisible();
@@ -286,4 +287,18 @@ test('review regression D07 a shared device retains the family editor after a re
  await expect(editor.getByRole('button',{name:'Add family'})).toBeEnabled();
  await expect(editor.getByLabel('Family name')).toHaveValue('Visiting relatives');
  expect(await readLocalRecords(page,'outbox')).toBe(0);
+});
+
+test('review regression C15 a partial trip list and generic JSON denial hide the trip and preserve unfinished work',async({page})=>{
+ const state=await setup(page);
+ await queueFamilyOffline(page,state);
+ state.offline=false;
+ await page.route('**/api/v1/trips',route=>route.fulfill({json:[]}));
+ await page.route('**/api/v1/trips/shared',route=>route.fulfill({status:403,json:{error:'Access denied'}}));
+ await page.reload();
+ await expect(page).toHaveURL(/\/trips$/);
+ await expect(page.getByText(privateName)).toHaveCount(0);
+ expect(await readLocalRecords(page,'snapshots')).toBe(0);
+ expect(await readLocalRecords(page,'outbox')).toBe(1);
+ expect(state.writes).toEqual([]);
 });

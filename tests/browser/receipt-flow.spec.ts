@@ -27,7 +27,7 @@ async function mount(page:Page,options:{trusted?:boolean;manual?:boolean;viewer?
   if(path.endsWith('/me'))data=user;
   else if(path.endsWith('/trips')&&method==='GET')data=trip.revoked?[]:[{id:trip.id,name:trip.name,start:trip.start,end:trip.end,archived:false}];
   else if(path.endsWith('/trips/t')){
-   if(trip.revoked)return route.fulfill({status:403,json:{error:'Access denied'}});
+   if(trip.revoked)return route.fulfill({status:403,json:{error:'Access denied',code:'TRIP_ACCESS_DENIED'}});
    data={trip,role:options.viewer?'viewer':'organizer',members:[{email:user.email,role:'organizer'}]};
   }
   else if(path.endsWith('/receipts/r1/manual')){

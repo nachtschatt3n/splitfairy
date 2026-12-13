@@ -13,7 +13,7 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
  const result=await response.json().catch(()=>{throw new ApiError('Unexpected server response. Reconnect and try again.',503);});
  if(!response.ok){
   const tripRead=(!init.method||init.method==='GET')&&/^\/trips\/[^/]+$/.test(path);
-  const denied=tripRead&&response.status===403&&(result?.code==='TRIP_ACCESS_DENIED'||(!result?.code&&result?.error==='Access denied'));
+  const denied=tripRead&&response.status===403&&result?.code==='TRIP_ACCESS_DENIED';
   if(!result||typeof result.error!=='string')throw new ApiError('Unexpected server response. Reconnect and try again.',503);
   throw new ApiError(result.error,response.status,denied);
  }
