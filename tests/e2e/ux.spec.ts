@@ -109,7 +109,7 @@ for(const scheme of ['light','dark'] as const){
    {name:'people',open:p=>openSection(p,'People')},
    {name:'add-new',scope:'[role=dialog]',open:p=>p.getByRole('button',{name:'Add new'}).click()},
    {name:'scan',scope:'[role=dialog]',open:async p=>{await p.getByRole('button',{name:'Add new'}).click();await p.getByRole('dialog').getByRole('button',{name:/Scan a receipt/}).click();}},
-   {name:'invite',scope:'[role=dialog]',open:async p=>{await openSection(p,'People');await p.getByRole('button',{name:'Invite someone without adding them'}).click();}},
+   {name:'invite',scope:'[role=dialog]',open:async p=>{await openSection(p,'People');await p.getByRole('button',{name:'Invite someone'}).click();}},
    {name:'person-sheet',scope:'[role=dialog]',open:async p=>{await openSection(p,'People');await p.getByRole('button',{name:'Edit Ben'}).click();}},
    {name:'family-sheet',scope:'[role=dialog]',open:async p=>{await openSection(p,'People');await p.getByRole('button',{name:'Add family',exact:true}).click();}},
    {name:'leg-sheet',scope:'[role=dialog]',open:async p=>{await openSection(p,'Plan');await p.getByRole('button',{name:'Add travel'}).click();}},

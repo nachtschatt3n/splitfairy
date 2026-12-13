@@ -31,8 +31,8 @@ async function mount(page:Page){
   else if(path.includes('/receipts/')&&path.endsWith('/image')){await route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="500"><rect width="100%" height="100%" fill="#fff"/><text x="20" y="40">COOP</text></svg>'});return;}
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
  });
- await page.addInitScript(()=>localStorage.setItem('splitfairy-last-trip','t'));
- await page.goto('/');
+ await page.addInitScript(()=>localStorage.setItem('splitfairy-personal-device','u'));
+ await page.goto('/trips/t');
  return trip;
 }
 const shot=async(page:Page,name:string)=>{if(process.env.SCREENSHOT_DIR)await page.screenshot({path:`${process.env.SCREENSHOT_DIR}/${name}.png`,fullPage:!name.includes('receipt')});};

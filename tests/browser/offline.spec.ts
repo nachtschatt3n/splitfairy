@@ -17,8 +17,8 @@ test('edits made offline are kept on the device and replay in order on reconnect
   }
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
  });
- await page.addInitScript(()=>localStorage.setItem('splitfairy-last-trip','t'));
- await page.goto('/');
+ await page.addInitScript(()=>localStorage.setItem('splitfairy-personal-device','u'));
+ await page.goto('/trips/t');
  await expect(page.getByText("Here's what's happening in Summer in Liguria.")).toBeVisible();
  await page.getByRole('button',{name:'People & settings'}).click();
  await expect(page.getByText('All synced')).toBeVisible();

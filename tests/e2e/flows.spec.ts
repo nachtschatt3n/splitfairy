@@ -1,3 +1,4 @@
+import {invite} from './helpers.js';
 import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {ADMIN} from './env.js';
@@ -50,6 +51,8 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  await addPerson(page,'Lena','On their own');
  await expect(page.locator('.family-block',{hasText:'On their own'})).toContainText('Lena');
  await expect(page.getByRole('button',{name:'Edit Tiago'})).toContainText('No account');
+ await expect(page.getByRole('button',{name:'Edit Ben'})).toContainText('No access');
+ await invite(page,`ben-${testInfo.project.name}@splitfairy.test`);
  await expect(page.getByRole('button',{name:'Edit Ben'})).toContainText('Invited');
  await expect.poll(()=>mailsTo(`ben-${testInfo.project.name}@splitfairy.test`).some(m=>m.subject.includes(tripName)),{message:'invitation email'}).toBe(true);
  await shot(page,testInfo,'people');
@@ -175,6 +178,7 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  await openSection(page,'People');
  await addFamily(page,'Silva');await addPerson(page,'Ana','Silva');
  await addPerson(page,'Bea','Silva',{email:member});
+ await invite(page,member);
  await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Invited');
  await expect.poll(()=>mailsTo(member).some(m=>m.subject.includes(tripName)),{message:'invitation email'}).toBe(true);
 
@@ -186,6 +190,7 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  // A brand-new member is asked for their name once.
  await expect(mp.getByRole('dialog',{name:'What should we call you?'})).toBeVisible();await nameIfAsked(mp,'Bea');
  await expect(mp.getByRole('button',{name:'Create a vacation'})).toHaveCount(0);
+ await mp.getByRole('button',{name:'Accept invitation'}).click();
  await mp.getByRole('button',{name:new RegExp(tripName)}).click();
  await openSection(mp,'People');
  await expect(mp.getByRole('button',{name:'Add family',exact:true})).toHaveCount(0);

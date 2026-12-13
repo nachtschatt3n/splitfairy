@@ -1,9 +1,12 @@
 import type {Command,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
 export class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
+export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
+let account='';
+export function bindAccount(id:string){account=id;}
 async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Promise<T>{
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
- const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',headers:init.body?{'Content-Type':'application/json',...init.headers}:{...init.headers},signal:AbortSignal.timeout(timeoutMs),...init});
+ const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&path.startsWith('/trips'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  const result=await response.json().catch(()=>({error:response.status>=500?'The server could not finish this right now. Please try again in a few minutes.':'Unexpected answer from the server. Please try again.'}));
  if(!response.ok)throw new ApiError(result.error??'Request failed',response.status);
@@ -29,11 +32,13 @@ export const api={
  trips:()=>request<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'>&{cover?:string|null})[]>('/trips'),
  createTrip:(name:string,start:string,end:string,theme?:string)=>request<Trip>('/trips',{method:'POST',body:JSON.stringify({name,start,end,theme})}),
  trip:(id:string)=>request<TripView>(`/trips/${id}`),
- command:(id:string,command:Command)=>request<TripView>(`/trips/${id}/commands`,{method:'POST',body:JSON.stringify(command)}),
- invite:(id:string,email:string,role:'member'|'organizer')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role})}),
+ command:(id:string,command:Command,owner=account)=>request<TripView>(`/trips/${id}/commands`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify(command)}),
+ invitations:()=>request<Invitation[]>('/invites'),
+ respond:(id:string,action:'accept'|'decline')=>request<{ok:true}>(`/invites/${encodeURIComponent(id)}/${action}`,{method:'POST'}),
+ invite:(id:string,email:string,role:'member'|'organizer'|'viewer')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role})}),
  deleteTrip:(id:string)=>request<{ok:boolean}>(`/trips/${id}`,{method:'DELETE'}),
  removeMember:(id:string,email:string)=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'DELETE'}),
- setRole:(id:string,email:string,role:'organizer'|'member')=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'PUT',body:JSON.stringify({role})}),
+ setRole:(id:string,email:string,role:'organizer'|'member'|'viewer')=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'PUT',body:JSON.stringify({role})}),
  receiptAction:(id:string,receiptId:string,action:'retry'|'dismiss')=>request<TripView>(`/trips/${id}/receipts/${receiptId}/${action}`,{method:'POST',body:'{}'}),
  places:(q:string)=>request<{name:string;address:string}[]>(`/places?q=${encodeURIComponent(q)}`,{},10_000),
  tokens:()=>request<AccessToken[]>('/me/tokens'),
@@ -44,6 +49,6 @@ export const api={
  photo:async(id:string,target:{stayId?:string;eventId?:string},file:File,uploadId:string)=>request<Photo>(`/trips/${id}/photos`,{method:'POST',body:JSON.stringify({image:await base64(file),...target,uploadId})},90_000),
  deletePhoto:(id:string,photoId:string)=>request<TripView>(`/trips/${id}/photos/${photoId}`,{method:'DELETE'}),
  /** One receipt; further photos of the same long receipt go in `more`, top to bottom. */
- receipt:async(id:string,file:File,uploadId?:string,more:File[]=[])=>{const encode=(f:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f);});const image=await encode(file),rest=[];for(const f of more)rest.push(await encode(f));return request<{id:string}>(`/trips/${id}/receipts`,{method:'POST',body:JSON.stringify({image,uploadId,...(rest.length?{more:rest}:{})})},180_000);},
+ receipt:async(id:string,file:File,uploadId?:string,more:File[]=[],owner=account)=>{const encode=(f:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f);});const image=await encode(file),rest=[];for(const f of more)rest.push(await encode(f));return request<{id:string}>(`/trips/${id}/receipts`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify({image,uploadId,...(rest.length?{more:rest}:{})})},180_000);},
  mergeReceipts:(id:string,ids:string[])=>request<TripView>(`/trips/${id}/receipts/merge`,{method:'POST',body:JSON.stringify({ids})},60_000),
 };

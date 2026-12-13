@@ -5,7 +5,8 @@ import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from '
 import {api} from './api.js';
 import type {Command,Family,Member,Person,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
-import {localDb,pendingFor} from './offline.js';
+import {DeviceSettings} from './access.js';
+import {localDb,pendingFor,trusted} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
 type PersonDraft={person?:Person;familyId:string};
@@ -13,7 +14,8 @@ type PersonDraft={person?:Person;familyId:string};
 function AccountBadge({person,members}:{person:Person;members:Member[]}){
  if(!person.email)return <span className="badge muted">No account</span>;
  const member=members.find(m=>m.email===person.email);
- return member?.joined?<span className="badge ok">Signed in</span>:<span className="badge">Invited</span>;
+ if(!member)return <span className="badge muted">No access</span>;
+ return member.joined?<span className="badge ok">Signed in</span>:<span className="badge">Invited</span>;
 }
 
 function PersonRow({person,members,canEdit,onEdit}:{person:Person;members:Member[];canEdit:boolean;onEdit:()=>void}){
@@ -62,7 +64,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
    {target===NEW_FAMILY&&<label>Family name<input value={familyName} onChange={e=>setFamilyName(e.target.value)} placeholder="The Millers"/></label>}
    <p className="helper">{target===ON_OWN?'They settle up on their own, like a family of one.':'A family shares one wallet: its members’ costs are settled together.'}</p>
    <label>Email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" autoComplete="off"/></label>
-   <p className="helper">{editing?.email&&editing.email===email.trim()?'This person can sign in with this address.':'With an email they get an invitation to sign in and add expenses. Leave it empty for children.'}</p>
+   <p className="helper">Adding an email does not invite anyone. Grant access separately in Access &amp; invitations.</p>
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{editing?'Save changes':'Add person'} <ArrowRight size={17}/></Button>
    {editing&&(inExpenses?<p className="helper">{editing.name} is part of {inExpenses} expense{inExpenses===1?'':'s'}, so they stay on the trip. Void or edit {inExpenses===1?'it':'those'} to remove them.</p>:<Button kind="delete" onClick={()=>void del()} disabled={busy}>Remove from trip</Button>)}
@@ -141,7 +143,7 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  const change=async(next:boolean)=>{setError('');try{const s=await api.setAdminSettings({signupOpen:next});setOpen(s.signupOpen);onChange?.(s.signupOpen);}catch(err){setError(err instanceof Error?err.message:'Could not save');}};
  return <div className="settings-block"><span className="eyebrow">Sign-up (admin)</span>
   <label className="check-label"><input type="checkbox" checked={!!open} disabled={open===null} onChange={e=>void change(e.target.checked)}/> Anyone can sign up with their email address</label>
-  <p className="helper">{open?'New people can create an account with an email code and start their own trips.':'Off: only you and people who are in a trip can sign in: someone added to a family with their email, or invited by an organizer.'}</p>
+  <p className="helper">{open?'New people can create an account with an email code and start their own trips.':'Off: only you and people who are in a trip can sign in: someone explicitly invited by an organizer.'}</p>
   {error&&<p className="form-error" role="alert">{error}</p>}
  </div>;
 }
@@ -152,7 +154,13 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
  const [queued,setQueued]=useState<{id:string;command:Command;state:string;error?:string}[]>([]);
- useEffect(()=>{pendingFor(selected).then(setQueued);},[selected,pending]);
+ const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string}[]>([]);
+ useEffect(()=>{
+  let active=true;
+  pendingFor(selected).then(items=>{if(active)setQueued(items);});
+  if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setFailedPhotos(items.filter(i=>i.error));});
+  return()=>{active=false;};
+ },[selected,pending,view]);
  const families=trip.families.filter(f=>!f.solo),solo=trip.families.filter(f=>f.solo);
  return <>
   <section className="card">
@@ -172,17 +180,18 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
   </section>
   <div className="two-column people-lower">
    <section className="card">
-    <div className="card-head"><div><span className="eyebrow">Can sign in</span><h2>Who can sign in</h2></div></div>
-    <p className="helper">Add an email to a person to invite them. Invited people can add expenses and scan receipts; organizers also manage people and the trip.</p>
+    <div className="card-head"><div><span className="eyebrow">Private trip</span><h2>Access &amp; invitations</h2></div></div>
+    <p className="helper">Only accepted invitations grant access. Viewers can read this trip. Members can add expenses. Organizers manage people and access.</p>
     {members.map(m=>{const person=trip.people.find(p=>p.email===m.email);const self=m.email===user?.email;return <div className="member-row" key={m.email}>
      <span className="list-icon"><Mail size={18}/></span>
-     <div><strong>{person?.name??m.email}</strong><small>{person?`${m.email} · `:''}{m.role==='organizer'?'Organizer':'Member'} · {m.joined?'signed in':'invited'}{self?' · you':''}</small></div>
+     <div><strong>{person?.name??m.email}</strong><small>{person?`${m.email} · `:''}{m.role==='organizer'?'Organizer':m.role==='viewer'?'Viewer':'Member'} · {m.joined?'signed in':'invited'}{self?' · you':''}</small></div>
      {organizer&&!self&&<div className="member-actions">
       <button type="button" className="text-button" onClick={()=>void memberAction(()=>api.setRole(trip.id,m.email,m.role==='organizer'?'member':'organizer'),`${person?.name??m.email} is now ${m.role==='organizer'?'a member':'an organizer'}.`)}>{m.role==='organizer'?'Make member':'Make organizer'}</button>
+      {m.role!=='organizer'&&<button type="button" className="text-button" onClick={()=>void memberAction(()=>api.setRole(trip.id,m.email,m.role==='viewer'?'member':'viewer'),'Access updated.')}>{m.role==='viewer'?'Make member':'Make viewer'}</button>}
       <button type="button" className="text-button" onClick={()=>{if(window.confirm(`Remove ${m.email}'s access to this trip? Their person entry stays.`))void memberAction(()=>api.removeMember(trip.id,m.email),'Access removed.');}}>Remove access</button>
      </div>}
     </div>;})}
-    {organizer&&<Button kind="ghost" onClick={onInvite}><Mail size={17}/> Invite someone without adding them</Button>}
+    {organizer&&<Button kind="ghost" onClick={onInvite}><Mail size={17}/> Invite someone</Button>}
     {organizer&&<div className="settings-block"><span className="eyebrow">Trip settings</span><h3>{trip.name}{trip.archived?' · archived':''}</h3><p>{fmt(trip.start)} – {fmt(trip.end)}</p><Button kind="secondary" onClick={()=>setTripSheet(true)}><Settings2 size={16}/> Edit trip</Button></div>}
     <div className="settings-block display-block"><span className="eyebrow">Display on this device</span>
      <div className="form-stack"><div className="form-row">
@@ -195,8 +204,16 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
     <div className="settings-block account-block"><span className="eyebrow">Your account</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button className="text-button" onClick={onRename}>Change name</button><button className="text-button" onClick={onLogout}>Sign out</button></span></div></div>
    </section>
    <section className="card">
-    <div className="settings-block first"><span className="eyebrow">Sync & history</span><h3>{pending?`${pending} change${pending===1?'':'s'} waiting`:'Everything is up to date'}</h3><p>Edits saved offline sync when this app is open and connected.</p>
-     {queued.filter(q=>q.state!=='pending').map(q=><div className="conflict" key={q.id}><strong>{q.state==='conflict'?`Your ${q.command.entity} change clashed with a newer edit`:`Your ${q.command.entity} change was not accepted`}</strong><span>{q.error}</span><button className="text-button" onClick={async()=>{await localDb.outbox.delete(q.id);onRefresh();}}>Discard my local change</button></div>)}
+    <DeviceSettings view={view}/><div className="settings-block first"><span className="eyebrow">Sync & history</span><h3>{pending?`${pending} change${pending===1?'':'s'} waiting`:'Everything is up to date'}</h3><p>Edits saved offline sync when this app is open and connected.</p>
+     {failedPhotos.map(photo=><div key={photo.id} className="conflict">
+      <strong>Receipt upload failed</strong><span>{photo.error}</span>
+      <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined});onRefresh();}}>Retry upload</button>
+      <button className="text-button" onClick={async()=>{if(confirm('Discard this receipt photo?')){await localDb.photos.delete(photo.id);onRefresh();}}}>Discard photo</button>
+     </div>)}
+     {queued.filter(q=>q.state!=='pending').map(q=><div className="conflict" key={q.id}><strong>{q.state==='conflict'?`Your ${q.command.entity} change clashed with a newer edit`:`Your ${q.command.entity} change was not accepted`}</strong><span>{q.error}</span>
+      <details><summary>Review my change</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(q.command.value,null,2)}</pre></details>
+      <button className="text-button" onClick={async()=>{await localDb.outbox.update(q.id,{state:'pending',error:undefined});onRefresh();}}>Retry unchanged</button>
+      <button className="text-button" onClick={async()=>{if(confirm('Discard this change permanently?')){await localDb.outbox.delete(q.id);onRefresh();}}}>Discard my local change</button></div>)}
      <Button kind="ghost" onClick={onRefresh}>Check for updates <ArrowRight size={16}/></Button></div>
     <div className="settings-block"><span className="eyebrow">Activity</span>{trip.activity.slice(0,8).map(a=><div className="activity-row" key={a.id}><strong>{a.actor}</strong> {describeActivity(a.description)} <small>{fmt(a.at.slice(0,10))}</small></div>)}</div>
    </section>

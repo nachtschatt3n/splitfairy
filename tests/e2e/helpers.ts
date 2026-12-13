@@ -120,3 +120,13 @@ export async function openExpenseForm(page:Page){
 
 /** A date `days` from today as YYYY-MM-DD, on the browser's clock (Europe/Berlin), so tests near midnight UTC agree with the app. */
 export const iso=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+days*86400_000));
+
+export async function invite(page:Page,email:string,role='member'){
+ await page.getByRole('button',{name:'Invite someone',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Invite someone'});
+ await form.getByLabel('Email address').fill(email);
+ await form.getByLabel('Access').selectOption(role);
+ await form.getByRole('button',{name:'Send invitation'}).click();
+ await expect(form).toHaveCount(0);
+ await expect(page.locator('.member-row',{hasText:email})).toContainText('invited');
+}
