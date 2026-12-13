@@ -33,6 +33,7 @@
     "release:scorecard": "tsx scripts/engineering/scorecard.ts",
     "release:gate": "tsx scripts/engineering/release-gate.ts",
     "release:retro": "tsx scripts/engineering/retro.ts",
+    "test:review": "node scripts/test-review.mjs",
     "test:finance": "vitest run tests/accounting.test.ts tests/financial-properties.test.ts",
     "test:privacy": "vitest run tests/api.test.ts tests/mcp.test.ts tests/reminders.test.ts tests/store.test.ts",
     "test:offline": "vitest run tests/offline-queue.test.ts tests/overlay.test.ts",

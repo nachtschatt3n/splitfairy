@@ -116,14 +116,7 @@ test('403 revocation removes the current trip and deletes its local snapshot', a
 
 test('expired replay preserves the original outbox and uses account headers after a new sign-in', async ({ page }) => {
   const state = await setup(page);
-  state.offline = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await page.getByRole('button', { name: 'People & settings' }).click();
-  await page.getByRole('button', { name: 'Add family', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Family name').fill('Alice’s pending family');
-  await page.getByRole('dialog').getByRole('button', { name: 'Add family' }).click();
-  await expect(page.getByText('Saved on this device', { exact: false })).toBeVisible();
-  await expect.poll(() => readLocalRecords(page, 'outbox')).toBe(1);
+  await queueFamilyOffline(page, state);
   state.commandStatus = 401;
   state.offline = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -182,3 +175,47 @@ test('a late response cannot reopen a trip after switching to a denied trip', as
     await expect(page).toHaveURL(/\/trips$/);
   } finally { deferred.resolve(); }
 });
+
+async function queueFamilyOffline(page: Page, state: Awaited<ReturnType<typeof setup>>) {
+  state.offline = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.getByRole('button', { name: 'People & settings' }).click();
+  await page.getByRole('button', { name: 'Add family', exact: true }).click();
+  await page.getByRole('dialog').getByLabel('Family name').fill('Alice’s pending family');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add family' }).click();
+  await expect(page.getByText('Saved on this device', { exact: false })).toBeVisible();
+  await expect.poll(() => readLocalRecords(page, 'outbox')).toBe(1);
+}
+
+for (const status of [403, 404, 503]) {
+  test(`review regression C15 preserves a queued edit through an HTML ${status} gateway response`, async ({ page }) => {
+    const state = await setup(page);
+    await queueFamilyOffline(page, state);
+    const gateway = '**/api/v1/trips/shared**';
+    await page.route(gateway, route => route.fulfill({ status, contentType: 'text/html', body: 'Gateway unavailable' }));
+    state.offline = false;
+    const rejected = page.waitForResponse(response => response.url().endsWith('/commands') && response.status() === status);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const original = (await rejected).request().postDataJSON();
+    expect(original.mutationId).toBeTruthy();
+    // Do not reload before the client classifies the failure.
+    await expect(page.locator('.sync-indicator.offline').or(
+      page.getByText('You no longer have access to this trip.')).first()).toBeVisible();
+    await expect(page.getByText('You no longer have access to this trip.')).toHaveCount(0);
+    expect(await readLocalRecords(page, 'outbox')).toBe(1);
+    const writes: string[] = [];
+    await page.unroute(gateway);
+    await page.route('**/commands', async route => {
+      const request = route.request();
+      expect(request.headers()['x-splitfairy-account']).toBe(owner.id);
+      const command = request.postDataJSON();
+      writes.push(command.mutationId);
+      const saved = trip('shared', privateName);
+      saved.families = [{...command.value, version: 1}];
+      await route.fulfill({json:{trip:saved,role:'organizer'}});
+    });
+    await page.reload();
+    await expect.poll(() => writes).toEqual([original.mutationId]);
+    await expect.poll(() => readLocalRecords(page, 'outbox')).toBe(0);
+  });
+}

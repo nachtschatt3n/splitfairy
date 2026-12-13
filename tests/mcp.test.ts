@@ -91,3 +91,39 @@ describe('MCP',()=>{
   await client.close();
  });
 });
+
+describe('review regression G03',()=>{
+ it('limits a real viewer token to the accepted trip and enforces removal on a connected client',async()=>{
+  const email='viewer-review@example.invalid';
+  const admin={cookie};
+  const create=async(name:string)=>{
+   const response=await app.inject({method:'POST',url:'/api/v1/trips',headers:admin,payload:{name,start:'2026-10-01',end:'2026-10-02'}});
+   expect(response.statusCode).toBe(201);
+   return response.json().id as string;
+  };
+  const friends=await create('Friends weekend'),family=await create('Family weekend');
+  expect((await app.inject({method:'POST',url:`/api/v1/trips/${friends}/invites`,headers:admin,payload:{email,role:'viewer'}})).statusCode).toBe(200);
+  await app.inject({method:'POST',url:'/api/v1/auth/request',payload:{email}});
+  const code=[...mails].reverse().find(mail=>mail.to===email)!.body.match(/\b\d{6}\b/)![0];
+  const session=await app.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email,code,name:'Visitor'}});
+  const headers={cookie:'splitfairy_session='+session.cookies.find(c=>c.name==='splitfairy_session')!.value};
+  const issued=(await app.inject({method:'POST',url:'/api/v1/me/tokens',headers,payload:{name:'Viewer test'}})).json();
+  const client=await connect('Bearer '+issued.token);
+  try{
+   expect(await call(client,'list_trips',{})).toEqual([]);
+   const [pending]=(await app.inject({method:'GET',url:'/api/v1/invites',headers})).json();
+   expect((await app.inject({method:'POST',url:`/api/v1/invites/${pending.id}/accept`,headers})).statusCode).toBe(200);
+   expect(await call(client,'list_trips',{})).toMatchObject([{id:friends}]);
+   expect(await call(client,'get_trip',{trip_id:friends})).toMatchObject({role:'viewer',trip:{id:friends}});
+   await expect(call(client,'get_trip',{trip_id:family})).rejects.toThrow(/access denied/i);
+   await expect(call(client,'save_item',{trip_id:friends,entity:'shopping',item:{text:'Coffee'}})).rejects.toThrow(/access denied/i);
+   expect((await app.inject({method:'POST',url:`/api/v1/trips/${family}/receipts/missing/manual`,headers,payload:{}})).statusCode).toBe(403);
+   expect((await app.inject({method:'DELETE',url:`/api/v1/trips/${friends}/members/${encodeURIComponent(email)}`,headers:admin})).statusCode).toBe(200);
+   await expect(call(client,'get_trip',{trip_id:friends})).rejects.toThrow(/access denied/i);
+   expect(await call(client,'list_trips',{})).toEqual([]);
+   expect((await app.inject({method:'DELETE',url:`/api/v1/me/tokens/${issued.id}`,headers})).statusCode).toBe(200);
+   await expect(call(client,'list_trips',{})).rejects.toThrow();
+   await expect(connect('Bearer '+issued.token)).rejects.toThrow();
+  }finally{await client.close();}
+ });
+});
