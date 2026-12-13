@@ -1,6 +1,6 @@
 # Backups
 
-The server schedules a backup during the 03:00 hour in `Europe/Berlin`. Run
+The server schedules a backup from 01:00 in `Europe/Berlin`, ahead of the volume snapshot. A missed run starts on the next minute tick that day. Failures retry after ten minutes. The .last-backup-day marker tracks successful execution only. Monitor the age of verified snapshots independently. Run
 `npm run backup` with a production build, or `npm run backup:dev` from a
 development checkout, for an on-demand copy. The script uses `DATA_DIR`
 (default `data`) and `BACKUP_DIR` (default `DATA_DIR/backups`).

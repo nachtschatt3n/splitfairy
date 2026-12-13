@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 import {LOGO_CID} from './mail.js';
 import fastifyStatic from '@fastify/static';
+import {backupDue} from './backup-schedule.js';
 import {Store} from './store.js';
 import {createApp} from './app.js';
 if(!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length<32 || !process.env.ADMIN_EMAIL)throw new Error('AUTH_SECRET (32+ characters) and ADMIN_EMAIL are required');
@@ -29,8 +30,26 @@ const publicDir=resolve('dist/web');
 if(existsSync(publicDir)){await app.register(fastifyStatic,{root:publicDir,prefix:'/'});app.setNotFoundHandler((request,reply)=>{if(request.url.startsWith('/api/'))return reply.status(404).send({error:'Not found'});return reply.sendFile('index.html');});}
 await app.listen({host:'0.0.0.0',port:Number(process.env.PORT??3000)});
 app.log.info({dataDir,model:process.env.OLLAMA_MODEL},'Splitfairy started');
-let lastBackupDate='';
-const backupTimer=setInterval(()=>{const now=new Date();const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',hour:'2-digit',hourCycle:'h23'}).format(now));if(hour!==3||day===lastBackupDate)return;lastBackupDate=day;store.prune();const child=spawn(process.execPath,['dist/server/scripts/backup.js'],{stdio:'inherit',env:process.env});child.on('error',error=>app.log.error({err:error},'backup failed to start'));child.on('exit',code=>{if(code)app.log.error({code},'backup failed');});},60_000);backupTimer.unref();
+const checkpoint=join(dataDir,'.last-backup-day');
+let lastBackupDate=await readFile(checkpoint,'utf8').catch(()=>''),backupRunning=false,retryAfter=0;
+const backupTimer=setInterval(()=>{
+ const day=backupDue(new Date(),lastBackupDate);
+ if(!day||backupRunning||Date.now()<retryAfter)return;
+ backupRunning=true;
+ try{
+  store.prune();
+  const child=spawn(process.execPath,['dist/server/scripts/backup.js'],{stdio:'inherit',env:process.env});
+  child.on('error',error=>app.log.error({err:error},'backup failed to start'));
+  child.once('close',code=>{
+   backupRunning=false;
+   if(code!==0){retryAfter=Date.now()+600_000;app.log.error({code},'backup failed');return;}
+   lastBackupDate=day;
+   try{writeFileSync(checkpoint,day);}catch(err){app.log.error({err},'backup checkpoint failed');}
+   app.log.info({day},'daily backup completed');
+  });
+ }catch(err){backupRunning=false;retryAfter=Date.now()+600_000;app.log.error({err},'backup preparation failed');}
+},60_000);
+backupTimer.unref();
 let stopping=false;
 async function shutdown(signal:string){
  if(stopping)return;stopping=true;

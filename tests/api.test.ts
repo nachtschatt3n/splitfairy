@@ -483,7 +483,7 @@ describe('scoped trip access',()=>{
   const payload={entity:'trip',action:'save',mutationId:'other',expectedVersion:0,value:{currency:'EUR'}};
   expect((await app.inject({method:'POST',url:url+'/commands',headers:admin,payload})).statusCode).toBe(400);
   expect((await app.inject({method:'POST',url:url+'/commands',headers:{...admin,'x-splitfairy-account':'stale'},payload})).statusCode).toBe(401);
-  for(const suffix of ['commands','receipts','files','photos','receipts/merge','receipts/id/retry','invites']){
+  for(const suffix of ['commands','receipts','files','photos','receipts/merge','receipts/id/retry','receipts/id/manual','invites']){
    expect((await app.inject({method:'POST',url:url+'/'+suffix,headers,payload})).statusCode,suffix).toBe(403);
   }
   expect((await app.inject({method:'GET',url,headers})).json()).toMatchObject({role:'viewer',trip:{currency:'USD'}});
