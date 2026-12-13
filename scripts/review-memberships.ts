@@ -64,13 +64,14 @@ function main(){
   db.exec(apply?'BEGIN IMMEDIATE':'BEGIN');
   const audit=!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='access_audit'").get();
   check(!apply||audit,'Upgrade the schema before applying decisions');
-  const known=audit?`(SELECT a.action IN ('accept','reconfirm') FROM access_audit a WHERE a.trip_id=m.trip_id
-    AND a.email=m.email AND a.action IN ('accept','reconfirm','revoke') ORDER BY a.rowid DESC LIMIT 1)`:'0';
-  const rows=db.prepare(`SELECT trip_id tripId,email,role,${known} confirmed
+  const known=audit?`(SELECT a.action FROM access_audit a WHERE a.trip_id=m.trip_id
+    AND a.email=m.email AND a.action IN ('accept','reconfirm','migrate','revoke') ORDER BY a.rowid DESC LIMIT 1)`:'NULL';
+  const rows=db.prepare(`SELECT trip_id tripId,email,role,${known} origin
    FROM memberships m ORDER BY trip_id,email`).all();
-  const candidates=rows.filter(r=>r.role!=='organizer'&&!r.confirmed);
+  const candidates=rows.filter(r=>r.role!=='organizer'&&(!r.origin||r.origin==='revoke'));
   const organizers=rows.filter(r=>r.role==='organizer').length;
-  const counts={organizers,explicit:rows.length-organizers-candidates.length,legacy:candidates.length};
+  const migrated=rows.filter(r=>r.role!=='organizer'&&r.origin==='migrate').length;
+  const counts={organizers,explicit:rows.length-organizers-candidates.length-migrated,migrated,legacy:candidates.length};
   if(!inventory&&!review){console.log(JSON.stringify(counts));return;}
 
   const snapshot=fingerprint(db);

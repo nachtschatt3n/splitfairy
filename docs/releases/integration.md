@@ -24,7 +24,7 @@ Use GPT-6.3 Astra for cross-cutting authorization, accounting and signing decisi
 
 ## Travel decision
 
-Use a new trip with USD selected at creation for US expenses. Each trip has a single currency. No automatic exchange or conversion occurs. Invite each traveler only to the intended trip and check accepted memberships. Keep shared devices online. Before relying on existing trips, follow the [legacy membership runbook](../operations/memberships.md). Existing grants remain active until reviewed. A personal browser may retain an authorized offline copy until it reconnects, and pending work can remain in the browser profile after session expiry.
+Use a new trip with USD selected at creation for US expenses. Each trip has a single currency. No automatic exchange or conversion occurs. Invite each traveler only to the intended trip and check accepted memberships. Keep shared devices online. Existing grants [migrate automatically](../operations/memberships.md) without user action. A personal browser may retain an authorized offline copy until it reconnects, and pending work can remain in the browser profile after session expiry.
 
 ## Remediation after the Grok and DeepSeek review
 

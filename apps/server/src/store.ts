@@ -70,6 +70,24 @@ export class Store{
   CREATE TABLE IF NOT EXISTS repayment_mutations(id TEXT PRIMARY KEY REFERENCES mutations(id) ON DELETE CASCADE,digest TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS auth_throttle(email TEXT PRIMARY KEY,window_start INTEGER NOT NULL,requests INTEGER NOT NULL,failures INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));`);
+  this.migrateMemberships();
+ }
+ private migrateMemberships(){
+  // Memberships already enforce the same trip and role boundaries. Record their
+  // origin once, without creating grants or impersonating a user accepting them.
+  const key='migration.memberships.v1';
+  if(this.setting(key)!==null)return;
+  this.accessChange(()=>{
+   if(this.setting(key)!==null)return;
+   this.db.prepare(`INSERT INTO access_audit(trip_id,actor_id,email,action,role,at)
+    SELECT m.trip_id,'system:membership-migration',m.email,'migrate',m.role,?
+    FROM memberships m JOIN trips t ON t.id=m.trip_id
+    WHERE m.role IN ('organizer','member','viewer') AND NOT EXISTS (
+     SELECT 1 FROM access_audit a WHERE a.trip_id=m.trip_id AND a.email=m.email
+      AND a.action IN ('accept','reconfirm','migrate','revoke')
+    )`).run(Date.now());
+   this.setSetting(key,'done');
+  });
  }
  reconcileAdmin(email:string){
   this.accessChange(()=>{
