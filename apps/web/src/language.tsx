@@ -2,11 +2,13 @@ import {useLayoutEffect,useState,useSyncExternalStore} from 'react';
 import {Languages} from 'lucide-react';
 import {activate,language,resolveLanguage,subscribe,t,type Preference} from './i18n.js';
 import type {User} from '../../../packages/domain/src/model.js';
+import {api} from './api.js';
 import {trustedKey} from './offline.js';
 
 const cacheKey=(id:string)=>'splitfairy-pref:'+encodeURIComponent(id)+':language';
-function cached(id:string):Preference{
+export function cachedLanguage(id:string):Preference{
  try{
+  if(localStorage.getItem(trustedKey)!==id)return null;
   const value=localStorage.getItem(cacheKey(id));
   if(value==='en'||value==='de')return value;
  }catch{/* Storage may be disabled. */}
@@ -14,18 +16,36 @@ function cached(id:string):Preference{
 }
 export function rememberLanguage(id:string,value:Preference){
  try{
+  if(localStorage.getItem(trustedKey)!==id)return;
   const key=cacheKey(id);
-  if(value&&localStorage.getItem(trustedKey)===id)localStorage.setItem(key,value);
+  if(value)localStorage.setItem(key,value);
   else localStorage.removeItem(key);
  }catch{/* Use the in-memory preference. */}
 }
 
+export async function saveLanguage(id:string,value:Preference){
+ const updated=await api.setLanguage(id,value);
+ if(updated.id!==id||(updated.language??null)!==value)throw new Error('Language preference mismatch');
+ return updated;
+}
+
+type SessionChoice={owner?:string;choice:Preference};
+export function selectPreference(saved:User['language'],session:SessionChoice,owner:string|undefined,offline:Preference){
+ const temporary=session.owner&&session.owner!==owner?null:session.choice;
+ return saved??temporary??offline;
+}
+function subscribeStorage(refresh:()=>void){
+ window.addEventListener('storage',refresh);
+ return ()=>window.removeEventListener('storage',refresh);
+}
+
 export function useLanguage(user:User|null|undefined,offlineOwner?:string){
  useSyncExternalStore(subscribe,language);
- const [session,setTemporary]=useState<{owner?:string;choice:Preference}>({choice:null});
+ const [session,setTemporary]=useState<SessionChoice>({choice:null});
  const setSession=(choice:Preference)=>setTemporary({choice});
- const temporary=session.owner&&session.owner!==user?.id?null:session.choice;
- const preference=offlineOwner?cached(offlineOwner):user?.language??temporary;
+ const offline=useSyncExternalStore(subscribeStorage,()=>offlineOwner?cachedLanguage(offlineOwner):null);
+ const preference=selectPreference(user?.language,session,user?.id,offline);
+ const clearSessionFor=(id:string)=>setTemporary(prev=>prev.owner===id?{choice:null}:prev);
  useLayoutEffect(()=>{
   // Bind a pre-login choice to this one session and discard it on account change.
   if(session.choice){
@@ -39,7 +59,7 @@ export function useLanguage(user:User|null|undefined,offlineOwner?:string){
   window.addEventListener('languagechange',refresh);
   return ()=>window.removeEventListener('languagechange',refresh);
  },[user?.id,user?.language,preference,session]);
- return {preference,setSession};
+ return {preference,setSession,clearSessionFor,loginChoice:session.owner?null:session.choice};
 }
 
 export function LanguagePicker({preference,onSelect}:{preference:Preference;onSelect:(value:Preference)=>Promise<void>}){

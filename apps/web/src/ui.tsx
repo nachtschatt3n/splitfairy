@@ -1,5 +1,5 @@
 import {countMessage} from './counts.js';
-import {LanguagePicker,useLanguage} from './language.js';
+import {LanguagePicker,useLanguage,saveLanguage} from './language.js';
 import {t as tr,locale} from './i18n.js';
 import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,ArrowLeft,ArrowRight,BedDouble,Camera,Luggage,ListChecks,CalendarDays,Check,ChevronDown,CloudOff,CloudUpload,Coins,ImagePlus,LayoutDashboard,Mail,Menu,Plane,Plus,ReceiptText,Settings2,ShoppingBasket,ShoppingCart,Users,Wallet,Wifi, X} from 'lucide-react';
@@ -34,12 +34,11 @@ function describeActivity(description:string){const [action,entity]=description.
 export function App(){
  const [user,setUser]=useState<User|null|undefined>(undefined),[trips,setTrips]=useState<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>([]),[selected,setSelected]=useState<string|null>(()=>{const r=parseRoute(location.pathname);return r?r.tripId:null;}),[view,setView]=useState<TripView|null>(null),[tab,setTab]=useState<Tab>(()=>parseRoute(location.pathname)?.tab??'today'),[modal,setModal]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[offline,setOffline]=useState(!navigator.onLine),[pending,setPending]=useState(0),[conflicts,setConflicts]=useState(0),[refreshKey,setRefreshKey]=useState(0),[signedOut,setSignedOut]=useState(false),[naming,setNaming]=useState(false),[newTheme,setNewTheme]=useState('classic');
  const trip=view?.trip??blankTrip;
- const {preference,setSession}=useLanguage(user,!user&&view&&!signedOut?localDb.owner:undefined);
+ const {preference,setSession,clearSessionFor,loginChoice}=useLanguage(user,!user&&view&&!signedOut?localDb.owner:undefined);
  const picker=<LanguagePicker preference={preference} onSelect={async value=>{
   if(!user){setSession(value);return;}
-  const updated=await api.setLanguage(user.id,value);
-  if(updated.id!==user.id|| (updated.language??null)!==value)throw new Error('Language preference mismatch');
-  if(localDb.owner===user.id)setSession(null);
+  const updated=await saveLanguage(user.id,value);
+  clearSessionFor(user.id);
   setUser(prev=>prev?.id===user.id?updated:prev);
  }}/>;
  // An admin-made sign-in link ("/login#<token>"): read the token before the URL is tidied up.
@@ -104,8 +103,8 @@ export function App(){
  },[]);
  const enter=async(u:User,firstLogin=false)=>{
   // Apply a manual sign-in choice only for a newly created account.
-  if(firstLogin&&!u.language&&preference&&!user){
-   try{u=await api.setLanguage(u.id,preference);}
+  if(firstLogin&&!u.language&&loginChoice&&!user){
+   try{u=await saveLanguage(u.id,loginChoice);}
    catch{setMessage(tr('Could not save language. Please reconnect.'));}
   }
   const previous=localStorage.getItem(trustedKey);
