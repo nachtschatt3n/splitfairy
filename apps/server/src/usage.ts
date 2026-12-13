@@ -19,7 +19,7 @@ export function recordUsage(db:DatabaseSync,event:'trip'|'invitation'|'expense'|
 }
 
 export function usageTotals(db:DatabaseSync){
- pruneUsage(db);
+ const day=Math.floor(Date.now()/86_400_000);
  return db.prepare(`SELECT COALESCE(SUM(trips),0) trips,COALESCE(SUM(invitations),0) invitations,
-  COALESCE(SUM(expenses),0) expenses,COALESCE(SUM(receipts),0) receipts FROM daily_usage`).get();
+  COALESCE(SUM(expenses),0) expenses,COALESCE(SUM(receipts),0) receipts FROM daily_usage WHERE day BETWEEN ? AND ?`).get(day-29,day);
 }

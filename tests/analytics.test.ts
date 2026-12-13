@@ -7,7 +7,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import sharp from 'sharp';
 import {createApp} from '../apps/server/src/app.js';
 import {Store} from '../apps/server/src/store.js';
-import {usageTotals} from '../apps/server/src/usage.js';
+import {pruneUsage,usageTotals} from '../apps/server/src/usage.js';
 import {createBackup} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
 
@@ -69,7 +69,7 @@ it('counts successful actions once and exposes only installation totals',async()
  expect(store.db.prepare('SELECT * FROM daily_usage').all()).toEqual([{day:expect.any(Number),...totals}]);
 });
 
-it('retains the current UTC day and the preceding 29, pruning on reads and writes',async()=>{
+it('retains the current UTC day and the preceding 29, without modifying usage during a read',async()=>{
  const today=Date.now(),day=86_400_000;
  const clock=vi.spyOn(Date,'now');
  for(let i=30;i>=0;i--){clock.mockReturnValue(today-i*day);trip();}
@@ -77,7 +77,11 @@ it('retains the current UTC day and the preceding 29, pruning on reads and write
  expect((await read()).json().trips).toBe(30);
  clock.mockReturnValue(today+30*day);
  store.db.exec('UPDATE sessions SET expires=expires+2592000000');
+ store.db.exec('PRAGMA query_only=ON');
  expect((await read()).json()).toEqual({trips:0,invitations:0,expenses:0,receipts:0});
+ store.db.exec('PRAGMA query_only=OFF');
+ expect(store.db.prepare('SELECT COUNT(*) n FROM daily_usage').get()?.n).toBe(30);
+ pruneUsage(store.db);
  expect(store.db.prepare('SELECT * FROM daily_usage').all()).toEqual([]);
 });
 

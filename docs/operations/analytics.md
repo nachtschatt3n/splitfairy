@@ -19,6 +19,6 @@ The server keeps only a UTC day number and four integer counts per day in SQLite
 
 ## Recovery
 
-Before upgrading, verify a [backup](backup.md) and [restore](restore.md). The additive `daily_usage` table is created on startup. Older binaries ignore it. The server prunes expired rows on startup, hourly during normal operation and whenever it records or reads usage. Backups keep their own retention schedule. A restore returns the counters to the backup checkpoint and the server discards expired days at startup.
+Before upgrading, verify a [backup](backup.md) and [restore](restore.md). The additive `daily_usage` table is created on startup. Older binaries ignore it. The server prunes expired rows on startup, hourly during normal operation and whenever it records usage. The read-only dashboard query filters expired days even between cleanup runs. Backups keep their own retention schedule. A restore returns the counters to the backup checkpoint and the server discards expired days at startup.
 
 Run `npm test -- tests/analytics.test.ts` and `npm run test:e2e -- tests/e2e/analytics.spec.ts` to verify access, replay, retention, recovery and browser behavior.
