@@ -1,0 +1,12 @@
+# Permissions
+
+| Actor | Current authority |
+| --- | --- |
+| Unauthenticated caller | Reach public application entry points and request sign-in under the configured policy. |
+| Account with no membership in the requested trip | Use permitted account and installation operations. Trip reads and writes require a grant for that trip. |
+| Trip member | Read the trip and its attachments, subject to family visibility rules, and perform permitted shared edits. Ownership rules apply to sensitive mutations. |
+| Trip organizer | Manage trip settings, people, families and invitations, and perform permitted organizer overrides. |
+| Installation administrator | Manage signup and sign-in recovery and create trips. Trip data is still scoped by membership. |
+| Personal access token | Call eligible REST and MCP operations as its account. Manage tokens through a browser session. |
+
+New channels must use the same permission checks as their source data. See [authorization](../architecture/authorization.md) for open-stream revocation and invitation behavior.

@@ -1,0 +1,5 @@
+# 008. Independent release reviews
+
+**Status** Accepted engineering requirement.
+
+Require independent code and security reviews for each release. Record reviewer scope, findings, resolution and the reviewed commit in release evidence. Keep raw reviews in private storage and commit only sanitized evidence.
