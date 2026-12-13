@@ -16,15 +16,20 @@ openssl pkey -in reviewer.pem -pubout -outform DER | openssl base64 -A
 
 Set the protected environment secret `RELEASE_TRUST` to a JSON object with exactly three properties, `code`, `security` and `release`. Each value has the form `{"id":"reviewer-a","key":"<base64 SPKI DER>"}`. Keep trust administration separate from evidence preparation. Rotate compromised keys and invalidate pending evidence. Never give CI private keys.
 
+Configure the protected `release` environment secret `RELEASE_REVOKED_DIGESTS` as a JSON array of revoked image digests. Initialize it to `[]` only after confirming there are no outstanding revocations. To withdraw approval, cancel pending or running promotions, add the full lowercase `sha256:…` image digest, retain previous entries and clear the pending envelope. This blocks future gate runs for the digest under any tag. For a published image use the [rollback procedure](../operations/rollback.md). Missing or malformed lists block release.
+
 ## Prepare and sign a candidate
 
-1. Wait for main CI success. Get the full commit SHA and the top-level digest of `ghcr.io/nachtschatt3n/splitfairy:sha-<commit>` from the main build. Confirm the registry agrees. Choose the authorized version.
+1. Wait for main CI success. Get the full commit SHA and the top-level digest of `ghcr.io/nachtschatt3n/splitfairy:sha-<commit>` from the main build. Confirm the registry agrees. Choose the authorized version. Independently confirm the GitHub repository's numeric ID, for example using `gh api repos/OWNER/REPOSITORY --jq .id`. Sign it as a decimal string. The gate checks the [GitHub Actions repository ID and full tag ref](https://docs.github.com/en/actions/reference/workflows-and-actions/variables).
 2. Keep the private evidence bundle outside Git. Include authors, independent reviews and finding dispositions, acceptance results, migration applicability and tests, backup and restore checks, rollback rehearsal, estimated and actual spend with variances, and release approval. Hash the fixed bundle bytes with SHA-256. Reviewers independently check the bundle, its hash, the candidate and the complete author list. The verifier checks signed assertions, identity separation and binding. It cannot establish the truth of private records or detect omitted authors.
 3. Prepare `draft.json` outside Git. Replace placeholders with real values only after the work passes. An empty blockers array records zero unresolved blockers. Use `not-applicable` for migration only with a documented reason. Minutes and tokens are nonnegative integers. If unavailable, record `"unavailable: <specific reason>"` in the affected field and obtain explicit spend approval.
 
 ```json
 {
-  "schema": "splitfairy-release-v1",
+  "schema": "splitfairy-release-v2",
+  "repositoryId": "123456789",
+  "issuedAt": 1800000000,
+  "expiresAt": 1800003600,
   "commit": "<40 lowercase hex digits>",
   "digest": "sha256:<64 lowercase hex digits>",
   "tag": "v1.2.3",
@@ -40,6 +45,8 @@ Set the protected environment secret `RELEASE_TRUST` to a JSON object with exact
   "evidenceDigest": "sha256:<64 lowercase hex digits>"
 }
 ```
+
+Replace the illustrative timestamps with integer Unix seconds in UTC. Set `issuedAt` when preparing the final approval and `expiresAt` at most 24 hours later. All signatures must cover this window. The gate accepts an approval from its issue time until strictly before expiry. Expired and v1 envelopes require fresh review and signatures.
 
 Each reviewer checks the exact same compact UTF-8 bytes with no trailing newline. Each signs locally using their own key and returns only the signature for their role, for example `code.sig`.
 
@@ -59,6 +66,7 @@ const signatures = Object.fromEntries(['code', 'security', 'release'].map(role =
 console.log(JSON.stringify({ payload, signatures }))
 JS
 export RELEASE_EVIDENCE="$(cat envelope.json)" RELEASE_TRUST="$(cat trust.json)"
+export RELEASE_REVOKED_DIGESTS="$(cat revocations.json)"
 ```
 
-Set `GITHUB_SHA`, `GITHUB_REF_NAME` and `IMAGE_DIGEST` independently to the expected commit, version tag and digest. Run `npm run release:gate` from the trusted checkout. This local command checks the envelope only. Set the protected environment secret `RELEASE_EVIDENCE` to the envelope for this release. Clear it after use. A status file edit grants no approval. If any signed value changes, repeat the review and collect all three signatures again. Tagging still requires explicit authorization.
+Use the current protected revocation list for `revocations.json`. Set `GITHUB_SHA`, `GITHUB_REF_NAME`, `GITHUB_REPOSITORY_ID` and `IMAGE_DIGEST` independently to the expected commit, version tag, numeric repository ID and digest. Set `GITHUB_REF_TYPE=tag` and `GITHUB_REF=refs/tags/<version>` with the full tag name including the initial `v`. Run `npm run release:gate` from the trusted checkout. This local command checks the envelope only. Set the protected environment secret `RELEASE_EVIDENCE` to the envelope for this release. Clear it after use. A status file edit grants no approval. If any signed value changes, repeat the review and collect all three signatures again. Tagging still requires explicit authorization.

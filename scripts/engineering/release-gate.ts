@@ -25,6 +25,7 @@ function decode(value: unknown) {
 const id = /^[a-z0-9][a-z0-9-]{0,62}$/
 const digest = /^sha256:[a-f0-9]{64}$/
 function validate() {
+  const { RELEASE_REVOKED_DIGESTS, GITHUB_REF_TYPE, GITHUB_REF, GITHUB_REPOSITORY_ID } = process.env
   const { RELEASE_EVIDENCE, RELEASE_TRUST, GITHUB_SHA, IMAGE_DIGEST, GITHUB_REF_NAME } = process.env
   requireGate(RELEASE_EVIDENCE && RELEASE_TRUST, 'Missing release envelope or trusted signer configuration')
   const envelope: unknown = JSON.parse(RELEASE_EVIDENCE)
@@ -50,11 +51,23 @@ function validate() {
   requireGate(keys.size === 3 && ids.size === 3, 'Three independent signers required')
 
   const record: unknown = JSON.parse(payload)
-  fields(record, 'schema commit digest tag authors blockers codeReview securityReview acceptance migration backupRestore rollback spend evidenceDigest')
-  requireGate(JSON.stringify(record) === payload && record.schema === 'splitfairy-release-v1', 'Invalid release encoding or schema')
+  fields(record, 'schema repositoryId issuedAt expiresAt commit digest tag authors blockers codeReview securityReview acceptance migration backupRestore rollback spend evidenceDigest')
+  requireGate(JSON.stringify(record) === payload && record.schema === 'splitfairy-release-v2', 'Invalid release encoding or schema')
   requireGate(matches(record.commit, /^[a-f0-9]{40}$/) && record.commit === GITHUB_SHA &&
     matches(record.digest, digest) && record.digest === IMAGE_DIGEST &&
     matches(record.tag, /^v\d+\.\d+\.\d+$/) && record.tag === GITHUB_REF_NAME, 'Candidate mismatch')
+  requireGate(GITHUB_REF_TYPE === 'tag' && GITHUB_REF === 'refs/tags/' + record.tag, 'Expected the signed tag ref')
+  requireGate(matches(record.repositoryId, /^[1-9][0-9]*$/) && record.repositoryId === GITHUB_REPOSITORY_ID,
+    'Repository mismatch')
+  const { issuedAt, expiresAt } = record
+  const now = Math.floor(Date.now() / 1000)
+  requireGate(typeof issuedAt === 'number' && Number.isSafeInteger(issuedAt) &&
+    typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) &&
+    issuedAt <= now && now < expiresAt && expiresAt - issuedAt <= 86_400, 'Invalid or expired approval window')
+  requireGate(RELEASE_REVOKED_DIGESTS, 'Missing release revocation list')
+  const revoked: unknown = JSON.parse(RELEASE_REVOKED_DIGESTS)
+  requireGate(Array.isArray(revoked) && revoked.every(value => matches(value, digest)), 'Invalid release revocation list')
+  requireGate(!revoked.includes(record.digest), 'Image approval revoked')
   requireGate(Array.isArray(record.authors) && record.authors.length > 0 &&
     record.authors.every(author => matches(author, id) && !ids.has(author)), 'Authors must be independent of signers')
   requireGate(Array.isArray(record.blockers) && record.blockers.length === 0, 'Unresolved blockers')

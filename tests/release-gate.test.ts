@@ -12,8 +12,11 @@ const trust = Object.fromEntries(roles.map((role, i) => [role, {
 const commit = 'a'.repeat(40)
 const digest = 'sha256:' + 'b'.repeat(64)
 const tag = 'v1.2.3'
+const now = Math.floor(Date.now() / 1000)
+const repositoryId = '123456789'
 const evidence = {
-  schema: 'splitfairy-release-v1', commit, digest, tag,
+  schema: 'splitfairy-release-v2', commit, digest, tag,
+  repositoryId, issuedAt: now - 60, expiresAt: now + 3600,
   authors: ['builder'], blockers: [],
   codeReview: 'approved', securityReview: 'approved', acceptance: 'passed',
   migration: 'tested', backupRestore: 'passed', rollback: 'passed',
@@ -29,6 +32,8 @@ function signed(changes = {}) {
 function gate(envelope = signed(), keys = trust, env = {}) {
   return spawnSync(process.execPath, ['scripts/engineering/release-gate.ts'], {
     env: {
+      GITHUB_REF_TYPE: 'tag', GITHUB_REF: 'refs/tags/' + tag, GITHUB_REPOSITORY_ID: repositoryId,
+      RELEASE_REVOKED_DIGESTS: '[]',
       GITHUB_SHA: commit, GITHUB_REF_NAME: tag, IMAGE_DIGEST: digest,
       RELEASE_TRUST: JSON.stringify(keys), RELEASE_EVIDENCE: JSON.stringify(envelope), ...env,
     }, encoding: 'utf8',
@@ -44,6 +49,9 @@ describe('release promotion', () => {
 
   it.each([
     { commit: 'd'.repeat(40) }, { digest: 'sha256:' + 'e'.repeat(64) }, { tag: 'v1.2.4' },
+    { schema: 'splitfairy-release-v1' }, { repositoryId: undefined }, { repositoryId: 123456789 },
+    { issuedAt: now + 600 }, { expiresAt: now }, { expiresAt: now + 86400 },
+    { issuedAt: now - 0.5 }, { expiresAt: String(now + 600) }, { issuedAt: undefined }, { expiresAt: undefined },
     { authors: ['code-reviewer'] }, { authors: [] }, { blockers: ['open'] },
     { codeReview: 'pending' }, { securityReview: 'rejected' }, { acceptance: 'failed' },
     { migration: undefined }, { backupRestore: 'pending' }, { rollback: 'untested' },
@@ -52,6 +60,19 @@ describe('release promotion', () => {
     { unexpected: true },
   ])('rejects signed incomplete or mismatched evidence %j', changes => {
     expect(gate(signed(changes)).status).toBe(1)
+  })
+
+  it.each([
+    { GITHUB_REF_TYPE: 'branch', GITHUB_REF: 'refs/heads/' + tag },
+    { GITHUB_REF_TYPE: 'branch' },
+    { GITHUB_REF: 'refs/heads/' + tag },
+    { GITHUB_REF: 'refs/tags/v1.2.4' },
+    { GITHUB_REPOSITORY_ID: '999' },
+    { RELEASE_REVOKED_DIGESTS: JSON.stringify([digest]) },
+    { RELEASE_REVOKED_DIGESTS: '["malformed"]' },
+    { RELEASE_REVOKED_DIGESTS: '{}' },
+  ])('rejects wrong release context or revocation policy %j', env => {
+    expect(gate(undefined, undefined, env).status).toBe(1)
   })
 
   it('rejects tampering and missing evidence, trust or signatures', () => {
@@ -63,7 +84,7 @@ describe('release promotion', () => {
       delete bad.signatures[role]
       expect(gate(bad).status).toBe(1)
     }
-    for (const key of ['RELEASE_TRUST', 'RELEASE_EVIDENCE', 'IMAGE_DIGEST', 'GITHUB_SHA', 'GITHUB_REF_NAME']) {
+    for (const key of ['RELEASE_TRUST', 'RELEASE_EVIDENCE', 'IMAGE_DIGEST', 'GITHUB_SHA', 'GITHUB_REF_NAME', 'GITHUB_REF', 'GITHUB_REF_TYPE', 'GITHUB_REPOSITORY_ID', 'RELEASE_REVOKED_DIGESTS']) {
       expect(gate(undefined, undefined, { [key]: '' }).status).toBe(1)
     }
   })
@@ -77,6 +98,7 @@ describe('release promotion', () => {
 
   it('gates promotion on main CI and signed evidence and promotes by digest', () => {
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8')
+    expect(workflow).toContain('RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}')
     expect(workflow).toContain('branch=main&event=push&head_sha=${GITHUB_SHA}')
     expect(workflow).toMatch(/node scripts\/engineering\/release-gate\.ts[\s\S]+imagetools create .*"\$\{IMAGE\}@\$\{IMAGE_DIGEST\}"/)
   })

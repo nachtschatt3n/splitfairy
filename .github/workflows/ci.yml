@@ -102,7 +102,7 @@ jobs:
           test "$(docker inspect -f '{{.State.ExitCode}}' splitfairy)" = 0
   release:
     # A v* tag promotes the image main built for that exact commit, after confirming main's verify passed for it.
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -141,6 +141,7 @@ jobs:
           echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
       - name: Verify independent release approvals
         env:
+          RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}
           RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
           RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}
         run: node scripts/engineering/release-gate.ts
