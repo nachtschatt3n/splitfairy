@@ -5,8 +5,16 @@ import {addFamily,addPerson,createTrip,invite,iso,openExpenseForm,openSection,op
 test('a US viewer gets read access only after accepting and cannot write through the API',async({page,browser},info)=>{
  await signInAsAdmin(page);
  const name=unique(info,'West Coast'),email=`reader-${crypto.randomUUID()}@splitfairy.test`;
- await createTrip(page,name,iso(-1),iso(3));
- const path='/api/v1/trips/'+new URL(page.url()).pathname.split('/')[2];
+ // The trip heading can render before WebKit finishes updating history.
+ const [created]=await Promise.all([
+  page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/v1/trips'),
+  createTrip(page,name,iso(-1),iso(3)),
+ ]);
+ expect(created.status()).toBe(201);
+ const {id}=await created.json();
+ expect(id).toEqual(expect.any(String));
+ await expect(page).toHaveURL('/trips/'+id);
+ const path='/api/v1/trips/'+id;
  await openSection(page,'People');
  await invite(page,email,'viewer');
  const context=await browser.newContext({...info.project.use,timezoneId:'America/Los_Angeles'});
@@ -21,7 +29,10 @@ test('a US viewer gets read access only after accepting and cannot write through
   await openSection(reader,'Spend');
   await expect(reader.getByRole('region',{name:'Trip spending'})).toBeVisible();
   await expect(reader.getByRole('button',{name:/Add expense|Scan a receipt/})).toHaveCount(0);
-  const view=await (await api.get(path)).json();
+  const accepted=await api.get(path);
+  await expect(accepted).toBeOK();
+  const view=await accepted.json();
+  expect(view.trip.id).toBe(id);
   expect(view.role).toBe('viewer');
   const command={entity:'family',action:'save',mutationId:crypto.randomUUID(),expectedVersion:0,value:{id:'f',version:0,name:'Reader'}};
   expect((await api.post(path+'/commands',{data:command})).status()).toBe(403);
