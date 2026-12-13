@@ -757,3 +757,8 @@ input[type=date]{min-width:150px}
 /* Keep date controls usable at narrow widths and high zoom. */
 @media(max-width:390px){.expense-form .form-row{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:741px) and (max-width:880px){.receipt-layout{grid-template-columns:minmax(0,1fr)}.receipt-photos{position:static;max-height:35vh}}
+
+.language-picker{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;font-size:.9rem}
+.language-picker select{width:auto;max-width:100%;margin:0;padding:.45rem 1.8rem .45rem .65rem;min-height:44px}
+.auth-content .language-picker{margin:.75rem 0}
+.language-picker [role=alert]{flex-basis:100%}

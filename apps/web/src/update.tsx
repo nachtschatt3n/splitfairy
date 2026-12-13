@@ -1,3 +1,4 @@
+import {t as tr} from './i18n.js';
 import {useEffect,useRef,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 
@@ -50,5 +51,5 @@ export function useAppUpdate(busy:boolean){
 
 export function UpdateBanner(){
  const [busy,setBusy]=useState(false);
- return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>A new version of Splitfairy is ready.</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void applyUpdate();}}>{busy?'Updating…':'Update now'}</button></div>;
+ return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>{tr("A new version of Splitfairy is ready.")}</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void applyUpdate();}}>{busy?tr("Updating…"):tr("Update now")}</button></div>;
 }

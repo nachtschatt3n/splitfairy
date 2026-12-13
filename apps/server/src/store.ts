@@ -1,3 +1,4 @@
+import {languageSchema,type ProfileChange} from './language.js';
 import {recordUsage} from './usage.js';
 import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
@@ -51,6 +52,7 @@ export class Store{
  constructor(public db:DatabaseSync){
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS user_languages(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,language TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS admin_audit(user_id TEXT NOT NULL,admin INTEGER NOT NULL,at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt_sources(trip_id TEXT NOT NULL,source_id TEXT NOT NULL,target_id TEXT NOT NULL,first_page INTEGER NOT NULL,source TEXT NOT NULL,pending INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(trip_id,source_id));
   CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY,data TEXT NOT NULL);
@@ -112,6 +114,24 @@ export class Store{
  }
  addUser(user:User){this.db.prepare('INSERT INTO users(id,email,name,admin) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name').run(user.id,user.email.toLowerCase(),user.name,user.admin?1:0);}
  renameUser(id:string,name:string){this.db.prepare('UPDATE users SET name=? WHERE id=?').run(name,id);}
+ // Keep private preferences separate from the user object used in shared trip data.
+ languageOf(id:string){
+  const row=this.db.prepare('SELECT language FROM user_languages WHERE user_id=?').get(id);
+  // A rollback may encounter catalogs introduced by a newer build.
+  return languageSchema.safeParse(row?.language).data;
+ }
+ profile(user:User){
+  const language=this.languageOf(user.id);
+  return language?{...user,language}:user;
+ }
+ updateProfile(id:string,{name,language}:ProfileChange){
+  return this.accessChange(()=>{
+   if(name!==undefined)this.renameUser(id,name);
+   if(language===null)this.db.prepare('DELETE FROM user_languages WHERE user_id=?').run(id);
+   else if(language!==undefined)this.db.prepare('INSERT INTO user_languages(user_id,language) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET language=excluded.language').run(id,language);
+   return this.profile(this.userById(id)!);
+  });
+ }
  userByEmail(email:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE email=?').get(email.toLowerCase()) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
  userById(id:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE id=?').get(id) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
  // Legacy invites have neither explicit consent nor an expiry. Preserve them for operator review only.

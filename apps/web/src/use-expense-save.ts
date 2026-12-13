@@ -1,3 +1,4 @@
+import {t} from './i18n.js';
 import {useRef,useState} from 'react';
 import type {ExpenseInput} from '../../../packages/domain/src/model.js';
 import {uid,type Save} from './common.js';
@@ -21,7 +22,7 @@ export function useExpenseSave(save:Save,onClose:()=>void){
    onClose();
   }catch(error){
    pending.current=false;setSaving(false);
-   setFailure(error instanceof Error?error.message:'Could not save this expense. Please retry.');
+   setFailure(error instanceof Error?error.message:t('Could not save this expense. Please retry.'));
   }
  };
  return {submit,saving,failure};

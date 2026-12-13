@@ -41,7 +41,7 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
     if(!user)continue;
     const current=store.getTrip(user,trip.id);
     if(current.version!==trip.version||current.archived||current.remindersOff)continue;
-    const mail=settleReminderEmail({currency:current.currency,name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url});
+    const mail=settleReminderEmail({language:store.languageOf(user.id),currency:current.currency,name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url});
     try{await send(email,mail.subject,mail.text,mail.html);delivered=[...delivered,email];}catch{/* try again next hour */}
    }
    if(delivered.length){

@@ -1,3 +1,4 @@
+import {t as tr,locale} from './i18n.js';
 import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Info,Trash2,X} from 'lucide-react';
 import type {Command} from '../../../packages/domain/src/model.js';
@@ -13,8 +14,8 @@ const pad=(n:number)=>String(n).padStart(2,'0');
 /** A day as "Sat 03.10.26" (or "Sat 3 Oct" / "Sat 2026-10-03", per the display setting). */
 export const fmt=(iso:string)=>{
  const d=new Date(`${iso}T12:00:00`);if(Number.isNaN(d.getTime()))return '';
- const weekday=new Intl.DateTimeFormat('en-GB',{weekday:'short'}).format(d);
- if(display.date==='written')return new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(d);
+ const weekday=new Intl.DateTimeFormat(locale(),{weekday:'short'}).format(d);
+ if(display.date==='written')return new Intl.DateTimeFormat(locale(),{weekday:'short',day:'numeric',month:'short'}).format(d);
  if(display.date==='iso')return `${weekday} ${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
  return `${weekday} ${pad(d.getDate())}.${pad(d.getMonth()+1)}.${String(d.getFullYear()).slice(2)}`;
 };
@@ -32,7 +33,7 @@ export function cents(input:string){
  const value=Number(parts[1])*100+Number((parts[2]??'').padEnd(2,'0'));
  return Number.isSafeInteger(value)&&value<=100_000_000?value:NaN;
 }
-export const money=(n:number)=>String((n/100).toFixed(2));
+export const money=(n:number)=>(n/100).toFixed(2).replace('.',locale()==='de-DE'?',':'.');
 /** `quiet` skips the "Saved." note, for small taps like ticking an item. */
 export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>Promise<boolean>;
 export type Remove=(entity:Command['entity'],old:{id:string;version:number})=>Promise<boolean>;
@@ -104,24 +105,24 @@ export function useBackToClose(onClose:()=>void){
 /** For dialogs that are not a Sheet: back closes them too. */
 export function BackToClose({onClose}:{onClose:()=>void}){useBackToClose(onClose);return null;}
 /** `onDelete` puts a delete button in the header, so it is reachable without scrolling a long form. */
-export function Sheet({title,eyebrow='Splitfairy',onClose,children,onDelete,deleteLabel='Delete'}:{title:string;eyebrow?:string;onClose:()=>void;children:ReactNode;onDelete?:()=>void;deleteLabel?:string}){
+export function Sheet({title,eyebrow='Splitfairy',onClose,children,onDelete,deleteLabel=tr("Delete")}:{title:string;eyebrow?:string;onClose:()=>void;children:ReactNode;onDelete?:()=>void;deleteLabel?:string}){
  const id=useId();useBackToClose(onClose);
  return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
-  <div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2 id={id}>{title}</h2></div><div className="modal-actions">{onDelete&&<button type="button" className="icon-button delete" onClick={onDelete} aria-label={deleteLabel} title={deleteLabel}><Trash2 size={20}/></button>}<button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X/></button></div></div>
+  <div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2 id={id}>{title}</h2></div><div className="modal-actions">{onDelete&&<button type="button" className="icon-button delete" onClick={onDelete} aria-label={deleteLabel} title={deleteLabel}><Trash2 size={20}/></button>}<button type="button" className="icon-button" onClick={onClose} aria-label={tr("Close")}><X/></button></div></div>
   {children}
  </div></div>;
 }
 /** Share weights as people think about them; any other stored value shows as custom. */
 export const WEIGHTS:[string,string][]=[['1','Adult · 1'],['0.75','Teen · 0.75'],['0.5','Child · 0.5'],['0.25','Small child · 0.25'],['0','Baby · free']];
-export const weightLabel=(w:number)=>WEIGHTS.find(([v])=>Number(v)===w)?.[1].split(' · ')[0]??`Share ${w}`;
+export const weightLabel=(w:number)=>tr(WEIGHTS.find(([v])=>Number(v)===w)?.[1]??tr('Share {weight}',{weight:w})).split(' · ')[0];
 export const THEME_OPTIONS:[string,string,string][]=[['classic','Classic','Teal and coral, the default'],['coast','Coast','Sea, sand and sunset'],['alpine','Alpine','Snow, glacier and ski red'],['city','City','Stone, slate and brick'],['countryside','Countryside','Olive, wheat and lavender']];
 /** Radio group of trip themes; each tile previews its own colours through data-trip-theme. */
 export function ThemePicker({value,onChange,name='theme'}:{value:string;onChange:(v:string)=>void;name?:string}){
- return <fieldset className="theme-picker"><legend>Look of this trip</legend><div className="theme-options">
+ return <fieldset className="theme-picker"><legend>{tr("Look of this trip")}</legend><div className="theme-options">
   {THEME_OPTIONS.map(([id,label,hint])=><label key={id} className={value===id?'theme-option checked':'theme-option'} data-trip-theme={id}>
    <input type="radio" name={name} value={id} checked={value===id} onChange={()=>onChange(id)}/>
    <span className="theme-swatch" aria-hidden="true"><i style={{background:'var(--primary)'}}/><i style={{background:'var(--soft)'}}/><i style={{background:'var(--accent)'}}/></span>
-   <span className="theme-text"><strong>{label}</strong><small>{hint}</small></span>
+   <span className="theme-text"><strong>{tr(label)}</strong><small>{tr(hint)}</small></span>
   </label>)}
  </div></fieldset>;
 }

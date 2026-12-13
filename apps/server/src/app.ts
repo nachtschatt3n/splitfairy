@@ -11,6 +11,7 @@ import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip} from './store.js';
 import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
 import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_RECEIPT_PAGES} from './receipt.js';
+import {languageSchema,profileSchema} from './language.js';
 import {inviteEmail,signInEmail} from './mail.js';
 import {registerMcp} from './mcp.js';
 import {sendSettleReminders} from './reminders.js';
@@ -19,7 +20,7 @@ import {localDay} from './day.js';
 
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
-const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
+const inviteSchema=z.object({email:emailSchema,language:languageSchema.optional(),role:z.enum(ROLES).default('member')});
 const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{6}$/)),name:z.string().trim().max(80).optional()});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
 export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
@@ -38,6 +39,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const status=error instanceof ZodError||error instanceof InputError?400:error instanceof ConflictError?409:error instanceof AccessError?403:(error as any).statusCode??500;
   if(status>=500)request.log.error({status},'request failed');
   if(error instanceof AccessError&&request.method==='GET'&&request.routeOptions.url==='/api/v1/trips/:tripId')return reply.status(403).send({error:error.message,code:'TRIP_ACCESS_DENIED'});
+  if(error instanceof ZodError)return reply.status(400).send({error:error.message,code:'INVALID_INPUT'});
   // Server errors stay vague unless written for people (`expose`), like a sign-in email that could not be sent.
   reply.status(status).send({error:status>=500&&!(error as any).expose?'Internal server error':error instanceof Error?error.message:'Invalid request'});
  });
@@ -85,11 +87,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.get('/readyz',async()=>{config.store.db.prepare('SELECT 1').get();return {ok:true};});
  // Address lookup for restaurants, via OpenStreetMap Nominatim (one request per search, as its usage policy asks).
  app.get('/api/v1/places',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async(request,reply)=>{
-  auth(request);const q=z.string().trim().min(3).max(200).parse((request.query as {q?:string}).q);
+  const user=auth(request);
+  const {q,language}=z.object({q:z.string().trim().min(3).max(200),language:languageSchema.optional()}).parse(request.query);
   if(!config.placesUrl){reply.status(503);return {error:'Address lookup is not available'};}
   const url=new URL(config.placesUrl);url.searchParams.set('q',q);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','5');url.searchParams.set('addressdetails','0');
   try{
-   const response=await fetch(url,{headers:{'User-Agent':'Splitfairy (self-hosted trip planner)','Accept-Language':'en'},signal:AbortSignal.timeout(8000)});
+   const response=await fetch(url,{headers:{'User-Agent':'Splitfairy (self-hosted trip planner)','Accept-Language':language??config.store.languageOf(user.id)??'en'},signal:AbortSignal.timeout(8000)});
    if(!response.ok)throw new Error(String(response.status));
    const rows=z.array(z.object({name:z.string().optional().default(''),display_name:z.string(),lat:z.string().optional(),lon:z.string().optional()}).loose()).parse(await response.json());
    // Nominatim repeats the place's name at the start of the address; keep the address itself.
@@ -114,15 +117,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!sessionUser(request).admin)throw new AccessError();
   const body=z.object({signupOpen:z.boolean()}).parse(request.body);config.store.setSetting('signup_open',String(body.signupOpen));return {signupOpen:signupOpen()};
  });
- app.get('/api/v1/me',async(request)=>{try{return auth(request);}catch{return null;}});
+ app.get('/api/v1/me',async(request)=>{try{return config.store.profile(auth(request));}catch{return null;}});
  app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request)=>{
-  const {email}=z.object({email:emailSchema}).parse(request.body);
+  const {email,language}=z.object({email:emailSchema,language:languageSchema.optional()}).parse(request.body);
   // Same response whether or not the address may sign in, and whether or not the budget is spent.
   if(config.store.canLogin(email,adminEmail,signupOpen())&&config.store.authBudget(email,'request')){
    const code=String(randomInt(0,1_000_000)).padStart(6,'0');
    // 30 minutes: some mail providers deliver slowly; attempts per code and per hour stay limited.
    config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000);
-   const mail=signInEmail(code);
+   const mail=signInEmail(code,language);
    try{await config.sendMail(email,mail.subject,mail.text,mail.html);}
    catch(error){throw Object.assign(new Error('The sign-in email could not be sent. Please try again later.'),{statusCode:503,expose:true});}
   }
@@ -135,7 +138,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const token=randomBytes(32).toString('base64url');
   config.store.db.prepare('INSERT INTO sessions(token_hash,user_id,expires) VALUES(?,?,?)').run(sha(token),user.id,Date.now()+30*86400_000);
   reply.setCookie('splitfairy_session',token,{httpOnly:true,sameSite:'strict',secure,path:'/',maxAge:30*86400});
-  return {...user,isNew};
+  return {...config.store.profile(user),isNew};
  }
  app.post('/api/v1/auth/verify',{config:{rateLimit:{max:10*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const input=codeSchema.parse(request.body);
@@ -175,7 +178,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!config.store.canLogin(row.email,adminEmail,signupOpen())){reply.status(401);return {error:'This address can no longer sign in'};}
   return startSession(row.email,reply);
  });
- app.put('/api/v1/me',async(request)=>{const user=auth(request),{name}=z.object({name:z.string().trim().min(1).max(80)}).parse(request.body);config.store.renameUser(user.id,name);return config.store.userById(user.id);});
+ app.put('/api/v1/me',async(request)=>{return config.store.updateProfile(auth(request).id,profileSchema.parse(request.body));});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
  app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
  app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
@@ -202,7 +205,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   });
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
- app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
+ app.post('/api/v1/trips/:tripId/invites',async(request)=>{
+  const user=auth(request),id=(request.params as {tripId:string}).tripId,body=inviteSchema.parse(request.body);
+  config.store.addMember(user,id,body.email,body.role);
+  const recipient=config.store.userByEmail(body.email);
+  const language=(recipient&&config.store.languageOf(recipient.id))??body.language;
+  const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language});
+  await config.sendMail(body.email,mail.subject,mail.text,mail.html);
+  return {ok:true};
+ });
  app.post('/api/v1/trips/:tripId/commands',async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
   const trip=config.store.mutate(user,id,command);

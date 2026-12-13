@@ -87,3 +87,18 @@ it('reports invalid balances separately, prevents archiving and sends no reminde
  t.expenses[0].payers[0].amount=10001;
  expect(settleStatus(t,'2026-09-28').valid).toBe(false);
 });
+it('uses the active recipient’s latest language for USD reminders without changing the amount or recipient',async()=>{
+ const {store}=trip('USD');
+ const messages:{to:string;subject:string;text:string;html?:string}[]=[];
+ const remind=(day:string)=>sendSettleReminders(store,async(to,subject,text,html)=>{messages.push({to,subject,text,html});},'https://trips.example',at(day));
+ store.updateProfile(will.id,{language:'de'});
+ await remind('2026-09-28T08:00:00Z');
+ expect(messages[0].to).toBe(will.email);
+ expect(messages[0].subject).toContain('Moncrief schuldet');
+ expect(messages[0].text).toMatch(/50,00\s\$ an Uhl/);
+ expect(messages[0].text).toContain('vor 1 Tag');
+ expect(messages[0].html).toContain('lang="de"');
+ store.updateProfile(will.id,{language:'en'});
+ await remind('2026-10-05T08:00:00Z');
+ expect(messages[1].text).toContain('$50.00 to Uhl');
+});

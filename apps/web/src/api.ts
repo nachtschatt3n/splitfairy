@@ -1,7 +1,27 @@
+import {language,t} from './i18n.js';
+import messages from './de-errors.js';
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
-export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false){super(message);}}
+/** Old API responses and saved offline errors use English as their identifier. */
+export function errorMessage(source='',status?:number,code?:string):string{
+ if(language()==='en')return source;
+ if(status===429)return t('Too many requests');
+ if(code==='INVALID_INPUT')return t('Check the values and try again.');
+ if(Object.hasOwn(messages,source))return t(source);
+ // Only replace the number in a known template. Unknown messages pass through unchanged.
+ const count=source.match(/\d+/)?.[0];
+ if(count){
+  const key=source.replace(count,'{count}');
+  if(Object.hasOwn(messages,key))return t(key,{count});
+ }
+ return source;
+}
+export class ApiError extends Error{
+ constructor(public source:string,public status:number,public tripDenied=false,public code?:string){
+  super(errorMessage(source,status,code));
+ }
+}
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
 let account='';
 export function bindAccount(id:string){account=id;}
@@ -15,7 +35,7 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
   const tripRead=(!init.method||init.method==='GET')&&/^\/trips\/[^/]+$/.test(path);
   const denied=tripRead&&response.status===403&&result?.code==='TRIP_ACCESS_DENIED';
   if(!result||typeof result.error!=='string')throw new ApiError('Unexpected server response. Reconnect and try again.',503);
-  throw new ApiError(result.error,response.status,denied);
+  throw new ApiError(result.error,response.status,denied,result.code);
  }
  return result as T;
 }
@@ -33,8 +53,9 @@ export const api={
  adminUsage:(id:string)=>request<{trips:number;invitations:number;expenses:number;receipts:number}>('/admin/usage',{headers:{'X-Splitfairy-Account':id},cache:'no-store'}),
  adminSettings:()=>request<{signupOpen:boolean}>('/admin/settings'),
  setAdminSettings:(settings:{signupOpen:boolean})=>request<{signupOpen:boolean}>('/admin/settings',{method:'PUT',body:JSON.stringify(settings)}),
- requestCode:(email:string)=>request<{ok:boolean}>('/auth/request',{method:'POST',body:JSON.stringify({email})}),
+ requestCode:(email:string)=>request<{ok:boolean}>('/auth/request',{method:'POST',body:JSON.stringify({email,language:language()})}),
  verify:(email:string,code:string,name?:string)=>request<User&{isNew?:boolean}>('/auth/verify',{method:'POST',body:JSON.stringify({email,code,...(name?{name}:{})})}),
+ setLanguage:(id:string,language:User['language']|null)=>request<User>('/me',{method:'PUT',headers:{'X-Splitfairy-Account':id},body:JSON.stringify({language})}),
  rename:(name:string)=>request<User>('/me',{method:'PUT',body:JSON.stringify({name})}),
  logout:()=>request('/auth/logout',{method:'POST'}),
  trips:()=>request<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>('/trips'),
@@ -44,12 +65,12 @@ export const api={
  command:(id:string,command:Command,owner=account)=>request<TripView>(`/trips/${id}/commands`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify(command)}),
  invitations:()=>request<Invitation[]>('/invites'),
  respond:(id:string,action:'accept'|'decline')=>request<{ok:true}>(`/invites/${encodeURIComponent(id)}/${action}`,{method:'POST'}),
- invite:(id:string,email:string,role:'member'|'organizer'|'viewer')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role})}),
+ invite:(id:string,email:string,role:'member'|'organizer'|'viewer',inviteLanguage:'en'|'de'='en')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role,language:inviteLanguage})}),
  deleteTrip:(id:string)=>request<{ok:boolean}>(`/trips/${id}`,{method:'DELETE'}),
  removeMember:(id:string,email:string)=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'DELETE'}),
  setRole:(id:string,email:string,role:'organizer'|'member'|'viewer')=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'PUT',body:JSON.stringify({role})}),
  receiptAction:(id:string,receiptId:string,action:'retry'|'manual'|'dismiss')=>request<TripView>(`/trips/${id}/receipts/${receiptId}/${action}`,{method:'POST',body:'{}'}),
- places:(q:string)=>request<{name:string;address:string}[]>(`/places?q=${encodeURIComponent(q)}`,{},10_000),
+ places:(q:string)=>request<{name:string;address:string}[]>(`/places?q=${encodeURIComponent(q)}&language=${language()}`,{},10_000),
  tokens:()=>request<AccessToken[]>('/me/tokens'),
  createToken:(name:string)=>request<AccessToken&{token:string}>('/me/tokens',{method:'POST',body:JSON.stringify({name})}),
  revokeToken:(id:string)=>request<{ok:boolean}>(`/me/tokens/${id}`,{method:'DELETE'}),

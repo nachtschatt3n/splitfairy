@@ -168,14 +168,14 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
   for(const photo of photos){check();if(photo.error)continue;
    try{await api.receipt(tripId,photo.file,photo.id,photo.more??[],db.owner);check();await db.photos.delete(photo.id);}
    // A photo the server refuses (unreadable, too large) must not hold back every later edit.
-   catch(error){if(!['conflict','rejected'].includes(classifyFailure(error)))throw error;check();await db.photos.update(photo.id,{error:(error as Error).message});rejectedPhotos++;}
+   catch(error){if(!['conflict','rejected'].includes(classifyFailure(error)))throw error;check();await db.photos.update(photo.id,{error:error instanceof ApiError?error.source:(error as Error).message});rejectedPhotos++;}
   }
   check();for(const entry of await pendingFor(tripId)){
    check();if(entry.state!=='pending')continue;
    try{const view=await api.command(tripId,entry.command,db.owner);check();await saveTrip(view);await db.outbox.delete(entry.id);}
    catch(error){
     const outcome=classifyFailure(error);
-    if(outcome==='conflict'||outcome==='rejected'){await db.outbox.update(entry.id,{state:outcome,error:(error as Error).message});continue;}
+    if(outcome==='conflict'||outcome==='rejected'){await db.outbox.update(entry.id,{state:outcome,error:error instanceof ApiError?error.source:(error as Error).message});continue;}
     throw error;
    }
   }

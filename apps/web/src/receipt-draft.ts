@@ -1,3 +1,5 @@
+import {money} from './common.js';
+import {t} from './i18n.js';
 import {expenseSchema,money as validCents,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
@@ -12,7 +14,7 @@ export function parseCents(value:string):number|null{
  const cents=Math.round(Number(normalized)*100);
  return validCents.safeParse(cents).success?cents:null;
 }
-export const formatCents=(n:number)=>(n/100).toFixed(2);
+export const formatCents=money;
 export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
 const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?formatCents(value):'';
 export const receiptDate=(date:string)=>expenseSchema.shape.date.safeParse(date).success?date:'';
@@ -20,7 +22,7 @@ export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,
  const date=receiptDate(receipt.date);
  const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));
  const target=sameDay.length===1?sameDay[0].id:'';
- return {title:receipt.merchant||'Receipt',date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
+ return {title:receipt.merchant||t('Receipt'),date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
   items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
 }
 const FAMILY='family:',PERSON='person:';
@@ -37,11 +39,11 @@ function sharers(trip:Trip,target:string){
  return trip.events.find(e=>e.id===target)?.participants??[];
 }
 export function targetName(trip:Trip,target:string){
- if(!target)return 'General · everyone';
- if(target===CUSTOM)return 'Custom split';
- if(target.startsWith(FAMILY))return `Only ${familyOf(trip,target)?.name??'a removed family'}`;
- if(target.startsWith(PERSON))return `Only ${personOf(trip,target)?.name??'a removed person'}`;
- return trip.events.find(e=>e.id===target)?.title??'Removed event';
+ if(!target)return t('General · everyone');
+ if(target===CUSTOM)return t('Custom split');
+ if(target.startsWith(FAMILY))return t('Only {name}',{name:familyOf(trip,target)?.name??t('a removed family')});
+ if(target.startsWith(PERSON))return t('Only {name}',{name:personOf(trip,target)?.name??t('a removed person')});
+ return trip.events.find(e=>e.id===target)?.title??t('Removed event');
 }
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  const invalid=draft.items.filter(i=>i.label.trim()===''||parseCents(i.amount)===null).map(i=>i.key);
@@ -54,24 +56,24 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // Each custom split is its own row, named after its item.
   const custom=item.target===CUSTOM,id=custom?`${CUSTOM}:${item.key}`:item.target;
   const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).filter(share=>share.weight>0).length;
-  const group=groups.get(id)??{target:id,name:custom?`${item.label.trim()||'Item'} · custom split`:targetName(trip,item.target),people,amount:0,items:0};
+  const group=groups.get(id)??{target:id,name:custom?t('{name} · custom split',{name:item.label.trim()||t('Item')}):targetName(trip,item.target),people,amount:0,items:0};
   group.amount+=amount;group.items++;groups.set(id,group);
  }
  const unfinished=draft.items.filter(i=>i.target===CUSTOM&&(!i.custom||'error' in i.custom));
  const emptyTargets=[...groups.values()].filter(g=>g.people===0);
  const difference=total===null?null:total-reviewed;
  const problems:string[]=[];
- if(!draft.items.length)problems.push('Add at least one item.');
- if(draft.items.some(i=>i.needsTarget))problems.push('Choose who shares each unassigned item or apply a choice to all.');
- if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
- if(total===null)problems.push('Enter the receipt total.');
- else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),trip.currency)} ${difference!>0?'below':'above'} the receipt total.`);
- for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
+ if(!draft.items.length)problems.push(t('Add at least one item.'));
+ if(draft.items.some(i=>i.needsTarget))problems.push(t('Choose who shares each unassigned item or apply a choice to all.'));
+ if(invalid.length)problems.push(t('Every item needs a name and an amount like 4.99.'));
+ if(total===null)problems.push(t('Enter the receipt total.'));
+ else if(difference!==0)problems.push(t('Items are {amount} {relation} the receipt total.',{amount:formatCurrency(Math.abs(difference!),trip.currency),relation:difference!>0?t('below'):t('above')}));
+ for(const item of unfinished)problems.push(`${item.label.trim()||t('An item')}: ${item.custom&&'error' in item.custom?item.custom.error:t('finish its split.')}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
- if(empty.length)problems.push(`${empty.map(g=>g.name).join(', ')} has nobody to share the cost.`);
- if(!trip.families.some(f=>f.id===draft.payer))problems.push('Choose who paid.');
- if(!receiptDate(draft.date))problems.push('Choose a date.');
- if(!draft.title.trim())problems.push('Give the expense a name.');
+ if(empty.length)problems.push(t('{names} has nobody to share the cost.',{names:empty.map(g=>g.name).join(', ')}));
+ if(!trip.families.some(f=>f.id===draft.payer))problems.push(t('Choose who paid.'));
+ if(!receiptDate(draft.date))problems.push(t('Choose a date.'));
+ if(!draft.title.trim())problems.push(t('Give the expense a name.'));
  return {reviewed,total,difference,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};
 }
 /** Turns a reviewed draft into an expense with one line per item: split by its meal/activity, one family or person, everyone, or its custom split. */

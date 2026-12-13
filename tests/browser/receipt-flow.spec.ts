@@ -382,3 +382,24 @@ test('review regression D08 invalid extractions stay out of pending totals',asyn
  await expect(page.getByLabel('Receipt total')).toHaveValue('');
  await expect(page.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
 });
+
+test('German phone receipt keeps comma decimals, original names and exact transfers',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.addInitScript(()=>Object.defineProperty(navigator,'languages',{value:['de-AT','en']}));
+ const trip=await mount(page);
+ await expect(page.getByText('Das steht für Summer in Liguria an.')).toBeVisible();
+ await page.getByRole('button',{name:'Ausgaben',exact:true}).click();
+ await page.getByRole('button',{name:'Prüfen',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByText('Summen stimmen überein')).toBeVisible();
+ await dialog.getByLabel('Artikel 4 zuordnen').selectOption('');
+ await dialog.getByLabel('Bezahlt von').selectOption('B');
+ await dialog.getByLabel('Betrag für Artikel 3').fill('4,94');
+ await expect(dialog.getByRole('button',{name:'Ausgabe bestätigen'})).toBeDisabled();
+ await dialog.getByLabel('Betrag für Artikel 3').fill('4,49');
+ await dialog.getByRole('button',{name:'Ausgabe bestätigen'}).click();
+ await expect.poll(()=>trip.expenses[0]?.total).toBe(1547);
+ await page.getByRole('button',{name:'Abrechnen',exact:true}).click();
+ await expect(page.getByText('zahlt an Weber')).toBeVisible();
+ await expect(page.locator('.transfer-row').first()).toContainText('6,01 €');
+});
