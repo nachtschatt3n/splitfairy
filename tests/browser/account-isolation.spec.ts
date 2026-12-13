@@ -183,8 +183,13 @@ async function queueFamilyOffline(page: Page, state: Awaited<ReturnType<typeof s
   await page.getByRole('button', { name: 'People & settings' }).click();
   await page.getByRole('button', { name: 'Add family', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Family name').fill('Alice’s pending family');
+  // The save notice precedes the asynchronous sync attempt. Keep the mock
+  // offline until that request fails, before a test changes the gateway rules.
+  const failed = page.waitForEvent('requestfailed', request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/trips/shared/commands');
   await page.getByRole('dialog').getByRole('button', { name: 'Add family' }).click();
   await expect(page.getByText('Saved on this device', { exact: false })).toBeVisible();
+  expect((await failed).failure()?.errorText).toContain('ERR_INTERNET_DISCONNECTED');
   await expect.poll(() => readLocalRecords(page, 'outbox')).toBe(1);
 }
 
