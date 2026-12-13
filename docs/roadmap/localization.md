@@ -2,6 +2,8 @@
 
 Proposed after the [trip readiness freeze](master-plan.md). The baseline is e386a9e. These are planning targets. No new language is enabled by this document.
 
+**Implementation status.** English and German are available in the local pilot. See the [pilot record](localization-pilot.md) for what has been tested and what remains before release.
+
 **Acceptance journey.** A German-speaking parent and a Polish-speaking friend can use the same USD trip in their own languages. Both see exactly 1,234.56 USD in their preferred number format. Each gets the correct reminder in their own language. Changing language mid-expense, going offline and signing back in preserves cents, dates, drafts and permissions. The friend cannot see a separate family trip, even on a shared device.
 
 ## Scope and delivery order

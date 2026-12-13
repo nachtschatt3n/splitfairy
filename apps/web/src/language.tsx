@@ -2,7 +2,6 @@ import {useLayoutEffect,useState,useSyncExternalStore} from 'react';
 import {Languages} from 'lucide-react';
 import {activate,language,resolveLanguage,subscribe,t,type Preference} from './i18n.js';
 import type {User} from '../../../packages/domain/src/model.js';
-
 import {trustedKey} from './offline.js';
 
 const cacheKey=(id:string)=>'splitfairy-pref:'+encodeURIComponent(id)+':language';
@@ -23,16 +22,23 @@ export function rememberLanguage(id:string,value:Preference){
 
 export function useLanguage(user:User|null|undefined,offlineOwner?:string){
  useSyncExternalStore(subscribe,language);
- const [session,setSession]=useState<Preference>(null);
- const preference=user?user.language??null:offlineOwner?cached(offlineOwner):session;
+ const [session,setTemporary]=useState<{owner?:string;choice:Preference}>({choice:null});
+ const setSession=(choice:Preference)=>setTemporary({choice});
+ const temporary=session.owner&&session.owner!==user?.id?null:session.choice;
+ const preference=offlineOwner?cached(offlineOwner):user?.language??temporary;
  useLayoutEffect(()=>{
-  if(user){rememberLanguage(user.id,user.language??null);setSession(null);}
+  // Bind a pre-login choice to this one session and discard it on account change.
+  if(session.choice){
+   if(user?.language||(session.owner&&session.owner!==user?.id))setTemporary({choice:null});
+   else if(user&&!session.owner)setTemporary({owner:user.id,choice:session.choice});
+  }
+  if(user)rememberLanguage(user.id,user.language??null);
   activate(resolveLanguage(preference));
   if(preference!==null)return;
   const refresh=()=>activate(resolveLanguage(null));
   window.addEventListener('languagechange',refresh);
   return ()=>window.removeEventListener('languagechange',refresh);
- },[user?.id,user?.language,preference]);
+ },[user?.id,user?.language,preference,session]);
  return {preference,setSession};
 }
 

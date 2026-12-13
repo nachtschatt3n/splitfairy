@@ -36,7 +36,8 @@ test('preference survives reload for one traveler and clears on logout',async({p
  await page.getByRole('button',{name:/Language test/}).click();
  await page.getByRole('button',{name:/^Personen/}).click();
  const offline=page.getByRole('checkbox',{name:/Offlinezugriff/});
- await offline.check();
+ await offline.click();
+ await expect(offline).toBeChecked();
  await expect.poll(cached).toBe('de');
  // Simulate an unavailable account endpoint while still loading the shell.
  await page.route('**/api/v1/me',route=>route.abort());
@@ -45,7 +46,8 @@ test('preference survives reload for one traveler and clears on logout',async({p
  await page.unroute('**/api/v1/me');
  await page.reload();
  await expect(offline).toBeChecked();
- await offline.uncheck();
+ await offline.click();
+ await expect(offline).not.toBeChecked();
  await expect.poll(cached).toBeNull();
  await page.getByRole('button',{name:/Reise wechseln/}).filter({visible:true}).first().click();
  await page.getByRole('button',{name:'Abmelden',exact:true}).filter({visible:true}).first().click();

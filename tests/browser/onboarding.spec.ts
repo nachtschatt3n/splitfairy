@@ -43,3 +43,37 @@ test('a hung start-up offers a reload instead of spinning forever',async({page})
  await reload.click();
  await expect(page.getByRole('heading',{name:/Good trips are/i})).toBeVisible();
 });
+
+for(const mode of ['expand','mirror']){
+ test('localization preview '+mode+' keeps the sign-in form usable at phone width',async({page})=>{
+  await page.setViewportSize({width:360,height:800});
+  await page.route('**/api/v1/**',route=>route.fulfill({json:route.request().url().endsWith('/me')?null:{signupOpen:false}}));
+  await page.goto('/?pseudo='+mode);
+  await expect(page.locator('html')).toHaveAttribute('dir',mode==='mirror'?'rtl':'ltr');
+  await expect(page.getByRole('heading',{name:/⟦Good trips are/})).toBeVisible();
+  const email=page.getByLabel(/⟦Email address/);
+  await email.fill('test@example.test');
+  await page.getByRole('button',{name:/⟦I already have a code/}).click();
+  await expect(page.getByLabel(/⟦Your six-digit code/)).toBeVisible();
+  await expect(page.getByText('test@example.test')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ });
+}
+
+test('existing account without a saved choice keeps the sign-in language for this session',async({page})=>{
+ const user={id:'returning',name:'Bea',email:'bea@example.test',admin:false};
+ await page.route('**/api/v1/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const data=path.endsWith('/me')?null:path.endsWith('/auth/verify')?user:path.endsWith('/config')?{signupOpen:false}:[];
+  await route.fulfill({json:data});
+ });
+ await page.goto('/');
+ await page.getByLabel('Language',{exact:true}).selectOption('de');
+ await page.getByLabel('E-Mail-Adresse',{exact:true}).fill(user.email);
+ await page.getByRole('button',{name:'Ich habe schon einen Code'}).click();
+ await page.getByLabel('Dein sechsstelliger Code').fill('123456');
+ await page.getByRole('button',{name:'Anmelden',exact:true}).click();
+ await expect(page.getByLabel('Deine Reisen')).toBeVisible();
+ await page.getByRole('button',{name:'Abmelden',exact:true}).filter({visible:true}).first().click();
+ await expect(page.getByLabel('Email address')).toBeVisible();
+});

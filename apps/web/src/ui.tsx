@@ -39,6 +39,7 @@ export function App(){
   if(!user){setSession(value);return;}
   const updated=await api.setLanguage(user.id,value);
   if(updated.id!==user.id|| (updated.language??null)!==value)throw new Error('Language preference mismatch');
+  if(localDb.owner===user.id)setSession(null);
   setUser(prev=>prev?.id===user.id?updated:prev);
  }}/>;
  // An admin-made sign-in link ("/login#<token>"): read the token before the URL is tidied up.
