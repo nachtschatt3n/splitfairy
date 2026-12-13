@@ -9,6 +9,8 @@ async function toTripList(page:Page){
  if(await chip.isVisible())await chip.click();
  await expect(tripList(page)).toBeVisible();
 }
+// These flows enter one-time sign-in codes. Keep only the masked snapshots from shot().
+test.use({trace:'off',screenshot:'off'});
 test.describe.configure({mode:'serial'});
 test('organizer plans a trip, splits a receipt, settles up and switches trips',async({page},testInfo)=>{
  test.setTimeout(120_000);
@@ -97,7 +99,8 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  await expect(sheet.getByRole('status')).toContainText('Totals match');
  await shot(page,testInfo,'receipt-review-top');
  // Two meals that day, so nothing is pre-assigned: send everything to dinner, then sunscreen to everyone.
- await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'Everyone'})).toHaveAttribute('aria-pressed','true');
+ await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'Everyone'})).toHaveAttribute('aria-pressed','false');
+ await expect(sheet.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
  const dinnerId=await sheet.getByLabel('Assign every item to').locator('option',{hasText:'Sardine dinner'}).getAttribute('value');
  await sheet.getByLabel('Assign every item to').selectOption(dinnerId!);await sheet.getByRole('button',{name:'Apply to all'}).click();
  await expect(sheet.getByLabel('Assign item 1')).toHaveValue(dinnerId!);

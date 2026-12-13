@@ -163,8 +163,12 @@ for(const theme of ['coast','alpine','city','countryside'])test(`the ${theme} th
  await signInAsAdmin(page);
  {
   const created=await page.request.post('/api/v1/trips',{data:{name:unique(testInfo,`Theme ${theme}`),start:iso(-1),end:iso(4),theme}});
+  await expect(created).toBeOK();
   const trip=await created.json();expect(trip.theme).toBe(theme);
-  let n=0;const save=(entity:string,value:any)=>page.request.post(`/api/v1/trips/${trip.id}/commands`,{data:{mutationId:crypto.randomUUID(),entity,action:'save',expectedVersion:0,value:{version:0,...value}}});
+  const save=async(entity:string,value:Record<string,unknown>)=>{
+   const response=await page.request.post(`/api/v1/trips/${trip.id}/commands`,{data:{mutationId:crypto.randomUUID(),entity,action:'save',expectedVersion:0,value:{version:0,...value}}});
+   await expect(response,entity).toBeOK();
+  };
   await save('family',{id:'A',name:'Silva',solo:false});await save('person',{id:'p',name:'Ana',familyId:'A',weight:1});
   await save('event',{id:'e',title:'Dinner by the sea',date:iso(0),kind:'dinner',owner:'',notes:'',participants:[{id:'p',weight:1}]});
   await save('shopping',{id:'s',text:'Lemons',eventId:'e',done:true});

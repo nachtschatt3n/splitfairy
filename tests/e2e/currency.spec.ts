@@ -57,7 +57,7 @@ test('USD is used for expense entry, splits, settlement and receipt review',asyn
  await expect(dialog.getByText('Items are $2.00 below the receipt total.')).toBeVisible();
 });
 
-test('a legacy trip with no currency uses EUR',async({page},testInfo)=>{
+test('the UI falls back to EUR for a mocked legacy response without currency',async({page},testInfo)=>{
  const name=unique(testInfo,'Legacy vacation');
  await signInAsAdmin(page);
  await createTrip(page,name);

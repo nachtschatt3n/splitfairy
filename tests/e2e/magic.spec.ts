@@ -2,6 +2,8 @@ import {invite} from './helpers.js';
 import {test,expect} from '@playwright/test';
 import {addFamily,addPerson,createTrip,openSection,shot,signInAsAdmin,unique} from './helpers.js';
 
+// The only retained screenshots for this flow are explicitly masked by shot().
+test.use({trace:'off',screenshot:'off'});
 test('the admin copies a sign-in link and it signs the person in once',async({page,browser},testInfo)=>{
  test.setTimeout(120_000);
  await signInAsAdmin(page);
