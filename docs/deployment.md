@@ -21,3 +21,17 @@ Push the reviewed application commit to the long-lived `test` branch. Use ordina
 5. After acceptance, review a pull request from test into main. Check the source diff and repeat acceptance if the merge changes the application. Main builds its own SHA candidate. Verify that exact main digest against the release requirements above. A passing test run alone cannot publish a production release.
 
 Keep the production Flux policy restricted to stable version tags. Never point it at test, publish a version tag for a rehearsal or retag a test image as a release.
+
+## Runtime image
+
+The Linux image runs Node directly as UID and GID 1000 on distroless Debian 13.
+Keep the data volume writable by that identity. Use HTTP probes and direct
+commands such as `docker exec splitfairy node dist/server/scripts/backup.js`.
+There is no shell, npm or tar in the runtime. Use mounted storage for backup
+transfers. The image's small `flock` executable only supports the descriptor
+lock used by the backup script (`flock -n 3`).
+
+Refresh both Dockerfile digests when updating Node or Debian. BuildKit runs
+the runtime check against the assembled image, including SQLite, sharp and
+backup lock contention. Scan the same image used by the smoke test before
+promotion. For a local image, run `trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 splitfairy:local`.
