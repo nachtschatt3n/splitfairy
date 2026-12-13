@@ -1,0 +1,3 @@
+# Guardrails
+
+Protect exact cents, historical splits, payer contributions and per-trip currency. Stop on invalid calculations. Never erase acknowledged work during retries, revocation or migrations. Isolate by account and trip. Require membership on every channel and explicit invitations. A financial participant can have no account. Test with synthetic identities, mail capture and disposable volumes. Keep raw reviews, usage records, deployment secrets and customer data outside Git. Escalate destructive changes, shared-contract conflicts and budget or scope changes to the coordinator. Report blocked checks. Never relax assertions to obtain green.

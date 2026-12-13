@@ -125,3 +125,7 @@ Only invited email addresses can sign in. Receipt photos go only to the Ollama e
 ## License
 
 [MIT](LICENSE) © 2026 Mathias Uhl
+
+## Contributing
+
+Start with [engineering instructions](AGENTS.md) and the [documentation map](docs/README.md).

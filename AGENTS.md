@@ -1,6 +1,6 @@
 # Splitfairy engineering
 
-Splitfairy is a private group travel planner and EUR ledger. Node 24, Fastify and SQLite own authoritative state. React and Dexie provide the PWA. Read [the documentation index](docs/README.md), [current state](docs/roadmap/current-state.md), [master plan](docs/roadmap/master-plan.md), the assigned release plan, [guardrails](docs/engineering/guardrails.md) and [agent workflow](docs/engineering/agent-workflow.md) before work. Load only relevant architecture, decisions and test cases. The trip management skill is for application users.
+Splitfairy is a private group travel planner and per-trip EUR or USD ledger. Node 24, Fastify and SQLite own authoritative state. React and Dexie provide the PWA. Read [the documentation index](docs/README.md), [current state](docs/roadmap/current-state.md), [master plan](docs/roadmap/master-plan.md), the assigned release plan, [guardrails](docs/engineering/guardrails.md) and [agent workflow](docs/engineering/agent-workflow.md) before work. Load only relevant architecture, decisions and test cases. The trip management skill is for application users.
 
 ## Startup and ownership
 
