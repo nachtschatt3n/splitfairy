@@ -1,29 +1,17 @@
 # Backups
 
-The server schedules a backup from 01:00 in `Europe/Berlin`, ahead of the volume snapshot. A missed run starts on the next minute tick that day. Failures retry after ten minutes. The .last-backup-day marker tracks successful execution only. Monitor the age of verified snapshots independently. Run
-`npm run backup` with a production build, or `npm run backup:dev` from a
-development checkout, for an on-demand copy. The script uses `DATA_DIR`
-(default `data`) and `BACKUP_DIR` (default `DATA_DIR/backups`).
+The server schedules a backup from 01:00 in `Europe/Berlin`, ahead of the volume snapshot. A missed run starts on the next minute tick that day. Failures retry after ten minutes. The `.last-backup-day` marker tracks successful publication. Monitor the age of verified snapshots independently.
 
-Each completed snapshot has a unique UTC timestamp and is published with a
-directory rename under the backup root. The script uses SQLite's backup API
-to include committed changes in the write-ahead log. It copies receipts,
-photos, and stay documents, verifies the copied database and attachment
-references, and records the size and SHA-256 digest of every copied file in
-its format 2 `manifest.json`. A process interruption can leave a hidden
-`.incomplete-*` directory. Remove old incomplete directories after confirming
-the corresponding writer has stopped.
+Run `npm run backup` with a production build or `npm run backup:dev` from a development checkout for an on-demand copy. The script uses `DATA_DIR` (default `data`) and a dedicated private `BACKUP_DIR` (default `DATA_DIR/backups`). Use Linux with util-linux `flock` and local filesystems supporting directory locks. The source and destination directories each have a nonblocking lock until the worker exits. The next worker clears abandoned `.incomplete-splitfairy-<UUIDv4>` directories under that lock. Never store other data under those names. Check older `.incomplete-*` directories manually after confirming their writers stopped.
 
-Retention keeps snapshots from the seven newest UTC backup dates, including
-legacy dated backups. Multiple snapshots on one date preserve each completed
-copy. Monitor disk usage, incomplete directories and the age of the last
-completed backup. A local copy shares the risks of its host and volume.
+## Snapshot consistency
 
-SQLite and attachment copies happen separately. A concurrent change can
-cause an attachment consistency failure, and reference checks cannot prove
-that independently copied bytes represent the exact same instant. Quiesce
-application writes before a migration or rollback checkpoint. Use a separate
-backup root for the checkpoint, preserve a protected off-volume copy, and
-verify it with an isolated [restore](restore.md). Authenticate and protect the
-archive through trusted storage. Its manifest verifies consistency and
-detects corruption but offers no independent proof of authenticity.
+The worker hashes receipts, photos and stay documents before copying SQLite and again after copying attachments. It compares paths, hashes, sizes and filesystem versions against the staged files and source. A separate SQLite connection reserves the writer slot during database capture and briefly at each boundary. An active writer at those points or a conflicting commit detected by the connection's `data_version` invalidates the run. Other writes can proceed during attachment copying. Schedule backups during quiet periods. Repeated conflicts require investigation and a quiescent retry.
+
+Each completed snapshot has a unique UTC timestamp. The worker verifies SQLite integrity, checks attachment references, records every copied file's size and SHA-256 digest in the format 2 `manifest.json`, then publishes with a directory rename. An interrupted or inconsistent capture cannot replace a completed copy. The manifest detects corruption and offers no independent proof of authenticity.
+
+Retention normally keeps snapshots from the seven newest UTC backup dates, including legacy dated backups. Multiple snapshots on one date preserve each completed copy. A future backup date suspends retention. Monitor the `Backup published, but retention failed` warning separately. Check the system clock, storage capacity and permissions. A retention problem leaves the publication successful and a later run retries pruning.
+
+## Operator checkpoint
+
+Stop application writes, attachment workers and competing migration or maintenance jobs before a migration or rollback checkpoint. Wait for in-flight writes and scheduled backups to finish. Use a separate root, make a protected off-volume copy, and verify an isolated [restore](restore.md) before changing state. Keep writes paused through the migration. Automatic checks detect conflicts during capture. They cannot establish that an earlier interrupted multi-file operation was complete or prevent changes after the checkpoint.
