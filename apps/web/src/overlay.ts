@@ -9,7 +9,7 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
   if(command.action==='delete'){if(index>=0)list.splice(index,1);continue;}
   const updated={...value,version:(index>=0?list[index].version:0)+1};
   if(command.entity==='expense'){
-   try{const old=list[index];updated.allocations=old?.allocations?.length&&sameExpenseSplit(old,value)?old.allocations:value.status==='void'?[]:allocateExpense({total:value.total,payers:value.payers,splits:value.lines.flatMap((l:any)=>l.splits)},next.people);}catch{updated.allocations=[];}
+   try{const old=list[index];updated.allocations=old&&sameExpenseSplit(old,value)?old.allocations??[]:value.status==='void'?[]:allocateExpense({total:value.total,payers:value.payers,splits:value.lines.flatMap((l:any)=>l.splits)},next.people);}catch{updated.allocations=[];}
   }
   if(index<0)list.push(updated);else list[index]=updated;
  }

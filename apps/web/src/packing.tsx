@@ -1,3 +1,4 @@
+import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,Bus,Car,Eye,Lock,Luggage,Package,Pencil,Plane,Plus,TrainFront,Trash2,Users} from 'lucide-react';
 import type {Gear,Transport,Trip,User} from '../../../packages/domain/src/model.js';
@@ -74,7 +75,6 @@ export function parseQuick(input:string){
  return {text:t,quantity:1};
 }
 type Defaults={who:string;only:boolean;via:string};
-const defaultsKey=(tripId:string)=>`splitfairy-pack-${tripId}`;
 
 /** One packing row: tick it, tap the name to rename in place, delete or open everything from there. */
 function PackRow({trip,item,myFamily,groupBy,save,remove,onMore}:{trip:Trip;item:Gear;myFamily:string|null;groupBy:'family'|'transport';save:Save;remove:Remove;onMore:()=>void}){
@@ -106,8 +106,8 @@ export function Packing({trip,user,save,remove,busy}:{trip:Trip;user:User|null|u
  // The signed-in person's family, when their login is linked to a person on the trip.
  const myFamily=trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null;
  // The quick-add choices stick (per trip, on this device), so adding many items is just typing and Enter.
- const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=JSON.parse(localStorage.getItem(defaultsKey(trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {who:myFamily??'',only:false,via:''};});
- const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{localStorage.setItem(defaultsKey(trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
+ const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=trusted()&&JSON.parse(localStorage.getItem(preferenceKey('pack',trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {who:myFamily??'',only:false,via:''};});
+ const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{if(trusted())localStorage.setItem(preferenceKey('pack',trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
  const who=trip.families.some(f=>f.id===defaults.who)?defaults.who:'',via=transport.some(t=>t.id===defaults.via)?defaults.via:'';
  const canBePrivate=!!myFamily&&who===myFamily,only=defaults.only&&canBePrivate;
  const [text,setText]=useState(''),[filter,setFilter]=useState('all'),[groupBy,setGroupBy]=useState<'family'|'transport'>('family');

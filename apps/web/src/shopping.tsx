@@ -1,3 +1,4 @@
+import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,CalendarDays,ChevronDown,Pencil,Plus,ShoppingBasket,ShoppingCart,Users} from 'lucide-react';
 import type {Shopping,Trip} from '../../../packages/domain/src/model.js';
@@ -48,15 +49,14 @@ export function ShoppingItem({trip,item,myFamily,save,onEdit,context,hideBuyer=f
 }
 
 type Defaults={eventId:string;buyer:string};
-const defaultsKey=(tripId:string)=>`splitfairy-shop-${tripId}`;
 type Show='all'|'open'|'ours';
 
 /** The shopping list, full width: quick-add with sticky choices, grouped by meal, and a shopping-trip mode for the store. */
 export function ShoppingList({trip,myFamily,save,remove,busy}:{trip:Trip;myFamily:string|null;save:Save;remove:Remove;busy:boolean}){
  const events=shoppable(trip),mine=trip.families.find(f=>f.id===myFamily);
  // "For" and "Who buys it" stick (per trip, on this device): typing the next item and Enter is all it takes.
- const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=JSON.parse(localStorage.getItem(defaultsKey(trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {eventId:'',buyer:''};});
- const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{localStorage.setItem(defaultsKey(trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
+ const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=trusted()&&JSON.parse(localStorage.getItem(preferenceKey('shop',trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {eventId:'',buyer:''};});
+ const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{if(trusted())localStorage.setItem(preferenceKey('shop',trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
  const eventId=events.some(e=>e.id===defaults.eventId)?defaults.eventId:'',buyer=trip.families.some(f=>f.id===defaults.buyer)?defaults.buyer:'';
  const [text,setText]=useState(''),[show,setShow]=useState<Show>('all'),[storeMode,setStoreMode]=useState(false),[editing,setEditing]=useState<Shopping|null>(null);
  const input=useRef<HTMLInputElement>(null);

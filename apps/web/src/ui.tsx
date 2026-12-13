@@ -21,7 +21,6 @@ import {Packing} from './packing.js';
 import {ExpenseSheet,RepaymentList,RepaymentSheet,canChange} from './money.js';
 import {Loading} from './recovery.js';
 import {overlay} from './overlay.js';
-import {allocateExpense,balances,settle} from '../../../packages/domain/src/accounting.js';
 import type {Command,Event,Expense,Payment,Person,Receipt,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 const blankTrip:Trip={id:'',name:'',start:'',end:'',version:0,archived:false,families:[],people:[],events:[],shopping:[],gear:[],transport:[],stays:[],legs:[],expenses:[],payments:[],receipts:[],activity:[]};
 const ACTIVITY_NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
@@ -34,7 +33,8 @@ export function App(){
  // An admin-made sign-in link ("/login#<token>"): read the token before the URL is tidied up.
  const [magicToken,setMagicToken]=useState<string|null>(()=>location.pathname==='/login'&&/^#[A-Za-z0-9_-]{43}$/.test(location.hash)?location.hash.slice(1):null);
  // Money still owed after the trip ended: shown as urgent everywhere until everyone is square.
- const overdueDays=useMemo(()=>settleStatus(trip,today()).overdueDays,[trip]);
+ const status=useMemo(()=>settleStatus(trip,today()),[trip]);
+ const overdueDays=status.overdueDays;
  // The URL follows the open trip, section and plan day; back and forward restore them.
  const [planDay,setPlanDay]=useState<string|null>(()=>parseRoute(location.pathname)?.day??null);
  const firstRoute=useRef(true),fromHistory=useRef(false),selectedRef=useRef(selected);selectedRef.current=selected;
@@ -67,6 +67,7 @@ export function App(){
    const next=await syncTrip(id);
    if(!current())return;
    setView(next);setOffline(false);
+   if(next.role==='viewer'||next.trip.archived)setModal(m=>m==='scan'||m==='add-choice'?null:m);
    if(takeRejectedPhotos())setMessage('A receipt needs attention. Open People to review or retry it.');
   }catch(error){
    if(!current())return;
@@ -74,7 +75,7 @@ export function App(){
     await lockDevice(db.owner).catch(()=>{});if(!current())return;openAccount('');setUser(null);setSignedOut(true);setView(null);setTrips([]);setModal(null);setNotices([]);
     setMessage('Sign in again to sync your changes.');return;
    }
-   if(error instanceof ApiError&&[403,404].includes(error.status)){
+   if(error instanceof ApiError&&error.tripDenied){
     switchTo(null);setTrips(prev=>prev.filter(t=>t.id!==id));setMessage('You no longer have access to this trip.');
     await forgetTrip(id);return;
    }
@@ -99,7 +100,17 @@ export function App(){
   if(db!==localDb)return;
   setTrips(rows);
   if(trusted()){
-   for(const id of await db.snapshots.toCollection().primaryKeys())if(!rows.some(t=>t.id===id)&&localDb===db)await forgetTrip(id);
+   for(const id of await db.snapshots.toCollection().primaryKeys()){
+    if(localDb!==db||!trusted())return;
+    if(rows.some(t=>t.id===id))continue;
+    // A partial list is not proof of revocation. Hide the snapshot while checking access.
+    await db.snapshots.delete(id);
+    try{await api.trip(id);}
+    catch(error){
+     if(localDb!==db)return;
+     if(error instanceof ApiError&&error.tripDenied)await forgetTrip(id);
+    }
+   }
   }
   if(db!==localDb)return;
   const id=selectedRef.current;
@@ -170,9 +181,12 @@ export function App(){
   setPending(items.length+photos);
  };
  // Quiet saves (a tick that lands a moment later) leave open dialogs, the busy state and the note alone.
- const run=async(command:Command,quiet=false)=>{
-  if(!selected||selected!==trip.id||selected!==selectedRef.current)return;
-  if(view?.role==='viewer'){setMessage('This trip is read-only.');return;}
+ const run=async(command:Command,quiet=false,requireSuccess=false)=>{
+  const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
+  const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);};
+  if(!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable('Reopen the trip to save.');
+  if(view?.role==='viewer'||(trip.archived&&command.entity!=='trip'))return unavailable('This trip is read-only.');
+  if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable('Resolve invalid balances before recording a payment.');
   const id=selected,db=localDb;
   if(!quiet){setBusy(true);setMessage('');}
   try{
@@ -186,12 +200,12 @@ export function App(){
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
    setMessage(error instanceof Error?error.message:'Could not save');
-   if(command.entity==='payment'&&command.action==='save')throw error;
+   if(mustConfirm)throw error;
   }
   finally{if(!quiet)setBusy(false);}
   void refresh(id);
  };
- const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet);
+ const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet,opts?.requireSuccess);
  const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}});
  // Place photos go straight to the server (they are not queued offline like receipts).
  const photoActions:PhotoActions={userId:user?.id??'',organizer:view?.role==='organizer',
@@ -236,7 +250,8 @@ export function App(){
 
  const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const fd=new FormData(e.currentTarget);setBusy(true);try{const t=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');setTrips(await api.trips());await selectTrip(t.id);setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not create trip');}finally{setBusy(false);}};
  const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);setMessage('Invitation sent. They must accept it before they can open this trip.');setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not invite');}finally{setBusy(false);}};
- const projected=useMemo(()=>{try{const ex=trip.expenses.filter(e=>e.status==='posted').map(e=>({...e,allocations:e.allocations.length?e.allocations:allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people)}));const result=balances(trip.families.map(f=>f.id),ex,trip.payments);return {values:result,...settle(result),error:''};}catch(error){return {values:{} as Record<string,number>,transfers:[],optimal:true,error:error instanceof Error?error.message:'Balances could not be calculated'};}},[trip]);
+ const projected={values:status.balances,transfers:status.transfers,optimal:status.optimal,
+  error:status.valid?'':'invalid ledger or missing historical allocations'};
  if(user===undefined)return <Loading label="Gathering your trip…"/>;
  if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());await enter(plain);if(isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsynced changes; they replay once the session is back.
@@ -293,8 +308,14 @@ function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone
  const [files,setFiles]=useState<{id:string;file:File;url:string}[]>([]),[busy,setBusy]=useState(''),[failed,setFailed]=useState(0);
  // Copy the picked files right away: the input is cleared after each pick so the same button can be used again.
  const add=(list:FileList|null)=>{const picked=[...(list??[])].filter(x=>x.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp)$/i.test(x.name)).map(file=>({id:crypto.randomUUID(),file,url:URL.createObjectURL(file)}));if(!picked.length)return;setFailed(0);setFiles(f=>[...f,...picked]);};
- const drop=(id:string)=>setFiles(f=>{const gone=f.find(x=>x.id===id);if(gone)URL.revokeObjectURL(gone.url);return f.filter(x=>x.id!==id);});
- useEffect(()=>()=>{for(const f of files)URL.revokeObjectURL(f.url);},[]);
+ const drop=(id:string)=>setFiles(f=>{return f.filter(x=>x.id!==id);});
+ const previews=useRef(new Set<string>());
+ useEffect(()=>{
+  const current=new Set(files.map(item=>item.url));
+  for(const url of previews.current)if(!current.has(url))URL.revokeObjectURL(url);
+  previews.current=current;
+ },[files]);
+ useEffect(()=>()=>{for(const url of previews.current)URL.revokeObjectURL(url);},[]);
  // Several photos are either one long receipt (top to bottom) or separate receipts.
  const [together,setTogether]=useState(true);
  const one=together&&files.length>1;

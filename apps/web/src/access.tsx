@@ -42,10 +42,10 @@ export function DeviceSettings({view}:{view:TripView}){
     const owner=localStorage.getItem(trustedKey);
     if(owner&&owner!==localDb.owner)throw new Error('The active account changed. Reload this page.');
     const db=localDb;
+    await saveTrip(view,true);
+    if(db!==localDb||localStorage.getItem(trustedKey)!==owner)throw new Error('The active account changed. Reload this page.');
     localStorage.setItem(trustedKey,db.owner);
-    try{await saveTrip(view);}
-    catch(e){if(db===localDb&&trusted())localStorage.removeItem(trustedKey);throw e;}
-    if(db===localDb&&trusted())localStorage.setItem(lastTripKey(),view.trip.id);
+    localStorage.setItem(lastTripKey(),view.trip.id);
    }else{
     await clearOffline(true);
    }

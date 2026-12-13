@@ -65,7 +65,7 @@ export function initialSplit(trip:Trip,people:Person[],split?:Split|null,mode:Sp
  if(split.weights.length)state.people=split.weights.map(w=>w.id);
  // Splits saved before modes existed were shared by trip weights.
  if(!split.mode)state.mode=split.fixed.length?'families':'shares';
- if(state.mode==='shares')state.shares={...state.shares,...Object.fromEntries(split.weights.map(w=>[w.id,plain(w.weight)]))};
+ if(state.mode==='shares')state.shares=Object.fromEntries(people.map(p=>[p.id,plain(weights[p.id]??0)]));
  if(state.mode==='percent')state.percent=Object.fromEntries(split.weights.map(w=>[w.id,plain(weights[w.id])]));
  if(state.mode==='exact')state.exact=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(a)]));
  if(state.mode==='adjust')state.adjust=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(a)]));
@@ -128,14 +128,18 @@ export function SplitEditor({trip,people,total,value,onChange,legend='How is it 
  const compiled=compileSplit(value,people,valid?total:0,trip),shown=preview(trip,compiled,valid?total:0);
  const set=(patch:Partial<SplitState>)=>onChange({...value,...patch});
  const field=(key:'exact'|'percent'|'shares'|'adjust',id:string,v:string)=>set({[key]:{...value[key],[id]:v}});
+ const evenShare=(amount:number,n:number)=>{
+  const low=formatCurrency(Math.floor(amount/n),trip.currency);
+  return amount%n===0?low:low+'–'+formatCurrency(Math.ceil(amount/n),trip.currency);
+ };
  const absolute=Math.abs(valid?total:0),sumCents=(m:Record<string,string>)=>people.reduce((n,p)=>n+(m[p.id]?.trim()?cents(m[p.id])||0:0),0);
  let footer='';
- if(value.mode==='equal'){const n=people.filter(p=>value.people.includes(p.id)).length;footer=n&&valid?`${formatCurrency(Math.round(absolute/n),trip.currency)} per person (${n} ${n===1?'person':'people'})`:`${n} ${n===1?'person':'people'}`;}
+ if(value.mode==='equal'){const n=people.filter(p=>value.people.includes(p.id)).length;footer=n&&valid?`${evenShare(absolute,n)} per person (${n} ${n===1?'person':'people'})`:`${n} ${n===1?'person':'people'}`;}
  if(value.mode==='exact'){const sum=sumCents(value.exact);footer=`${formatCurrency(sum,trip.currency)} of ${formatCurrency(absolute,trip.currency)} · ${formatCurrency(absolute-sum,trip.currency)} left`;}
  if(value.mode==='percent'){const sum=people.reduce((n,p)=>n+(decimal(value.percent[p.id])||0),0);footer=`${plain(sum)}% of 100% · ${plain(100-sum)}% left`;}
  if(value.mode==='shares'){const sum=people.reduce((n,p)=>n+(decimal(value.shares[p.id])||0),0);footer=`${plain(sum)} total share${sum===1?'':'s'}`;}
  if(value.mode==='adjust'){const extra=sumCents(value.adjust);footer=`${formatCurrency(Math.max(0,absolute-extra),trip.currency)} shared equally, ${formatCurrency(extra,trip.currency)} in adjustments`;}
- if(value.mode==='families'){const n=trip.families.filter(f=>value.families.includes(f.id)).length;footer=n&&valid?`${formatCurrency(Math.round(absolute/n),trip.currency)} per family`:`${n} ${n===1?'family':'families'}`;}
+ if(value.mode==='families'){const n=trip.families.filter(f=>value.families.includes(f.id)).length;footer=n&&valid?`${evenShare(absolute,n)} per family`:`${n} ${n===1?'family':'families'}`;}
  const owes=(id:string)=>shown.people[id]!==undefined?<small>{formatCurrency(shown.people[id],trip.currency)}</small>:null;
  // People are listed by family, the way costs are settled; each family shows its total.
  const groups=[...trip.families.map(f=>({id:f.id,name:f.name,members:people.filter(p=>p.familyId===f.id)})),{id:'',name:'Others',members:people.filter(p=>!trip.families.some(f=>f.id===p.familyId))}].filter(g=>g.members.length);

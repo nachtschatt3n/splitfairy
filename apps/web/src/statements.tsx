@@ -1,7 +1,7 @@
 import {useMemo,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Download,Printer} from 'lucide-react';
-import {allocateExpense,balances} from '../../../packages/domain/src/accounting.js';
+import {balances} from '../../../packages/domain/src/accounting.js';
 import type {Currency,Trip} from '../../../packages/domain/src/model.js';
 import {Button,fmt} from './common.js';
 import {formatCurrency} from './currency.js';
@@ -13,12 +13,7 @@ type StatementRow={
 type FamilyStatement={id:string;name:string;balance:number;rows:StatementRow[]};
 
 export function buildStatements(trip:Trip):FamilyStatement[]{
- const posted=trip.expenses.filter(expense=>expense.status==='posted').map(expense=>({
-  ...expense,
-  allocations:expense.allocations.length?expense.allocations:allocateExpense({
-   total:expense.total,payers:expense.payers,splits:expense.lines.flatMap(line=>line.splits),
-  },trip.people),
- }));
+ const posted=trip.expenses.filter(expense=>expense.status==='posted');
  const totals=balances(trip.families.map(family=>family.id),posted,trip.payments);
  const statements=new Map(trip.families.map(family=>[family.id,{
   id:family.id,name:family.name,balance:totals[family.id],rows:[] as StatementRow[],

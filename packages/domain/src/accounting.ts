@@ -2,7 +2,8 @@ import type {Allocation} from './model.js';
 
 export type Weighted = {id:string;weight:number};
 export type Transfer = {from:string;to:string;amount:number};
-const validCents = (n:number) => Number.isSafeInteger(n) && Math.abs(n) <= 100_000_000;
+const maxEntry = 100_000_000;
+const validCents = (n:number) => Number.isSafeInteger(n) && Math.abs(n) <= maxEntry;
 
 function decimalWeight(weight: number) {
   const [mantissa, exponent = '0'] = weight.toString().split('e');
@@ -56,8 +57,14 @@ export function allocateExpense(expense:{total:number;payers:{familyId:string;am
 
 export function balances(families:string[],expenses:{total:number;payers:{familyId:string;amount:number}[];allocations:Allocation[]}[],payments:{from:string;to:string;amount:number}[]):Record<string,number>{
   const out:Record<string,number>=Object.fromEntries(families.map(f=>[f,0]));
-  const add=(id:string,value:number)=>{if(!(id in out)) throw new Error('Unknown family');out[id]+=value;};
+  if(new Set(families).size!==families.length||families.some(id=>!id))throw new Error('Invalid families');
+  const add=(id:string,value:number)=>{
+    if(!Object.hasOwn(out,id))throw new Error('Unknown family');
+    if(!validCents(value)||!Number.isSafeInteger(out[id]+value))throw new Error('Invalid ledger amount');
+    out[id]+=value;
+  };
   for(const expense of expenses){
+    if(!validCents(expense.total)||!expense.payers.length||!Array.isArray(expense.allocations))throw new Error('Invalid expense allocations');
     if(expense.payers.reduce((n,p)=>n+p.amount,0)!==expense.total || expense.allocations.reduce((n,a)=>n+a.amount,0)!==expense.total) throw new Error('Expense does not balance');
     for(const payer of expense.payers) add(payer.familyId,payer.amount);
     for(const allocation of expense.allocations) add(allocation.familyId,-allocation.amount);
@@ -76,7 +83,20 @@ function greedy(input:Record<string,number>):Transfer[]{
 
 export function settle(input:Record<string,number>):{transfers:Transfer[];optimal:boolean}{
   const entries=Object.entries(input).filter(([,n])=>n!==0);
-  if(entries.some(([,n])=>!validCents(n)) || entries.reduce((n,[,v])=>n+v,0)!==0) throw new Error('Balances do not conserve money');
+  if(entries.some(([,n])=>!Number.isSafeInteger(n)) || entries.reduce((n,[,v])=>n+v,0)!==0) throw new Error('Balances do not conserve money');
+  // The payment limit applies per transfer. Aggregated family balances can be larger.
+  if(entries.some(([,n])=>Math.abs(n)>maxEntry)){
+    const transfers:Transfer[]=[];
+    for(const transfer of greedy(input)){
+      let remaining=transfer.amount;
+      while(remaining>0){
+        const amount=Math.min(remaining,maxEntry);
+        transfers.push({...transfer,amount});
+        remaining-=amount;
+      }
+    }
+    return {transfers,optimal:false};
+  }
   if(entries.length>15) return {transfers:greedy(input),optimal:false};
   let best=greedy(input);
   const names=entries.map(([id])=>id);
@@ -93,6 +113,7 @@ export function settle(input:Record<string,number>):{transfers:Transfer[];optima
     for(let i=start+1;i<amounts.length;i++){
       if(amounts[start]*amounts[i]>=0 || seen.has(amounts[i])) continue;
       seen.add(amounts[i]);const before=amounts[i];const amount=Math.abs(amounts[start]);
+      if(amount>maxEntry)continue;
       const from=amounts[start]<0?names[start]:names[i];const to=amounts[start]>0?names[start]:names[i];
       amounts[i]+=amounts[start];path.push({from,to,amount});visit(start+1);path.pop();amounts[i]=before;
       if(before+amounts[start]===0) break;

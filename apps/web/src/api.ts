@@ -1,7 +1,7 @@
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
-export class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
+export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false){super(message);}}
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
 let account='';
 export function bindAccount(id:string){account=id;}
@@ -9,8 +9,14 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
  const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
- const result=await response.json().catch(()=>({error:response.status>=500?'The server could not finish this right now. Please try again in a few minutes.':'Unexpected answer from the server. Please try again.'}));
- if(!response.ok)throw new ApiError(result.error??'Request failed',response.status);
+ if(response.status===204)return undefined as T;
+ const result=await response.json().catch(()=>{throw new ApiError('Unexpected server response. Reconnect and try again.',503);});
+ if(!response.ok){
+  const tripRead=(!init.method||init.method==='GET')&&/^\/trips\/[^/]+$/.test(path);
+  const denied=tripRead&&response.status===403&&(result?.code==='TRIP_ACCESS_DENIED'||(!result?.code&&result?.error==='Access denied'));
+  if(!result||typeof result.error!=='string')throw new ApiError('Unexpected server response. Reconnect and try again.',503);
+  throw new ApiError(result.error,response.status,denied);
+ }
  return result as T;
 }
 const base64=(file:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
