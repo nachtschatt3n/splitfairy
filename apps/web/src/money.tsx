@@ -1,8 +1,10 @@
 import {useState,type FormEvent} from 'react';
+import {allocateExpense} from '../../../packages/domain/src/accounting.js';
+import {parseCents} from './receipt-draft.js';
 import {formatCurrency} from './currency.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
-import type {Expense,Payment,Trip,User} from '../../../packages/domain/src/model.js';
+import {money as validCents,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {Button,Sheet,cents,fmt,money,today,uid,type Remove,type Save} from './common.js';
 
 const CATEGORIES:[Expense['category'],string][]=[['food','Food'],['activity','Activity'],['transport','Transport'],['stay','Stay'],['other','Other']];
@@ -14,27 +16,73 @@ function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].split
 
 export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Trip;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}){
  const split=simpleSplit(expense),singlePayer=expense.payers.length===1;
- const [editing,setEditing]=useState(false),[error,setError]=useState('');
+ const [editing,setEditing]=useState(false);
  const [notes,setNotes]=useState(expense.notes??''),[title,setTitle]=useState(expense.title),[date,setDate]=useState(expense.date),[category,setCategory]=useState(expense.category);
  const [amount,setAmount]=useState(money(Math.abs(expense.total))),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
  const [eventId,setEventId]=useState(split?.eventId??''),[splitState,setSplitState]=useState<SplitState>(()=>initialSplit(trip,trip.people,split));
+ const [originalSplit,setOriginalSplit]=useState(splitState);
+ const [editSplit,setEditSplit]=useState(false),[editPayers,setEditPayers]=useState(!singlePayer);
+ const sign=Math.sign(expense.total)||1,currency=trip.currency??'EUR';
+ const initialContributions=()=>Object.fromEntries(trip.families.map(f=>[f.id,money(sign*paidBy(expense,f.id))]));
+ const [contributions,setContributions]=useState(initialContributions);
+ const startEdit=()=>{
+  setNotes(expense.notes??'');setTitle(expense.title);setDate(expense.date);setCategory(expense.category);
+  setAmount(money(Math.abs(expense.total)));setPayer(expense.payers[0]?.familyId??'');setContributions(initialContributions());
+  const original=initialSplit(trip,trip.people,split);
+  setEventId(split?.eventId??'');setSplitState(original);setOriginalSplit(original);setEditSplit(false);setEditPayers(!singlePayer);
+  setEditing(true);
+ };
+ // Use the same candidate for the inline preview and for the submitted command.
+ const changes=()=>{
+  const parsedAmount=expenseCents(amount);
+  const total=split&&parsedAmount!==null?sign*parsedAmount:expense.total;
+  const splitChanged=editSplit||eventId!==(split?.eventId??'')||(!eventId&&JSON.stringify(splitState)!==JSON.stringify(originalSplit));
+  const recalculate=!!split&&(splitChanged||total!==expense.total);
+  if(split&&(parsedAmount===null||parsedAmount<0||(recalculate&&!parsedAmount)||!validCents.safeParse(total).success))return {error:'Enter a valid amount with at most two decimal places.'};
+  let payersChanged=false;
+  let payers=expense.payers;
+  if(editPayers){
+   const entered:Expense['payers']=[];
+   for(const family of trip.families){
+    const field=contributions[family.id]?.trim();
+    const value=field?expenseCents(field):0;
+    if(value===null||!validCents.safeParse(value).success)return {error:'Enter each contribution with at most two decimal places.'};
+    const paid=sign*value;
+    if(paid)entered.push({familyId:family.id,amount:paid});
+    if(paid!==paidBy(expense,family.id))payersChanged=true;
+   }
+   if(payersChanged)payers=entered;
+  }else if(payer!==expense.payers[0].familyId||total!==expense.total){
+   payersChanged=true;
+   payers=[{familyId:payer,amount:total}];
+  }
+  if((payersChanged||total!==expense.total)&&(!payers.length||payers.reduce((n,row)=>n+row.amount,0)!==total))return {error:`Payer contributions must add up to ${formatCurrency(Math.abs(total),currency)}.`};
+  if(!recalculate)return {total,payers,lines:expense.lines,allocations:expense.allocations,changed:payersChanged};
+  const event=trip.events.find(item=>item.id===eventId);
+  if(eventId&&!event?.participants.length)return {error:'Choose a plan that has participants.'};
+  const compiled=event?{weights:event.participants,fixed:[],personFixed:[]}:compileSplit(splitState,trip.people,total,trip);
+  if('error' in compiled)return {error:compiled.error};
+  const nextSplit={...compiled,amount:total,eventId:event?.id??null,eventVersion:event?.version};
+  const original=expense.lines[0].splits[0];
+  const sameSplit=original.amount===nextSplit.amount&&original.eventId===nextSplit.eventId&&original.eventVersion===nextSplit.eventVersion
+   &&original.mode===('mode' in nextSplit?nextSplit.mode:undefined)&&JSON.stringify(original.weights)===JSON.stringify(nextSplit.weights)
+   &&JSON.stringify(original.fixed)===JSON.stringify(nextSplit.fixed)&&JSON.stringify(original.personFixed??[])===JSON.stringify(nextSplit.personFixed);
+  if(sameSplit)return {total,payers,lines:expense.lines,allocations:expense.allocations,changed:payersChanged};
+  try{
+   const allocations=allocateExpense({total,payers,splits:[nextSplit]},trip.people);
+   return {total,payers,allocations,lines:[{...expense.lines[0],amount:total,splits:[nextSplit]}],changed:true};
+  }catch(error){return {error:error instanceof Error?error.message:'Could not recalculate the split.'};}
+ };
+ const candidate=editing?changes():null;
  // Who in each family owes what (family-level amounts, e.g. "by family", have no person).
  const perPerson=trip.people.map(p=>({name:p.name,familyId:p.familyId,amount:expense.allocations.filter(a=>a.personId===p.id).reduce((n,a)=>n+a.amount,0)})).filter(p=>p.amount);
- const shares=trip.families.map(f=>({id:f.id,amount:expense.allocations.filter(a=>a.familyId===f.id).reduce((n,a)=>n+a.amount,0)})).filter(s=>s.amount);
+ const shares=trip.families.map(f=>({id:f.id,amount:shareOf(expense,f.id)})).filter(s=>s.amount);
  const submit=async(e:FormEvent)=>{
-  e.preventDefault();setError('');
-  const sign=Math.sign(expense.total)||1;let next:Expense={...expense,title:title.trim()||expense.title,date,category,notes:notes.trim()};
-  if(split){
-   const total=cents(amount)*sign;if(!Number.isSafeInteger(total)||!total){setError('Enter a valid amount.');return;}
-   const ev=trip.events.find(x=>x.id===eventId);
-   const compiled=ev?{weights:ev.participants,fixed:[],personFixed:[],mode:undefined}:compileSplit(splitState,trip.people,total,trip);
-   if('error' in compiled){setError(compiled.error);return;}if(ev&&!ev.participants.length){setError('Nobody has joined that plan yet.');return;}
-   const payers=singlePayer?[{familyId:payer,amount:total}]:expense.payers;
-   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError('Several families paid this one; keep the amount or void it and add it again.');return;}
-   next={...next,total,payers,lines:[{...expense.lines[0],label:next.title,amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}]};
-  }else if(singlePayer)next={...next,payers:[{familyId:payer,amount:expense.total}]};
-  const {allocations:_a,authorId:_b,...value}=next;
-  await save('expense',value,expense);onClose();
+  e.preventDefault();
+  if(!candidate||'error' in candidate)return;
+  const {allocations:_a,authorId:_b,...value}=expense;
+  await save('expense',{...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
+   total:candidate.total,payers:candidate.payers,lines:candidate.lines},expense);onClose();
  };
  const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await save('expense',{...value,status},expense);onClose();};
  return <Sheet title={expense.title} eyebrow={expense.status==='void'?'Voided expense':'Expense'} onClose={onClose}>
@@ -44,7 +92,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
    {expense.lines.length>1&&<div className="detail-block"><h3>Items</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s).replace(/^./,c=>c.toUpperCase())).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>Who pays what</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
    {editable?<div className="sheet-actions">
-    {expense.status!=='void'&&<Button onClick={()=>setEditing(true)}><Pencil size={16}/> Edit</Button>}
+    {expense.status!=='void'&&<Button onClick={startEdit}><Pencil size={16}/> Edit</Button>}
     {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(`Void ${expense.title}? It leaves the balances but stays in the history, and you can restore it.`))void setStatus('void');}}>Void expense</Button>
      :<Button disabled={busy} onClick={()=>void setStatus('posted')}><RotateCcw size={16}/> Restore expense</Button>}
    </div>:<p className="helper">Only the person who added it or an organizer can change it.</p>}
@@ -53,15 +101,45 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
    <div className="form-row"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Category<select value={category} onChange={e=>setCategory(e.target.value as Expense['category'])}>{CATEGORIES.map(([c,l])=><option key={c} value={c}>{l}</option>)}</select></label></div>
    <label>Notes (optional)<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Tip included, paid by card"/></label>
    {split&&<label>Amount in {trip.currency??'EUR'}{expense.total<0?' (refund)':''}<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>}
-   {singlePayer&&<label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
+   {editPayers?<fieldset className="split-editor"><legend>Payer contributions</legend>
+    {trip.families.map(f=><label key={f.id}>{f.name} paid in {currency}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
+   </fieldset>:<><label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+    {trip.families.length>1&&<Button kind="ghost" onClick={()=>{setContributions({...initialContributions(),[expense.payers[0].familyId]:'',[payer]:amount});setEditPayers(true);}}>Edit payer contributions</Button>}</>}
    {split&&<><label>For<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">General expense</option>{trip.events.map(x=><option key={x.id} value={x.id} disabled={!x.participants.length}>{x.title} · {fmt(x.date)}</option>)}</select></label>
-    {!eventId&&<SplitEditor trip={trip} people={trip.people} total={(Math.sign(expense.total)||1)*(amount.trim()?cents(amount):0)} value={splitState} onChange={setSplitState}/>}</>}
+    {eventId?<Button kind="ghost" onClick={()=>setEditSplit(true)}>Use current plan participants</Button>:<>
+     <SplitEditor trip={trip} people={trip.people} total={sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
+     <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>Use current trip shares</Button>
+    </>}</>}
    {!split&&<p className="helper">{expense.receiptIds.length?'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.':'This expense has several items. To change their split, void it and add it again.'}</p>}
-   {error&&<p className="form-error" role="alert">{error}</p>}
-   <Button type="submit" disabled={busy}>Save changes <ArrowRight size={17}/></Button>
+   {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
+   {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
+   <Button type="submit" disabled={busy||!candidate||'error' in candidate}>Save changes <ArrowRight size={17}/></Button>
    <Button kind="ghost" onClick={()=>setEditing(false)}>Cancel</Button>
   </form>}
  </Sheet>;
+}
+
+const expenseCents=(value:string)=>parseCents(value.trim().replace(/^(-?)([.,])/,(match,sign,separator)=>`${sign}0${separator}`));
+
+type PayerAmounts=Pick<Expense,'payers'>;
+type AllocatedAmounts=Pick<Expense,'allocations'>;
+const paidBy=(data:PayerAmounts,id:string)=>data.payers.filter(row=>row.familyId===id).reduce((n,row)=>n+row.amount,0);
+const shareOf=(data:AllocatedAmounts,id:string)=>data.allocations.filter(row=>row.familyId===id).reduce((n,row)=>n+row.amount,0);
+const personShare=(data:AllocatedAmounts,id:string)=>data.allocations.filter(row=>row.personId===id).reduce((n,row)=>n+row.amount,0);
+
+function ExpenseChangePreview({trip,before,after}:{trip:Trip;before:Expense;after:Pick<Expense,'total'|'payers'|'allocations'>}){
+ const format=(value:number)=>formatCurrency(value,trip.currency);
+ const families=trip.families.map(f=>({family:f,paid:paidBy(before,f.id),newPaid:paidBy(after,f.id),share:shareOf(before,f.id),newShare:shareOf(after,f.id)}))
+  .filter(row=>row.paid!==row.newPaid||row.share!==row.newShare);
+ const people=trip.people.map(person=>({person,share:personShare(before,person.id),newShare:personShare(after,person.id)})).filter(row=>row.share!==row.newShare);
+ return <section className="detail-block" aria-label="Preview changes" aria-live="polite">
+  <h3>Preview changes</h3>
+  {before.total!==after.total&&<p>Total {format(before.total)} → {format(after.total)}</p>}
+  {families.map(({family,paid,newPaid,share,newShare})=><div className="detail-row" key={family.id}><span>{family.name}
+   {paid!==newPaid&&<small>Paid {format(paid)} → {format(newPaid)}</small>}{share!==newShare&&<small>Share {format(share)} → {format(newShare)}</small>}</span></div>)}
+  {people.map(({person,share,newShare})=><div className="detail-row" key={person.id}><span>{person.name}<small>Share {format(share)} → {format(newShare)}</small></span></div>)}
+  {!families.length&&!people.length&&<p>No amounts change with this split.</p>}
+ </section>;
 }
 
 export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{trip:Trip;payment?:Payment;preset?:{from:string;to:string;amount:number};save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
