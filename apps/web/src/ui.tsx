@@ -183,7 +183,7 @@ export function App(){
  // Quiet saves (a tick that lands a moment later) leave open dialogs, the busy state and the note alone.
  const run=async(command:Command,quiet=false,requireSuccess=false)=>{
   const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
-  const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);};
+  const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);return false;};
   if(!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable('Reopen the trip to save.');
   if(view?.role==='viewer'||(trip.archived&&command.entity!=='trip'))return unavailable('This trip is read-only.');
   if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable('Resolve invalid balances before recording a payment.');
@@ -193,17 +193,19 @@ export function App(){
    if(trusted()){await queue(id,command);await showLocal(id);}
    else{
     const next=await api.command(id,command);
-    if(db!==localDb||selectedRef.current!==id)return;
+    if(db!==localDb||selectedRef.current!==id)return false;
     setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
    }
+   if(db!==localDb||selectedRef.current!==id)return false;
    if(!quiet||offline)setMessage(offline?'Saved on this device. It will sync when you reconnect.':'Saved.');
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
    setMessage(error instanceof Error?error.message:'Could not save');
    if(mustConfirm)throw error;
+   void refresh(id);return false;
   }
   finally{if(!quiet)setBusy(false);}
-  void refresh(id);
+  void refresh(id);return true;
  };
  const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet,opts?.requireSuccess);
  const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}});
@@ -275,7 +277,7 @@ function Today({incomplete,trip,projected,onAdd,onTab,overdueDays=0}: {incomplet
  const cover=trip.photos?.[0];
  return <>{overdueDays>0&&<button type="button" className="urgent-banner as-button" onClick={()=>onTab('balances')}><AlertTriangle size={22} aria-hidden="true"/><div><strong>Settle up: overdue {overdueDays} day{overdueDays===1?'':'s'}</strong><p>{projected.transfers.map(t=>`${trip.families.find(f=>f.id===t.from)?.name??'A family'} owes ${trip.families.find(f=>f.id===t.to)?.name??'another family'} ${formatCurrency(t.amount,trip.currency)}`).join(' · ')}</p></div><ArrowRight size={18} aria-hidden="true"/></button>}<div className={cover?'hero-banner with-photo':'hero-banner'}><div><span className="eyebrow">The trip at a glance</span><h2>More moments.<br/>Less money math.</h2><p>Everything your group needs, all in one sunny place.</p><Button onClick={()=>onAdd('add-choice')}> <Plus size={18}/> Add something</Button></div>{cover?<div className="hero-photo"><img src={photoUrl(trip.id,cover.id)} alt={`${trip.stays?.find(x=>x.id===cover.stayId)?.name??trip.events.find(x=>x.id===cover.eventId)?.title??trip.name}`}/></div>:<div className="hero-graphic"><div className="hero-sun"/><div className="hero-plate"><LogoMark size={47}/></div><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/></div>}</div><div className="stat-grid"><div className="stat"><span><CalendarDays size={18}/> Coming up</span><strong>{coming.length}</strong><small>planned moments</small></div><button type="button" className="stat as-button" onClick={()=>onTab('shopping')} aria-label={`Shopping list: ${due} things to buy`}><span><ShoppingBasket size={18}/> On the list</span><strong>{due}</strong><small>things to buy</small></button><button type="button" className="stat as-button" onClick={()=>onTab('expenses')} aria-label={`Receipts to review: ${pending.length}`}><span><ReceiptText size={18}/> Needs a look</span><strong>{pending.length}</strong><small>receipts to review</small></button></div><div className="two-column"><section className="card"><div className="card-head"><h2>Up next</h2><button className="text-button" onClick={()=>onTab('plan')}>See the plan <ArrowRight size={15}/></button></div>{coming.length?coming.map(e=><div className="list-row" key={e.id}><span className="list-icon"><CalendarDays size={19}/></span><div><strong>{e.title}</strong><small>{fmt(e.date)} · {e.kind}</small></div><span className="row-tail">{joiningLabel(e,trip)}</span></div>):<Empty icon={<CalendarDays/>} heading="A blank canvas" body="Add the first meal or activity and get the trip rolling." action={<Button kind="secondary" onClick={()=>onTab('plan')}>Plan something</Button>}/>}</section><section className="card"><div className="card-head"><h2>Money made simple</h2><button className="text-button" onClick={()=>onTab('balances')}>View balances <ArrowRight size={15}/></button></div>{projected.error?<p>Balances unavailable</p>:incomplete?<p>Balances are provisional. Check receipts and sync before settling.</p>:projected.transfers.length?projected.transfers.slice(0,3).map((t,i)=><div className="list-row" key={i}><span className="list-icon peach"><Wallet size={19}/></span><div><strong>{trip.families.find(f=>f.id===t.from)?.name??'Family'} pays {trip.families.find(f=>f.id===t.to)?.name??'Family'}</strong><small>Suggested settlement</small></div><b className="row-amount">{formatCurrency(t.amount,trip.currency)}</b></div>):<Empty icon={<Wallet/>} heading="All square for now" body="Once the group adds expenses, suggested repayments appear here."/>}</section></div></>;
 }
-function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueDays=0}:{incomplete:boolean;overdueDays?:number;trip:Trip;remove:(entity:Command['entity'],old:{id:string;version:number})=>Promise<void>;user:User|null|undefined;role:string;projected:{error?:string;values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};save:import('./common.js').Save;busy:boolean}){
+function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueDays=0}:{incomplete:boolean;overdueDays?:number;trip:Trip;remove:import('./common.js').Remove;user:User|null|undefined;role:string;projected:{error?:string;values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};save:import('./common.js').Save;busy:boolean}){
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??'Unknown family';
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
  const [sheet,setSheet]=useState<{payment?:Payment;preset?:{from:string;to:string;amount:number}}|null>(null);

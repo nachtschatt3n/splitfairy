@@ -20,13 +20,13 @@ function TransportSheet({trip,transport,save,remove,busy,onClose}:{trip:Trip;tra
  const update=(k:Transport['kind'],f:string)=>{setKind(k);setFamilyId(f);if(!typed)setName(suggest(k,f));};
  const loads=transport?(trip.gear??[]).filter(i=>i.transportId===transport.id).length:0;
  return <Sheet title={transport?`Edit ${transport.name}`:'Add a car or flight'} eyebrow="How things travel" onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;await save('transport',{id:transport?.id??uid(),name:name.trim(),kind,familyId:familyId||null,note:note.trim(),version:transport?.version??0},transport);onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await save('transport',{id:transport?.id??uid(),name:name.trim(),kind,familyId:familyId||null,note:note.trim(),version:transport?.version??0},transport))return;onClose();}}>
    <div className="form-row"><label>Type<select value={kind} onChange={e=>update(e.target.value as Transport['kind'],familyId)}>{KINDS.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
     <label>Whose (optional)<select value={familyId} onChange={e=>update(kind,e.target.value)}><option value="">Shared</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
    <label>Name<input value={name} onChange={e=>{setName(e.target.value);setTyped(true);}} placeholder="Uhl car" required/></label>
    <label>Note (optional)<input value={note} onChange={e=>setNote(e.target.value)} placeholder={kind==='plane'?'2 checked bags, 23 kg each':'Roof box, 5 seats'}/></label>
    <Button type="submit" disabled={busy}>{transport?'Save changes':'Add'} <ArrowRight size={17}/></Button>
-   {transport&&<Button kind="delete" disabled={busy} onClick={async()=>{if(loads&&!window.confirm(`${loads} item${loads===1?'':'s'} travel in ${transport.name}. Remove it anyway? The items stay on the list.`))return;await remove('transport',transport);onClose();}}>Remove</Button>}
+   {transport&&<Button kind="delete" disabled={busy} onClick={async()=>{if(loads&&!window.confirm(`${loads} item${loads===1?'':'s'} travel in ${transport.name}. Remove it anyway? The items stay on the list.`))return;if(!await remove('transport',transport))return;onClose();}}>Remove</Button>}
   </form>
  </Sheet>;
 }
@@ -35,7 +35,7 @@ function GearSheet({trip,item,myFamily,save,remove,busy,onClose}:{trip:Trip;item
  const [text,setText]=useState(item.text),[quantity,setQuantity]=useState(String(item.quantity)),[familyId,setFamilyId]=useState(item.familyId??''),[route,setRoute]=useState<string[]>(routeOf(item)),[note,setNote]=useState(item.note),[packed,setPacked]=useState(item.packed);
  const [privateItem,setPrivateItem]=useState(item.visibility==='family');
  return <Sheet title="Packing item" eyebrow="Who brings what" onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;await save('gear',{...item,text:text.trim(),quantity:Math.min(99,Math.max(1,Math.round(Number(quantity))||1)),familyId:familyId||null,route,transportId:route[0]??null,note:note.trim(),packed,visibility:privateItem&&familyId&&familyId===myFamily?'family':'everyone'},item);onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;if(!await save('gear',{...item,text:text.trim(),quantity:Math.min(99,Math.max(1,Math.round(Number(quantity))||1)),familyId:familyId||null,route,transportId:route[0]??null,note:note.trim(),packed,visibility:privateItem&&familyId&&familyId===myFamily?'family':'everyone'},item))return;onClose();}}>
    <label>Item<input value={text} onChange={e=>setText(e.target.value)} autoFocus required/></label>
    <div className="form-row"><label>How many<input type="number" min={1} max={99} inputMode="numeric" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
     <label>Who brings it<select value={familyId} onChange={e=>setFamilyId(e.target.value)}><option value="">Undecided</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
@@ -44,7 +44,7 @@ function GearSheet({trip,item,myFamily,save,remove,busy,onClose}:{trip:Trip;item
    {myFamily&&familyId===myFamily&&<label className="check-label"><input type="checkbox" checked={privateItem} onChange={e=>setPrivateItem(e.target.checked)}/> Only visible to {familyName(trip,myFamily)}</label>}
    <label className="check-label"><input type="checkbox" checked={packed} onChange={e=>setPacked(e.target.checked)}/> Packed</label>
    <Button type="submit" disabled={busy}>Save changes <ArrowRight size={17}/></Button>
-   <Button kind="delete" disabled={busy} onClick={async()=>{await remove('gear',item);onClose();}}>Delete item</Button>
+   <Button kind="delete" disabled={busy} onClick={async()=>{if(!await remove('gear',item))return;onClose();}}>Delete item</Button>
   </form>
  </Sheet>;
 }
@@ -82,7 +82,7 @@ function PackRow({trip,item,myFamily,groupBy,save,remove,onMore}:{trip:Trip;item
  const vehicles=routeOf(item).map(id=>(trip.transport??[]).find(t=>t.id===id)?.name).filter(Boolean).join(' → ');
  const meta=[groupBy==='transport'?familyName(trip,item.familyId)||'Nobody yet':'',vehicles,item.note].filter(Boolean).join(' · ');
  const t=useTick(item.id,item.packed,(_,packed)=>save('gear',{...item,packed},item,{quiet:true}));
- const commit=async()=>{const next=parseQuick(draft);setEditing(false);if(next.text&&(next.text!==item.text||next.quantity!==item.quantity))await save('gear',{...item,text:next.text,quantity:next.quantity},item);};
+ const commit=async()=>{const next=parseQuick(draft);setEditing(false);if(next.text&&(next.text!==item.text||next.quantity!==item.quantity))if(!await save('gear',{...item,text:next.text,quantity:next.quantity},item))setEditing(true);};
  if(editing)return <div className="pack-row editing">
   <input aria-label={`Rename ${item.text}`} value={draft} autoFocus onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void commit();}if(e.key==='Escape')setEditing(false);}} onBlur={e=>{if(!e.currentTarget.parentElement?.contains(e.relatedTarget as Node))void commit();}}/>
   {/* Pressing these must not blur the field first (Safari), or the rename would save and close before the tap lands. */}
@@ -115,7 +115,7 @@ export function Packing({trip,user,save,remove,busy}:{trip:Trip;user:User|null|u
  const input=useRef<HTMLInputElement>(null);
  // Clear first: typing the next item while this one saves must not be wiped. Focus stays for the next one.
  const add=async(e:FormEvent)=>{e.preventDefault();const {text:value,quantity}=parseQuick(text);if(!value)return;setText('');input.current?.focus();
-  await save('gear',{id:uid(),text:value,quantity,familyId:who||null,route:via?[via]:[],transportId:via||null,note:'',packed:false,visibility:only?'family':'everyone',version:0});};
+  if(!await save('gear',{id:uid(),text:value,quantity,familyId:who||null,route:via?[via]:[],transportId:via||null,note:'',packed:false,visibility:only?'family':'everyone',version:0}))setText(current=>current||text);};
  const inGroup=(i:Gear,id:string|null)=>groupBy==='family'?(i.familyId??null)===id:id===null?!routeOf(i).length:routeOf(i).includes(id);
  const buckets=groupBy==='family'?[...trip.families.map(f=>({id:f.id as string|null,name:f.name,kind:undefined as Transport['kind']|undefined})),{id:null,name:'Not decided yet',kind:undefined}]
   :[...transport.map(t=>({id:t.id as string|null,name:t.name,kind:t.kind as Transport['kind']|undefined})),{id:null,name:'No transport yet',kind:undefined}];

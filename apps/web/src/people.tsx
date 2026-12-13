@@ -36,12 +36,12 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   const clean=name.trim();if(!clean){setError('Give the person a name.');return;}
   let familyId=target;
   // Commands replay in order, so the new wallet exists before the person who joins it.
-  if(target===NEW_FAMILY){if(!familyName.trim()){setError('Name the new family.');return;}familyId=uid();await save('family',{id:familyId,name:familyName.trim(),solo:false,version:0});}
+  if(target===NEW_FAMILY){if(!familyName.trim()){setError('Name the new family.');return;}familyId=uid();if(!await save('family',{id:familyId,name:familyName.trim(),solo:false,version:0}))return;}
   else if(target===ON_OWN){
-   if(oldFamily?.solo){familyId=oldFamily.id;if(oldFamily.name!==clean)await save('family',{...oldFamily,name:clean},oldFamily);}
-   else{familyId=uid();await save('family',{id:familyId,name:clean,solo:true,version:0});}
+   if(oldFamily?.solo){familyId=oldFamily.id;if(oldFamily.name!==clean)if(!await save('family',{...oldFamily,name:clean},oldFamily))return;}
+   else{familyId=uid();if(!await save('family',{id:familyId,name:clean,solo:true,version:0}))return;}
   }
-  await save('person',{id:editing?.id??uid(),name:clean,familyId,weight:Number(weight),email:email.trim(),version:editing?.version??0},editing);
+  if(!await save('person',{id:editing?.id??uid(),name:clean,familyId,weight:Number(weight),email:email.trim(),version:editing?.version??0},editing))return;
   // Someone who leaves their own wallet does not leave an empty one behind.
   if(oldFamily?.solo&&familyId!==oldFamily.id)await remove('family',oldFamily);
   onClose();
@@ -57,7 +57,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   try{
    for(const ev of trip.events.filter(x=>x.participants.some(p=>p.id===editing.id)))await save('event',{...ev,participants:ev.participants.filter(p=>p.id!==editing.id)},ev,{requireSuccess:true});
   }catch(error){setError(error instanceof Error?error.message:'Could not update the plans.');return;}
-  await remove('person',editing);if(oldFamily?.solo)await remove('family',oldFamily);onClose();
+  if(!await remove('person',editing))return;if(oldFamily?.solo)await remove('family',oldFamily);onClose();
  };
  const weightOptions=WEIGHTS.some(([v])=>v===weight)?WEIGHTS:[...WEIGHTS,[weight,`Custom · ${weight}`] as [string,string]];
  return <Sheet title={editing?`Edit ${editing.name}`:'Add a person'} eyebrow="People" onClose={onClose}>
@@ -84,11 +84,11 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
  const [name,setName]=useState(family?.name??'');
  const empty=!!family&&!trip.people.some(p=>p.familyId===family.id);
  return <Sheet title={family?`Edit ${family.name}`:'Add a family'} eyebrow="People" onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;await save('family',family?{...family,name:name.trim()}:{id:uid(),name:name.trim(),solo:false,version:0},family);onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await save('family',family?{...family,name:name.trim()}:{id:uid(),name:name.trim(),solo:false,version:0},family))return;onClose();}}>
    <label>Family name<input value={name} onChange={e=>setName(e.target.value)} placeholder="The Millers" autoFocus required/></label>
    <p className="helper">Add the people after creating the family. Costs are settled per family.</p>
    <Button type="submit" disabled={busy}>{family?'Save':'Add family'} <ArrowRight size={17}/></Button>
-   {family&&(empty?<Button kind="delete" onClick={async()=>{if(!window.confirm(`Delete ${family.name}?`))return;await remove('family',family);onClose();}} disabled={busy}>Delete family</Button>:<p className="helper">To delete this family, move or remove its people first.</p>)}
+   {family&&(empty?<Button kind="delete" onClick={async()=>{if(!window.confirm(`Delete ${family.name}?`))return;if(!await remove('family',family))return;onClose();}} disabled={busy}>Delete family</Button>:<p className="helper">To delete this family, move or remove its people first.</p>)}
   </form>
  </Sheet>;
 }
@@ -99,7 +99,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
  return <Sheet title="Trip settings" eyebrow={trip.name} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}await save('trip',{name:name.trim()||trip.name,start,end,theme},trip);onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}if(!await save('trip',{name:name.trim()||trip.name,start,end,theme},trip))return;onClose();}}>
    <label>Trip name<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>First day<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Last day<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
    <p className="helper">Trip currency is {trip.currency??'EUR'}.</p>
@@ -112,7 +112,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
    <h3>{trip.archived?'Archived':'Archive'}</h3>
    <p>{trip.archived?'This trip is read-only. Unarchive it to make changes again.':'When the trip is over and settled, archive it. It becomes read-only and stays in everyone’s history.'}</p>
    {!trip.archived&&!settlement.valid?<p role="alert">Review the ledger before archiving.</p>:!trip.archived&&openRepayments>0?<p className="helper">Settle up first: {openRepayments} repayment{openRepayments===1?' is':'s are'} still open. A trip can be archived once everyone is square.</p>
-    :<Button kind="secondary" disabled={busy} onClick={async()=>{await save('trip',{archived:!trip.archived},trip);onClose();}}>{trip.archived?'Unarchive trip':'Archive trip'}</Button>}
+    :<Button kind="secondary" disabled={busy} onClick={async()=>{if(!await save('trip',{archived:!trip.archived},trip))return;onClose();}}>{trip.archived?'Unarchive trip':'Archive trip'}</Button>}
    <label className="check-label"><input type="checkbox" checked={!trip.remindersOff} disabled={busy} onChange={e=>void save('trip',{reminders:e.target.checked},trip)}/> Weekly settle-up reminders by email after the trip, until everyone is square</label>
   </div>
   <div className="settings-block">

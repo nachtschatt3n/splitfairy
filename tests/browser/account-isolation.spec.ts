@@ -219,3 +219,71 @@ for (const status of [403, 404, 503]) {
     await expect.poll(() => readLocalRecords(page, 'outbox')).toBe(0);
   });
 }
+
+test('review regression C16 another tab sees trust only after successful snapshot persistence',async({page,context})=>{
+ const otherTab=await context.newPage();
+ for(const tab of [page,otherTab]){
+  await setup(tab);
+  await tab.getByRole('button',{name:'People & settings'}).click();
+ }
+ const toggle=(tab:Page)=>tab.getByRole('checkbox',{name:/Allow offline access/});
+ await toggle(page).click();await expect(toggle(page)).not.toBeChecked();
+ await expect(toggle(otherTab)).not.toBeChecked();
+ await page.evaluate(()=>{
+  const put=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(...args:Parameters<typeof put>){
+   if(this.name==='snapshots'){
+    IDBObjectStore.prototype.put=put;
+    throw new DOMException('Snapshot full','QuotaExceededError');
+   }
+   return put.apply(this,args);
+  };
+ });
+ await toggle(page).click();
+ await expect(page.getByRole('alert')).toContainText('Snapshot full');
+ await expect(toggle(otherTab)).not.toBeChecked();
+ expect(await readLocalRecords(page,'snapshots')).toBe(0);
+ await toggle(page).click();await expect(toggle(page)).toBeChecked();
+ await expect(toggle(otherTab)).toBeChecked();
+ expect(await readLocalRecords(page,'snapshots')).toBe(1);
+});
+
+test('review regression C17 dependent edits keep order through a second tab, clock rollback and reload',async({page,context})=>{
+ const second=await context.newPage();
+ for(const tab of [page,second]){
+  await tab.route('**/queue-test',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}));
+  await tab.goto('/queue-test');
+ }
+ const edit=(tab:Page,id:string,version:number)=>tab.evaluate(async({id,version})=>{
+  const path='/apps/web/src/offline.ts';
+  const client=await import(path);
+  client.openAccount('sequence');
+  localStorage.setItem(client.trustedKey,'sequence');
+  Date.now=()=>1800000000000-version*100000;
+  await client.queue('shared',{mutationId:id,entity:'family',action:'save',expectedVersion:version,value:{id:'family',name:id}});
+  return (await client.pendingFor('shared')).map((row:{id:string})=>row.id);
+ },{id,version});
+ expect(await edit(page,'z',0)).toEqual(['z']);
+ expect(await edit(second,'b',1)).toEqual(['z','b']);
+ await page.reload();
+ expect(await edit(page,'a',2)).toEqual(['z','b','a']);
+ expect(await edit(second,'b',1)).toEqual(['z','b','a']);
+});
+
+test('review regression D07 a shared device retains the family editor after a refused write',async({page})=>{
+ const state=await setup(page);
+ await page.getByRole('button',{name:'People & settings'}).click();
+ const toggle=page.getByRole('checkbox',{name:/Allow offline access/});
+ await toggle.click();
+ await expect(toggle).not.toBeChecked();
+ state.commandStatus=503;
+ await page.getByRole('button',{name:'Add family',exact:true}).click();
+ const editor=page.getByRole('dialog');
+ await editor.getByLabel('Family name').fill('Visiting relatives');
+ const reply=page.waitForResponse(r=>r.url().endsWith('/commands')&&r.status()===503);
+ await editor.getByRole('button',{name:'Add family'}).click();
+ await reply;
+ await expect(editor.getByRole('button',{name:'Add family'})).toBeEnabled();
+ await expect(editor.getByLabel('Family name')).toHaveValue('Visiting relatives');
+ expect(await readLocalRecords(page,'outbox')).toBe(0);
+});

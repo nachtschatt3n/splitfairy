@@ -99,7 +99,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   }catch(error){setError(error instanceof Error?error.message:'Could not save your stay.');}
   finally{submitting.current=false;}
  };
- const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;await remove('stay',stay);onClose();};
+ const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;if(!await remove('stay',stay))return;onClose();};
  return <Sheet title={stay?`Edit ${stay.name}`:'Add a stay'} eyebrow="Where you sleep" onClose={onClose} onDelete={stay?()=>void del():undefined} deleteLabel={stay?`Remove ${stay.name}`:undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>Name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Casa das Dunas" autoFocus required/></label>
@@ -150,10 +150,10 @@ export function LegSheet({trip,leg,day,save,remove,busy,onClose}:{trip:Trip;leg?
   if(`${arriveDate}${arriveTime||'99:99'}`<`${departDate}${departTime||'00:00'}`){setError('Arrival must be after departure.');return;}
   if(isPlane&&flightNo.trim()&&!parseFlight(flightNo)){setError('Use a flight number like LH 1172.');return;}
   let id=transportId;
-  if(id==='__new'){if(!newName.trim()){setError('Name the car or flight, for example “Uhl car”.');return;}id=uid();await save('transport',{id,name:newName.trim(),kind:newKind,familyId:null,note:'',version:0});}
-  await save('leg',{id:leg?.id??uid(),transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():'',version:leg?.version??0},leg);onClose();
+  if(id==='__new'){if(!newName.trim()){setError('Name the car or flight, for example “Uhl car”.');return;}id=uid();if(!await save('transport',{id,name:newName.trim(),kind:newKind,familyId:null,note:'',version:0}))return;}
+  if(!await save('leg',{id:leg?.id??uid(),transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():'',version:leg?.version??0},leg))return;onClose();
  };
- const del=async()=>{if(!leg||!window.confirm(`Remove the travel ${leg.from} → ${leg.to}?`))return;await remove('leg',leg);onClose();};
+ const del=async()=>{if(!leg||!window.confirm(`Remove the travel ${leg.from} → ${leg.to}?`))return;if(!await remove('leg',leg))return;onClose();};
  return <Sheet title={leg?'Edit travel':'Add travel'} eyebrow="On the way" onClose={onClose} onDelete={leg?()=>void del():undefined} deleteLabel={leg?'Remove this travel':undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>Car or flight<select value={transportId} onChange={e=>setTransportId(e.target.value)}>{transport.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}<option value="__new">A new car or flight…</option></select></label>

@@ -44,14 +44,14 @@ function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{tr
   if(MEALS.includes(kind)&&recipeUrl.trim()&&!/^https?:\/\/\S+\.\S+/.test(recipeUrl.trim())){setError('Paste the full recipe link, starting with https://');return;}
   // Weights come from the people's current share; existing expenses keep the split they were posted with.
   const participants=trip.people.filter(p=>joining.includes(p.id)).map(p=>({id:p.id,weight:p.weight}));
-  await save('event',{id:event?.id??uid(),title:title.trim(),kind,date,time,owner:owner.trim(),notes:notes.trim(),address:kind==='restaurant'?address.trim():'',recipeUrl:MEALS.includes(kind)?recipeUrl.trim():'',participants,version:event?.version??0},event);
+  if(!await save('event',{id:event?.id??uid(),title:title.trim(),kind,date,time,owner:owner.trim(),notes:notes.trim(),address:kind==='restaurant'?address.trim():'',recipeUrl:MEALS.includes(kind)?recipeUrl.trim():'',participants,version:event?.version??0},event))return;
   onClose();
  };
  const linked=event?trip.expenses.filter(x=>x.status!=='void'&&x.lines.some(l=>l.splits.some(sp=>sp.eventId===event.id))).length:0;
  const blockedWhy=`${linked} expense${linked===1?' is':'s are'} split on this plan, so it cannot be deleted. Void or edit ${linked===1?'it':'them'} first.`;
  // From the header too: when expenses hold it back, show why instead of deleting.
  const del=async()=>{if(!event)return;if(linked){const why=document.getElementById('plan-delete-why');why?.scrollIntoView({block:'center',behavior:'smooth'});why?.classList.add('flash');return;}
-  if(!window.confirm(`Delete ${event.title}? Its shopping items stay on the general list.`))return;await remove('event',event);onClose();};
+  if(!window.confirm(`Delete ${event.title}? Its shopping items stay on the general list.`))return;if(!await remove('event',event))return;onClose();};
  const toggle=(id:string)=>setJoining(j=>j.includes(id)?j.filter(x=>x!==id):[...j,id]);
  return <Sheet title={event?`Edit ${event.title}`:'Plan a meal or activity'} eyebrow="The plan" onClose={onClose} onDelete={event?()=>void del():undefined} deleteLabel={event?`Delete ${event.title}`:undefined}>
   <form className="form-stack" onSubmit={submit}>
@@ -77,9 +77,9 @@ function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{tr
  </Sheet>;
 }
 
-function QuickAdd({placeholder,label,onAdd,busy}:{placeholder:string;label:string;onAdd:(text:string)=>Promise<void>;busy:boolean}){
+function QuickAdd({placeholder,label,onAdd,busy}:{placeholder:string;label:string;onAdd:(text:string)=>Promise<boolean>;busy:boolean}){
  const [text,setText]=useState('');
- return <form className="quick-add" onSubmit={async e=>{e.preventDefault();const value=text.trim();if(!value)return;setText('');await onAdd(value);}}>
+ return <form className="quick-add" onSubmit={async e=>{e.preventDefault();const value=text.trim();if(!value)return;setText('');if(!await onAdd(value))setText(current=>current||text);}}>
   <input aria-label={label} value={text} onChange={e=>setText(e.target.value)} placeholder={placeholder}/>
   <Button type="submit" kind="secondary" disabled={!text.trim()} label="Add"><Plus size={17}/></Button>
  </form>;

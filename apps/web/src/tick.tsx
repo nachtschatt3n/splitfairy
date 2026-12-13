@@ -7,7 +7,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
  */
 const SETTLE=5000;
 
-type Commit=(id:string,done:boolean)=>Promise<void>;
+type Commit=(id:string,done:boolean)=>Promise<boolean>;
 type Tick={held:(id:string)=>boolean;flashing:(id:string)=>boolean;arriving:(id:string)=>boolean;shown:(id:string,actual:boolean)=>boolean;tick:(id:string,next:boolean,commit:Commit)=>void};
 const TickContext=createContext<Tick|null>(null);
 
