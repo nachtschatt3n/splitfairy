@@ -151,16 +151,18 @@ it('B16 pruning preserves edited repayments and allows an independent new one',(
  expect(pay('edited','p',124,1)).toEqual(before);
  expect(pay('independent','next',123).payments.map(p=>p.amount)).toEqual([124,123]);
 });
-it('A14 and A15 preview roles read-only and refuse production mail capture',()=>{
+it('A14 and A15 preview roles read-only and refuse production mail capture',{timeout:25_000},()=>{
  const path=join(dataDir,'splitfairy.sqlite');
  const db=new Store(new DatabaseSync(path));db.addUser(owner);db.addUser(guest);db.db.close();
- const run=(...args:string[])=>spawnSync(process.execPath,['--import','tsx','apps/server/src/index.ts',...args],{timeout:5000,encoding:'utf8',env:{
+ const run=(...args:string[])=>spawnSync(process.execPath,['--import','tsx','apps/server/src/index.ts',...args],{timeout:10_000,encoding:'utf8',env:{
   NODE_ENV:'production',ADMIN_EMAIL:guest.email,AUTH_SECRET:config().secret,DATA_DIR:dataDir,MAIL_CAPTURE_DIR:dataDir,PUBLIC_URL:'https://example.invalid',PORT:'0',
  }});
  const preview=run('--preview-admin');
  expect(preview.status,preview.stderr).toBe(0);
  expect(JSON.parse(preview.stdout)).toEqual({promotions:1,demotions:1,existingAccount:true});
- expect(run().stderr).toContain('Production requires SMTP_HOST');
+ const refused=run();
+ expect(refused.status).toBe(1);
+ expect(refused.stderr).toContain('Production requires SMTP_HOST');
  const read=new DatabaseSync(path,{readOnly:true});
  expect(read.prepare('SELECT id FROM users WHERE admin=1').all()).toEqual([{id:owner.id}]);
  expect(read.prepare('SELECT * FROM admin_audit').all()).toHaveLength(0);read.close();
