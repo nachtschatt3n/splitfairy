@@ -21,8 +21,11 @@ async function mount(page:Page,options:{trusted?:boolean;manual?:boolean}={}){
   const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
   let data:any={ok:true};
   if(path.endsWith('/me'))data=user;
-  else if(path.endsWith('/trips')&&method==='GET')data=[{id:trip.id,name:trip.name,start:trip.start,end:trip.end,archived:false}];
-  else if(path.endsWith('/trips/t'))data={trip,role:'organizer',members:[{email:user.email,role:'organizer'}]};
+  else if(path.endsWith('/trips')&&method==='GET')data=trip.revoked?[]:[{id:trip.id,name:trip.name,start:trip.start,end:trip.end,archived:false}];
+  else if(path.endsWith('/trips/t')){
+   if(trip.revoked)return route.fulfill({status:403,json:{error:'Access denied'}});
+   data={trip,role:'organizer',members:[{email:user.email,role:'organizer'}]};
+  }
   else if(path.endsWith('/receipts/r1/manual')){
    trip.receipts[0].status='review';trip.receipts[0].version++;
    data={trip,role:'organizer'};
@@ -126,11 +129,31 @@ test('turning off personal-device access removes receipt drafts',async({page})=>
  await dialog.getByRole('button',{name:'Close',exact:true}).click();
  await page.getByRole('button',{name:'People & settings'}).click();
  const setting=page.getByLabel('Allow offline access on this personal device');
- await setting.uncheck();
+ await setting.click();
  await expect(setting).not.toBeChecked();
- await setting.check();
+ await setting.click();
  await expect(setting).toBeChecked();
  await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Coop');
+});
+
+
+test('a revoked trip loses its local review drafts',async({page})=>{
+ const trip=await mount(page);
+ await page.getByRole('button',{name:'Expenses'}).click();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ const dialog=page.getByRole('dialog');
+ await dialog.getByLabel('Name',{exact:true}).fill('Unsaved review');
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();
+ // Reopen first to establish that this draft was actually stored.
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Unsaved review');
+ trip.revoked=true;
+ await page.reload();
+ await expect(page.getByRole('region',{name:'Your trips'})).toBeVisible();
+ trip.revoked=false;
+ await page.goto('/trips/t/spend');
  await page.getByRole('button',{name:'Review',exact:true}).click();
  await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Coop');
 });
