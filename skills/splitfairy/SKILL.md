@@ -18,23 +18,23 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 | MCP tool | What it does |
 |---|---|
 | `list_trips` | Trips you belong to, with ids and links |
-| `get_trip` | Everything in a trip plus your role; read ids from here |
-| `create_trip` / `update_trip` / `delete_trip` | Trip name, dates, theme, archive; delete needs `confirm: true` |
+| `get_trip` | Trip data visible to your account, including currency and your role. Read ids from here. |
+| `create_trip` / `update_trip` / `delete_trip` | Trip name, dates, theme and archive status. Choose `EUR` or `USD` at creation. Deletion requires `confirm: true`. |
 | `save_item` | Create (no `id`) or partially update (with `id`) a family, person, event, shopping, gear, transport, stay, leg, expense or payment |
 | `delete_item` | Remove an item; expenses are voided instead (restorable) |
 | `add_expense` | Add a cost with a split: `families` (default), `equal`, `shares`, `exact`, `percent`, `adjust`; or `plan_id` to split among a plan's participants |
-| `get_balances` | Balance per family and the fewest repayments to settle |
-| `invite_member` | Let someone sign in to the trip (organizers) |
+| `get_balances` | Family balances and suggested repayments in the trip currency. Check `optimal` before calling the transfer count minimal. |
+| `invite_member` | Send a seven-day invitation as an organizer. The recipient must sign in and accept it. |
 
 ## Working rules
 
 1. Start with `list_trips`, pick the trip (ask if several match), then `get_trip` once to learn ids of families, people, plans and vehicles. Refer to people and families by name when talking to the user.
-2. Money: tools take euros (`amount_eur`); stored amounts and REST use **cents**. Refunds are negative.
+2. Read the trip currency first. For `add_expense`, use only `amount_eur` on EUR trips or only `amount_usd` on USD trips. These fields and exact or adjustment split values use whole currency units and decimals. REST ledger amounts use integer cents. Refunds are negative.
 3. Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). A stay's `to` is the check-out day.
 4. Before deleting, voiding, archiving or changing someone else's expense, say what will happen and get a yes. Voided expenses can be restored by saving `status: "posted"`.
-5. Only organizers can change trip settings, members and other people's expenses; a 403 means "ask an organizer".
+5. Viewers have read-only access. Organizers manage trip settings, invitations and roles. Members can change their own expenses. On a 403, stop that operation and check the account’s trip access with the organizer.
 6. After changes, give the user the app link to check, e.g. `/trips/<id>/spend`.
-7. Packing items can be private to a family (`visibility: "family"`): you only see and can change private items of your own family, and only create them for it. Once a trip has ended, open repayments are overdue: say so, and note the trip cannot be archived until settled.
+7. Respect family visibility for packing items. Before settling, ask the group to sync their devices and check outstanding receipts. Record repayments after families make them. An outstanding balance prevents archiving.
 
 ## Common tasks (MCP)
 
@@ -50,10 +50,10 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 API="${SPLITFAIRY_URL:-https://splitfairy.uhl.cool}/api/v1"; AUTH="Authorization: Bearer $SPLITFAIRY_PAT"
 curl -s -H "$AUTH" "$API/trips"                                # list trips
 curl -s -H "$AUTH" "$API/trips/$TRIP"                          # {trip, role}
-curl -s -H "$AUTH" "$API/trips/$TRIP/settlement"               # {balances, transfers} in cents
-curl -s -H "$AUTH" -H 'content-type: application/json' -X POST "$API/trips" -d '{"name":"Algarve","start":"2026-10-01","end":"2026-10-08"}'
+curl -s -H "$AUTH" "$API/trips/$TRIP/settlement"               # {currency, balances, transfers, optimal}, amounts in cents
+curl -s -H "$AUTH" -H 'content-type: application/json' -X POST "$API/trips" -d '{"name":"Algarve","start":"2026-10-01","end":"2026-10-08","currency":"EUR"}'
 ```
 
 Every change to a trip is one command: `POST $API/trips/$TRIP/commands` with
 `{"mutationId":"<new uuid>","entity":"<entity>","action":"save"|"delete","expectedVersion":<current item version, 0 when new>,"value":{...full item, "version":<same>}}`.
-Entities: `family, person, event, shopping, gear, transport, stay, leg, expense, payment, trip`. Read the current item from `GET /trips/$TRIP` first and send the whole item back with your changes; a 409 means someone changed it meanwhile, so re-read and retry. Expenses need `payers` and `lines[].splits[]` summing to `total` (cents); prefer the MCP `add_expense` tool, or copy the shape of an existing expense.
+Entities include `family, person, event, shopping, gear, transport, stay, leg, expense, payment, trip`. Read the current item from `GET /trips/$TRIP` and send the full updated value. If the connection drops before you receive a reply, retry the same request with the same mutation ID. On a 409, re-read and review the current and proposed values before sending a new command. Expense payer and split totals must reconcile to `total` in cents. Prefer MCP `add_expense` or use the shape of an existing expense. Read prior versions at `GET /trips/$TRIP/expenses/$EXPENSE/revisions`.

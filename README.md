@@ -21,22 +21,22 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 
 ## What it does
 
-- **Families and people.** Add families, people who travel on their own, and kids. Everyone has a share of costs: an adult pays a full share, a child half, a baby nothing, or any custom weight. Adults can get an email invitation and sign in; children don't need an account.
+- **Families and people.** Add families, people who travel on their own, and kids. Everyone has a share of costs: an adult pays a full share, a child half, a baby nothing, or any custom weight. Invite people who need access separately from the traveler list.
 - **Plan the days.** Each day is a timeline: breakfasts, dinners and activities with an optional time and notes, who joins and who organizes. Each meal has its own shopping items. Restaurants get an address (looked up on OpenStreetMap) and their bill instead of a shopping list. Meals can have a recipe link and a photo of the dish.
 - **Getting there and where you sleep.** Add flights (with the flight number, shown with the airline's colours) and car drives with times and who travels, and stays with address, check-in and check-out, and who is staying. They show up on the day's timeline, with a map link and what each vehicle carries. A booking cost, with who paid, becomes an expense split among the people staying, and stays editable from the stay. On a wide screen, the whole trip is laid out at a glance.
-- **Photos of the places.** Anyone on the trip can add photos of a stay. They show on the day's timeline, open full size, and the first one becomes the trip's cover.
+- **Photos of the places.** Members and organizers can add photos of a stay. They show on the day's timeline, open full size, and the first one becomes the trip's cover.
 - **Lists: shopping and packing.** Both live under one Lists tab, with a switch that shows how much is still open on each. The shopping list is shared and grouped by meal. Each item says which family buys it, or that anyone can. Add items quickly: type and press Enter; the meal and the buyer stay set. Filter by what anyone can buy or what your family buys, and claim an item with "We'll buy it". At the store, **Shopping trip** shows only what you or anyone still need to buy, with big checkboxes, and keeps what you ticked in the basket to undo. The plan and the overview show a short summary that opens the list.
 - **Packing and equipment.** Who brings the tent, the grill, the travel cot, and in which car or on which flight does it travel? Every item belongs to a family or waits for someone to take it, can travel in one car or flight or several in a row ("Weber plane → Silva car"), and gets ticked off when it's packed. The list can be grouped by family or by transport. Add items quickly: type and press Enter, again and again; who brings it, the car or flight, and whether only your family sees it stay set. Tap an item to rename it, or delete it right there. Personal items (underwear, meds) can be private to your family.
 - **Expenses.** Add what you paid in seconds, for a meal, an activity or everyone. Split it equally, by exact amounts, percentages, shares or adjustments, or equally per family; it also handles refunds and several payers. The Spend page shows the total, a breakdown by category, and every expense by day.
-- **Receipt scanning.** Take a photo. A private vision model (via [Ollama](https://ollama.com)) reads the items, and you check them next to the photo. Assign each item to a meal, an activity or everyone. Nothing counts until the items add up to the receipt total and a person confirms.
-- **Fair balances.** Costs are split by each person's share to the cent and rolled up per family. Settle up suggests the smallest number of payments. Splitfairy records repayments; it never moves money.
+- **Receipt scanning.** Take a photo and review the items suggested by your configured [Ollama](https://ollama.com) model. If extraction fails, enter the items and total by hand beside the saved image. Assign each item to a meal, an activity or everyone, and confirm once the items reconcile.
+- **Fair balances.** Costs are split by each person's share to the cent and rolled up per family. Review expense history, download the trip ledger as CSV and print family statements. Settle up suggests repayments once the ledger is ready. Families make the transfers themselves and record them in Splitfairy.
 - **Nobody forgets to pay back.** Once a trip is over, families who still owe get a friendly reminder email every week until everyone is square; overdue amounts are marked in the app, and a trip can only be archived when it is settled.
 - **Your date and time style.** Dates as 03.10.26 and 24-hour times by default; switch to written dates or 12-hour times in People & settings.
 - **A look for every trip.** Pick Coast, Alpine, City, Countryside or Classic when you create the trip; the whole app follows it, in light and dark mode.
 - **AI assistants.** Create a personal access token and let Claude, Codex or OpenClaw plan and split through MCP (`/mcp`) or the REST API; a ready-made [skill](skills/splitfairy/SKILL.md) is included. See [AI assistants](docs/ai-assistants.md).
 - **Clean links.** Every trip, section and plan day has its own URL (`/trips/<id>/plan/2026-10-03`), and the browser's back and forward buttons work, closing sheets too.
-- **Works offline.** Edits and receipt photos are kept on the phone and sync when you're back online. Install it to the home screen like an app.
-- **Private by design.** Sign-in with a six-digit email code, no passwords. By default only people who are in a trip can sign in (added to a family with their email, or invited by an organizer); the admin can open sign-up for everyone. When a sign-in email does not arrive, the admin can create a single-use sign-in link and send it themselves. Everything runs in one container on your own server.
+- **Works offline on personal devices.** Enable personal-device storage to keep trip snapshots, edits, receipt photos and receipt review drafts in that account's browser storage. Pending uploads and edits sync when the app is open and connected. Install it to the home screen like an app.
+- **Private by design.** Sign in with a six-digit email code. Organizers invite people and manage their roles in People & settings. An invitation expires in seven days and must be accepted in the app. Adding a person to the traveler list is separate from granting trip access. The administrator can open sign-up or issue single-use sign-in links.
 
 <p align="center">
 <img src="docs/screenshots/desktop-plan.png" width="820" alt="The plan on a desktop: stays, travel and plans across the whole trip, and the day's timeline">
@@ -56,7 +56,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 1. Every person has a **share**, for example 1 for adults and 0.5 for children. A family's share of a cost is the sum of its members' shares among the people taking part.
 2. An expense is split among the people it's for: everyone, the people joining a meal or activity, or a selection. A scanned receipt is split **item by item**, so the sunscreen can go to everyone while the dinner groceries go only to the people eating.
 3. When you create a trip, choose euros (EUR) or US dollars (USD). Existing trips use EUR. Each trip keeps its chosen currency for expenses, receipt review and repayments. Amounts are stored in whole cents, and leftover cents are distributed deterministically so every expense adds up exactly. Splitfairy does no currency conversion.
-4. **Balances** are per family: what they paid minus their share, plus repayments. **Settle up** finds the minimum number of transfers for groups of up to 15 wallets, and a clearly labelled simplified plan beyond that.
+4. **Balances** are per family: what they paid minus their share, plus outgoing repayments and minus incoming repayments. **Settle up** seeks the minimum number of transfers for groups of up to 15 wallets and labels a plan as simplified when the search exceeds its budget or the group is larger.
 5. Nothing is silently lost. Expenses are voided instead of deleted and can be restored, and every change to an expense is kept as a revision. A trip with money in it can only be archived, not deleted.
 
 ## Self-hosting
@@ -73,21 +73,22 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   ghcr.io/nachtschatt3n/splitfairy:v0.2.0
 ```
 
-Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first, creates trips and invites everyone else by adding their email to a person.
+Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.
 
 | Variable | Purpose |
 |---|---|
 | `ADMIN_EMAIL` | The only address that can sign in before anyone is invited; creates trips. |
 | `AUTH_SECRET` | Random string, at least 32 characters. Signs sign-in codes. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail for sign-in codes and invitations. `SMTP_SECURE=false` means STARTTLS on 587, `true` means TLS on 465. |
-| `SIGNUP_OPEN` | `true` lets anyone sign up with an email code (default `false`: only people in a trip). The admin can change it later under People & settings. |
+| `SIGNUP_OPEN` | `true` lets anyone sign up with an email code. The default allows the administrator, current trip members and people with eligible invitations. The admin can change it under People & settings. |
 | `PUBLIC_URL` | Public address used in reminder emails, e.g. `https://splitfairy.example.com`. Without it, the last address the app was reached at is used. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipts. Without it, everything except receipt scanning works. |
-| `DATA_DIR` | Where SQLite and receipt photos live (`/data` in the image). |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Use manual review if the model fails. |
+| `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
+| `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
 
-**Storage.** Keep one replica on block storage. SQLite in WAL mode needs real file locking, so don't use NFS or SMB. The app writes a consistent backup of the database, receipts and photos to `/data/backups/YYYY-MM-DD` every night at 03:00 (Europe/Berlin) and keeps seven. Copy them off the volume as well. To restore, stop the app, copy `splitfairy.sqlite`, `receipts/` and `photos/` back into `/data`, and start it.
+**Storage.** Keep one replica on block storage with SQLite WAL file locking. The server publishes a timestamped backup of SQLite and attachments each day from 01:00 Europe/Berlin and keeps the seven newest backup dates. Keep a protected copy off the volume and verify a recovery in an isolated data directory. See the [backup](docs/operations/backup.md) and [restore](docs/operations/restore.md) runbooks.
 
 **Health.** `/healthz` reports that the process is up and `/readyz` that the database answers. The server shuts down cleanly on `SIGTERM`.
 
@@ -120,7 +121,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Only invited email addresses can sign in. Receipt photos go only to the Ollama endpoint you configure. Offline changes stay in the browser until they sync, and signing out asks before discarding anything unsynced. Splitfairy uses English and records expenses and repayments in the trip’s currency. Bank transfers and currency conversion are outside its scope.
+Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Confirmed sign-out clears the current account's saved data and warns about unsynced work. Splitfairy uses English and records expenses and repayments in the trip’s currency. Families handle bank transfers and any currency conversion separately.
 
 ## License
 

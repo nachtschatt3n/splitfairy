@@ -3,7 +3,7 @@
 | Term | Meaning |
 | --- | --- |
 | Account | Authenticated application identity associated with an email address. |
-| Trip membership | Active grant to a trip with organizer or member role. An invitation can precede the grant. |
+| Trip membership | Active grant to a trip with organizer, member or viewer role. A recipient can accept an invitation to get the corresponding grant. |
 | Participant | Traveler represented by a person record. A participant can share in plans or expenses without having an account. |
 | Family | Settlement wallet for one or more participants. A solo traveler can have their own wallet. |
 | Weight | Relative share used to divide a split among participants. |
