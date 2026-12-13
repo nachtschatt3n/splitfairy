@@ -73,3 +73,11 @@ export RELEASE_REVOKED_DIGESTS="$(cat revocations.json)"
 ```
 
 Use the current protected revocation list for `revocations.json`. Set `VERIFIER_SHA` to the trusted checkout SHA and `TESTED_DIGEST` to the verified smoke artifact digest. Set `GITHUB_SHA`, `GITHUB_REF_NAME`, `GITHUB_REPOSITORY_ID` and `IMAGE_DIGEST` independently to the expected commit, version tag, numeric repository ID and digest. Set `GITHUB_REF_TYPE=tag` and `GITHUB_REF=refs/tags/<version>` with the full tag name including the initial `v`. Run `npm run release:gate` from the trusted checkout. This local command checks the envelope only. Set the protected environment secret `RELEASE_EVIDENCE` to the envelope for this release. Clear it after use. A status file edit grants no approval. If any signed value changes, repeat the review and collect all three signatures again. Tagging still requires explicit authorization.
+
+## Hosted configuration to check before release
+
+Use GitHub's rules API for both branches and inspect the active tag rulesets. Require a pull request, resolved conversations, and current GitHub Actions checks named `verify` and `image` on main. Protect both main and test against deletion and force pushes. Normal pushes to test continue through the test workflow. Only administrators may create version tags. Block updates and deletions even by administrators.
+
+Inspect `release` in GitHub Environments. Only tags matching `v*` should be eligible. Disable administrator bypass and self-review. With a single maintainer as the only reviewer, releases started by that maintainer must wait for an independent reviewer to be assigned. Check independence from the change authors separately. Never test this by publishing a real version.
+
+The image job resolves the running container's image ID after its smoke test, verifies the scanner archive checksum and fails on any high or critical Trivy finding. A failed scan blocks test publication and main digest evidence. Investigate medium, low and unknown findings separately.

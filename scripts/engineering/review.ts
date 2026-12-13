@@ -60,7 +60,7 @@ function openCode(){
     provider:{'opencode-go':{options:{apiKey:'{env:OPENCODE_GO_API_KEY}'}}},
     share:'disabled',autoupdate:false,
   }),{mode:0o600})
-  check(run('opencode',['--version']).trim()==='2.1.2')
+  check(['2.1.2','opencode v2.1.2'].includes(run('opencode',['--version']).trim()))
   const events=run('opencode',['run','--standalone','-m',goModel,'--format','json'],prompt).trim().split('\n').map(parse)
   const session=events[0]?.sessionID
   check(text(session)&&/^[\w-]+$/.test(session)&&events[0]?.type==='step_start'&&

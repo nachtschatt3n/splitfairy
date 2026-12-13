@@ -72,9 +72,9 @@ it('pins OpenCode Go, verifies the session receipt and never falls back on a blo
     {type:'step_finish',sessionID:'s1',part:{reason:'stop'}},
   ]
   const receipt = {info:{id:'s1'},messages:[{info:{role:'assistant',providerID:'opencode-go',modelID:'deepseek-v4.1-flash',finish:'stop',time:{completed:1}},parts:[{type:'text',text:'review'}]}]}
-  const setup = (lines:string,exported=receipt) => mock('opencode',`
+  const setup = (lines:string,exported=receipt,version='2.1.2') => mock('opencode',`
 case "$1" in
- --version) echo 2.1.2;;
+ --version) echo "${version}";;
  run) cat opencode.json >> ${trace}; cat >> ${trace}; echo '${lines}';;
  export) echo '${JSON.stringify(exported)}';;
  *) exit 1;;
@@ -84,6 +84,10 @@ esac`)
   const result=run('opencode-go')
   expect(result.status,result.stderr).toBe(0)
   expect(JSON.parse(result.stdout).metadata).toMatchObject({model,usageStatus:'unavailable'})
+  setup(lines.join('\n'),receipt,'opencode v2.1.2')
+  expect(run('opencode-go').status).toBe(0)
+  setup(lines.join('\n'),receipt,'opencode v2.1.20')
+  expect(run('opencode-go').status).toBe(1)
   const text=readFileSync(trace,'utf8')
   expect(text).toContain('run --standalone -m '+model+' --format json')
   expect(text).toContain('"permission":{"*":"deny"}')

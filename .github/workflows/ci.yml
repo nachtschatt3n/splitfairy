@@ -41,7 +41,7 @@ jobs:
         run: npx playwright install chromium webkit firefox
       - name: Install browser system libraries
         run: npx playwright install-deps chromium webkit firefox
-      # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium) and desktop.
+      # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium), Android Chromium and desktop.
       - run: npx playwright test --reporter=list
   image:
     # Build and smoke-test alongside verify. Only a green test push can get a Flux test tag.
@@ -94,6 +94,17 @@ jobs:
           docker exec splitfairy node dist/server/scripts/backup.js
           docker stop -t 10 splitfairy
           test "$(docker inspect -f '{{.State.ExitCode}}' splitfairy)" = 0
+      - name: Reject high and critical vulnerabilities in the smoke-tested runtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          tested=$(docker inspect --format '{{.Image}}' splitfairy)
+          [[ "$tested" =~ ^sha256:[a-f0-9]{64}$ ]]
+          curl --fail --silent --show-error --location --retry 3 -o trivy.tar.gz \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
+          tar -xzf trivy.tar.gz trivy
+          ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$tested"
       - name: Record the digest exercised by this successful smoke test
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
