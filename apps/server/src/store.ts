@@ -3,7 +3,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {sameExpenseSplit,ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
@@ -54,6 +54,7 @@ export class Store{
   CREATE TABLE IF NOT EXISTS settle_reminders(trip_id TEXT NOT NULL,family_id TEXT NOT NULL,last_sent TEXT NOT NULL,PRIMARY KEY(trip_id,family_id));
   CREATE TABLE IF NOT EXISTS access_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,prefix TEXT NOT NULL,created_at TEXT NOT NULL,last_used_at TEXT);
   CREATE TABLE IF NOT EXISTS mutations(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,user_id TEXT NOT NULL,created INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS repayment_mutations(id TEXT PRIMARY KEY REFERENCES mutations(id) ON DELETE CASCADE,digest TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS auth_throttle(email TEXT PRIMARY KEY,window_start INTEGER NOT NULL,requests INTEGER NOT NULL,failures INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));`);
  }
@@ -77,6 +78,18 @@ export class Store{
  createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('Unsupported currency');if(!user.admin&&!openSignup)throw new AccessError();if(!name.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start) throw new InputError('Name and valid dates required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');return trip;}
  role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row||!ROLES.includes(row.role))throw new AccessError();return row.role;}
  getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return readTrip(row.data);}
+ expenseRevisions(user:User,tripId:string,expenseId:string){
+  const trip=this.getTrip(user,tripId);
+  if(!trip.expenses.some(e=>e.id===expenseId))throw new AccessError();
+  const revisions=this.db.prepare(`SELECT r.data,r.changed_at,u.name
+   FROM expense_revisions r LEFT JOIN users u ON u.id=r.changed_by
+   WHERE r.trip_id=? AND r.expense_id=? ORDER BY r.version DESC`).all(tripId,expenseId);
+  return revisions.map(row=>({expense:JSON.parse(String(row.data)) as Expense,changedAt:row.changed_at,changedBy:row.name??'Former member'}));
+ }
+ private recordRevision(tripId:string,expense:Expense,actor:User){
+  this.db.prepare('INSERT INTO expense_revisions(trip_id,expense_id,version,data,changed_at,changed_by) VALUES(?,?,?,?,?,?)')
+   .run(tripId,expense.id,expense.version,JSON.stringify(expense),new Date().toISOString(),actor.id);
+ }
  listTrips(user:User):Trip[]{
   const rows=this.db.prepare("SELECT data FROM trips WHERE id IN (SELECT trip_id FROM memberships WHERE email=? AND role IN ('organizer','member','viewer'))").all(user.email.toLowerCase()) as {data:string}[];
   return rows.map(row=>readTrip(row.data));
@@ -307,8 +320,14 @@ export class Store{
   this.db.exec('BEGIN IMMEDIATE');
   try{
    const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
-   const prior=this.db.prepare('SELECT user_id,trip_id FROM mutations WHERE id=?').get(command.mutationId) as {user_id:string;trip_id:string}|undefined;
-   if(prior){if(prior.user_id!==actor.id||prior.trip_id!==tripId)throw new ConflictError('Mutation ID reused');this.db.exec('COMMIT');return trip;}
+   const paymentDigest=command.entity==='payment'?tokenHash(JSON.stringify([
+    command.action,command.expectedVersion,command.action==='save'?paymentSchema.parse(command.value):(command.value as Payment)?.id,
+   ])):null;
+   const prior=this.db.prepare('SELECT user_id,trip_id,digest FROM mutations LEFT JOIN repayment_mutations USING(id) WHERE id=?').get(command.mutationId);
+   if(prior){
+    if(prior.user_id!==actor.id||prior.trip_id!==tripId||prior.digest!==paymentDigest)throw new ConflictError('Mutation ID reused');
+    this.db.exec('COMMIT');return trip;
+   }
    if(trip.archived&&command.entity!=='trip')throw new InputError('Trip is archived');
    if(command.entity==='trip'){
     if(command.expectedVersion!==trip.version)throw new ConflictError();
@@ -352,7 +371,7 @@ export class Store{
      if(command.entity==='transport'&&(trip.legs??[]).some(l=>l.transportId===value.id))throw new InputError('Travel legs still use this car or flight');
      if(command.entity==='event'&&trip.expenses.some(e=>e.status!=='void'&&e.lines.some(l=>l.splits.some(s=>s.eventId===value.id))))throw new InputError('Event is linked to an expense');
      // Voided expenses do not hold a plan back; they keep their split as a general one.
-     if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed)e.version++;}
+     if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){if(!changed)this.recordRevision(tripId,e,actor);sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed)e.version++;}
      list.splice(index,1);
      if(command.entity==='event')for(const item of trip.shopping)if(item.eventId===value.id){item.eventId=null;item.version++;}
      if(command.entity==='stay')trip.photos=(trip.photos??[]).filter(p=>p.stayId!==value.id);
@@ -428,7 +447,7 @@ export class Store{
         const next=e.status==='void'?{status:'review' as const,expenseId:null}:{status:'posted' as const,expenseId:e.id};
         if(receipt.status!==next.status||receipt.expenseId!==next.expenseId){Object.assign(receipt,next);receipt.version++;}
        }
-       if(old)this.db.prepare('INSERT INTO expense_revisions(trip_id,expense_id,version,data,changed_at,changed_by) VALUES(?,?,?,?,?,?)').run(tripId,old.id,old.version,JSON.stringify(old),new Date().toISOString(),actor.id);
+       if(old)this.recordRevision(tripId,old,actor);
        parsed={...e,allocations,authorId:old?.authorId??actor.id};break;
       }
       case 'payment':{
@@ -442,7 +461,9 @@ export class Store{
    }
    trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${command.action} ${command.entity}`});trip.activity=trip.activity.slice(0,300);
    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);
-   this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());this.db.exec('COMMIT');return trip;
+   this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());
+   if(paymentDigest)this.db.prepare('INSERT INTO repayment_mutations(id,digest) VALUES(?,?)').run(command.mutationId,paymentDigest);
+   this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
 }

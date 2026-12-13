@@ -1,4 +1,5 @@
-import type {Command,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
 export class ApiError extends Error{constructor(message:string,public status:number){super(message);}}
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
@@ -32,6 +33,7 @@ export const api={
  trips:()=>request<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>('/trips'),
  createTrip:(name:string,start:string,end:string,theme?:string,currency?:Currency)=>request<Trip>('/trips',{method:'POST',body:JSON.stringify({name,start,end,theme,currency})}),
  trip:(id:string)=>request<TripView>(`/trips/${id}`),
+ revisions:(tripId:string,expenseId:string)=>request<ExpenseRevision[]>(`/trips/${encodeURIComponent(tripId)}/expenses/${encodeURIComponent(expenseId)}/revisions`),
  command:(id:string,command:Command,owner=account)=>request<TripView>(`/trips/${id}/commands`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify(command)}),
  invitations:()=>request<Invitation[]>('/invites'),
  respond:(id:string,action:'accept'|'decline')=>request<{ok:true}>(`/invites/${encodeURIComponent(id)}/${action}`,{method:'POST'}),

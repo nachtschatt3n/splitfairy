@@ -1,4 +1,5 @@
-import {useState,type FormEvent} from 'react';
+import {api,type ExpenseRevision} from './api.js';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {parseCents} from './receipt-draft.js';
 import {formatCurrency} from './currency.js';
@@ -91,6 +92,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
    {expense.lines.length>1&&<div className="detail-block"><h3>Items</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s).replace(/^./,c=>c.toUpperCase())).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>Who pays what</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
+   {expense.version>1&&<RevisionHistory key={JSON.stringify([trip.id,expense.id,expense.version])} trip={trip} expenseId={expense.id}/>}
    {editable?<div className="sheet-actions">
     {expense.status!=='void'&&<Button onClick={startEdit}><Pencil size={16}/> Edit</Button>}
     {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(`Void ${expense.title}? It leaves the balances but stays in the history, and you can restore it.`))void setStatus('void');}}>Void expense</Button>
@@ -119,6 +121,33 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  </Sheet>;
 }
 
+function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
+ const [open,setOpen]=useState(false);
+ const [rows,setRows]=useState<ExpenseRevision[]|null>(null);
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!open)return;
+  let live=true;
+  api.revisions(trip.id,expenseId).then(result=>{
+   if(live){if(Array.isArray(result))setRows(result);else setFailed(true);}
+  }).catch(()=>{if(live)setFailed(true);});
+  return()=>{live=false;};
+ },[open,trip.id,expenseId]);
+ return <section className="detail-block">
+  <Button kind="ghost" onClick={()=>{setOpen(!open);setRows(null);setFailed(false);}}>{open?'Hide history':'View history'}</Button>
+  {open&&(failed?<p role="alert">History unavailable. Check your connection and trip access.</p>:
+   !rows?<p role="status">Loading history…</p>:!rows.length?<p>No earlier versions saved.</p>:
+   rows.map(({expense:e,changedAt,changedBy})=><details key={e.version}>
+    <summary>Version {e.version} · {e.status} · {formatCurrency(e.total,trip.currency)}</summary>
+    <p>{e.title} · {fmt(e.date)} · {e.category}</p>
+    {e.notes&&<p>{e.notes}</p>}
+    <p className="helper">Replaced by {changedBy} on {new Date(changedAt).toLocaleString()}</p>
+    {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{familyName(trip,p.familyId)} paid</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}
+    {Array.from(new Set(e.allocations.map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{familyName(trip,id)} share</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
+   </details>))}
+ </section>;
+}
+
 const expenseCents=(value:string)=>parseCents(value.trim().replace(/^(-?)([.,])/,(match,sign,separator)=>`${sign}0${separator}`));
 
 type PayerAmounts=Pick<Expense,'payers'>;
@@ -144,21 +173,36 @@ function ExpenseChangePreview({trip,before,after}:{trip:Trip;before:Expense;afte
 
 export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{trip:Trip;payment?:Payment;preset?:{from:string;to:string;amount:number};save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
  const start=payment??preset;
+ const [paymentId]=useState(()=>payment?.id??uid());
+ const attempt=useRef<{body:string;mutationId:string}|null>(null);
+ const saving=useRef(false);
+ const [pending,setPending]=useState(false);
  const [from,setFrom]=useState(start?.from??''),[to,setTo]=useState(start?.to??''),[amount,setAmount]=useState(start?money(start.amount):''),[date,setDate]=useState(payment?.date??today()),[error,setError]=useState('');
  const submit=async(e:FormEvent)=>{
-  e.preventDefault();const value=cents(amount);
+  e.preventDefault();
+  if(saving.current||busy)return;
+  const value=cents(amount);
   if(!from||!to||from===to){setError('Choose two different families.');return;}
   if(!Number.isSafeInteger(value)||value<=0){setError('Enter an amount above zero.');return;}
-  await save('payment',{id:payment?.id??uid(),from,to,amount:value,date,version:payment?.version??0},payment);onClose();
+  const repayment={id:paymentId,from,to,amount:value,date,version:payment?.version??0};
+  const body=JSON.stringify(repayment);
+  if(attempt.current?.body!==body)attempt.current={body,mutationId:uid()};
+  const options={quiet:false,mutationId:attempt.current.mutationId};
+  saving.current=true;setPending(true);setError('');
+  try{await save('payment',repayment,payment,options);onClose();}
+  catch(error){
+   saving.current=false;setPending(false);
+   setError(error instanceof Error?error.message:'Could not save repayment. Try again.');
+  }
  };
- return <Sheet title={payment?'Edit repayment':'Record a repayment'} eyebrow="Settle up" onClose={onClose}>
+ return <Sheet title={payment?'Edit repayment':'Record a repayment'} eyebrow="Settle up" onClose={()=>{if(!saving.current)onClose();}}>
   <form className="form-stack" onSubmit={submit}>
    <div className="form-row"><label>From<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
     <label>To<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
    <div className="form-row"><label>Amount in {trip.currency??'EUR'}<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="25.00" required/></label><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label></div>
    {error&&<p className="form-error" role="alert">{error}</p>}
-   <Button type="submit" disabled={busy}>{payment?'Save changes':'Record payment'} <ArrowRight size={17}/></Button>
-   {payment&&<Button kind="delete" disabled={busy} onClick={async()=>{if(!window.confirm('Delete this repayment? The balances go back to before it was paid.'))return;await remove('payment',payment);onClose();}}>Delete repayment</Button>}
+   <Button type="submit" disabled={busy||pending}>{pending?'Saving…':payment?'Save changes':'Record payment'} <ArrowRight size={17}/></Button>
+   {payment&&<Button kind="delete" disabled={busy||pending} onClick={async()=>{if(!window.confirm('Delete this repayment? The balances go back to before it was paid.'))return;await remove('payment',payment);onClose();}}>Delete repayment</Button>}
   </form>
  </Sheet>;
 }

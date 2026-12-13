@@ -186,8 +186,21 @@ describe('full lifecycle of trips, access and expenses',()=>{
   expect((await a.inject({method:'GET',url:'/api/v1/invites',headers:{cookie:bea}})).json()).toEqual([]);
   expect((await a.inject({method:'GET',url:`/api/v1/trips/${trip.id}`,headers:{cookie:bea}})).statusCode).toBe(403);
  });
- it('edits, voids and restores an expense with the balances following',async()=>{
+ it('replays a repayment once but refuses changed requests under the same key',async()=>{
   const {a,admin,trip,cmd}=await setup();
+  for(const id of ['a','b'])await cmd(admin,'family','save',{id,name:id});
+  const payload={mutationId:'stable',action:'save',entity:'payment',expectedVersion:0,value:{id:'payment',from:'a',to:'b',amount:501,date:'2026-10-01'}};
+  const send=(body=payload)=>a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/commands`,headers:{cookie:admin},payload:body});
+  const [first,replay]=await Promise.all([send(),send()]);
+  expect(first.statusCode).toBe(200);
+  expect(replay.json().trip).toEqual(first.json().trip);
+  expect(first.json().trip.payments).toHaveLength(1);
+  expect((await send({...payload,value:{...payload.value,amount:502}})).statusCode).toBe(409);
+  expect((await send({...payload,mutationId:'new'})).statusCode).toBe(409);
+  expect((await send({...payload,entity:'shopping'})).statusCode).toBe(409);
+ });
+ it('edits, voids and restores an expense with the balances following',async()=>{
+  const {a,admin,trip,cmd,signIn}=await setup();
   await cmd(admin,'family','save',{id:'f',name:'Silva',version:0});await cmd(admin,'family','save',{id:'g',name:'Weber',version:0});
   await cmd(admin,'person','save',{id:'p1',name:'Ana',familyId:'f',weight:1,version:0});await cmd(admin,'person','save',{id:'p2',name:'Ben',familyId:'g',weight:1,version:0});
   const expense=(total:number)=>({id:'x',title:'Taxi',date:'2026-10-02',category:'transport',total,payers:[{familyId:'g',amount:total}],lines:[{id:'l',label:'Taxi',amount:total,splits:[{amount:total,eventId:null,weights:[{id:'p1',weight:1},{id:'p2',weight:1}],fixed:[]}]}],notes:'',receiptIds:[],status:'posted',version:0});
@@ -196,6 +209,25 @@ describe('full lifecycle of trips, access and expenses',()=>{
   await cmd(admin,'expense','save',expense(4000),1);expect(await settle()).toEqual({f:-2000,g:2000});
   await cmd(admin,'expense','save',{...expense(4000),status:'void'},2);expect(await settle()).toEqual({f:0,g:0});
   await cmd(admin,'expense','save',expense(4000),3);expect(await settle()).toEqual({f:-2000,g:2000});
+  const revisions=(cookie:string,id=trip.id)=>a.inject({method:'GET',url:`/api/v1/trips/${id}/expenses/x/revisions`,headers:{cookie}});
+  const history=await revisions(admin);
+  expect(history.statusCode).toBe(200);
+  expect(history.headers['cache-control']).toBe('no-store');
+  expect(history.json()).toMatchObject([
+   {expense:{version:3,status:'void',total:4000}},
+   {expense:{version:2,status:'posted',total:4000}},
+   {expense:{version:1,total:3000,payers:[{familyId:'g',amount:3000}],allocations:[{familyId:'f',amount:1500},{familyId:'g',amount:1500}]},changedBy:'admin',changedAt:expect.any(String)},
+  ]);
+  const email='viewer@example.com';
+  await a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/invites`,headers:{cookie:admin},payload:{email,role:'viewer'}});
+  const viewer=await signIn(email);
+  expect((await revisions(viewer)).statusCode).toBe(403);
+  await acceptInvite(a,viewer,trip.id);
+  expect((await revisions(viewer)).json()).toEqual(history.json());
+  const other=(await a.inject({method:'POST',url:'/api/v1/trips',headers:{cookie:admin},payload:{name:'Second',start:'2026-10-01',end:'2026-10-05'}})).json();
+  expect((await revisions(admin,other.id)).statusCode).toBe(403);
+  await a.inject({method:'DELETE',url:`/api/v1/trips/${trip.id}/members/${email}`,headers:{cookie:admin}});
+  expect((await revisions(viewer)).statusCode).toBe(403);
  });
  it('signing out ends the session on the server',async()=>{
   const {a,admin}=await setup();

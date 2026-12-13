@@ -203,6 +203,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
  });
+ app.get('/api/v1/trips/:tripId/expenses/:expenseId/revisions',async request=>{
+  const {tripId,expenseId}=request.params as {tripId:string;expenseId:string};
+  return config.store.expenseRevisions(auth(request),tripId,expenseId);
+ });
  app.get('/api/v1/trips/:tripId/settlement',async(request)=>{
   const trip=config.store.getTrip(auth(request),(request.params as any).tripId);
   const status=settleStatus(trip,localDay(config.timeZone));
