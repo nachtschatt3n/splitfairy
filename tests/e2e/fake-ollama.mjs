@@ -1,7 +1,8 @@
 // Stands in for the private Ollama host (and the place search) so the real receipt worker runs end to end in CI.
+import {iso} from './calendar.ts';
 import {createServer} from 'node:http';
 // The receipt is dated four days from now, matching the dinner the flow test plans for that day.
-const receiptDate=()=>{const d=new Date(Date.now()+4*86400_000);return `${String(d.getDate()).padStart(2,'0')}.${String(d.getMonth()+1).padStart(2,'0')}.${d.getFullYear()}`;};
+const receiptDate=()=>iso(4).split('-').reverse().join('.');
 const receipt={merchant:'Mercado da Ribeira',total:23.1,items:[{label:'Pão',amount:2.4},{label:'Sardinhas',amount:9.9},{label:'Vinho verde',amount:6.5},{label:'Protetor solar',amount:4.8},{label:'Tara garrafa',amount:-0.5}]};
 createServer((req,res)=>{
  if(req.url==='/api/tags'){res.end(JSON.stringify({models:[{name:'fake-vision'}]}));return;}

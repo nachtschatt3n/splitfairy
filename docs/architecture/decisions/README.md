@@ -1,0 +1,16 @@
+# Architecture decision records
+
+Each decision records the direction and the work it implies. See the [current state](../../roadmap/current-state.md) for what has shipped.
+
+| Record | Decision |
+| --- | --- |
+| [001](001-application-stack.md) | Node 24, Fastify, SQLite, React and Dexie |
+| [002](002-integer-cents.md) | Integer cents and one currency per trip |
+| [003](003-private-trip-membership.md) | Private trip membership |
+| [004](004-participants-and-accounts.md) | Participants and accounts |
+| [005](005-offline-isolation.md) | Offline isolation |
+| [006](006-receipt-review.md) | Human-reviewed receipts |
+| [007](007-image-identity.md) | Immutable image content |
+| [008](008-independent-reviews.md) | Independent release reviews |
+| [009](009-agent-documentation-ownership.md) | Agent documentation ownership |
+| [010](010-measurement.md) | Delivery measurement |

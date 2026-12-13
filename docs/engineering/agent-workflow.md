@@ -1,0 +1,3 @@
+# Agent workflow
+
+Read the root instructions, index, state, assigned milestone, guardrails and relevant domain docs. Check git status and starting SHA. Agree on feature ID, expected behavior, file ownership, dependencies and prior retro actions. Run npm ci under Node 24 in your own worktree and npm run engineering:preflight. Record estimates before work. Reproduce the issue, prove the focused test fails, fix, rerun and integrate. Hand back a [handover](../releases/templates/handover.md) and sanitized metrics. Coordinator owns shared status. Alert the coordinator to blockers immediately and include a reproducible check.

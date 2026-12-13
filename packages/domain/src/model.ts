@@ -5,7 +5,7 @@ const version=z.number().int().nonnegative().default(0);
 export const weight=z.number().finite().min(0).max(100).multipleOf(.001);
 /** solo: a wallet for one person who travels on their own (shown as a person, not a family). */
 export const familySchema=z.object({id,name:z.string().trim().min(1).max(80),solo:z.boolean().default(false),version});
-/** email is optional: adults get an invitation to sign in, children usually have none. */
+/** Contact email is optional. It never grants access. */
 export const personSchema=z.object({id,name:z.string().trim().min(1).max(80),familyId:id,weight,email:z.union([z.email().max(254),z.literal('')]).default('').transform(v=>v.toLowerCase()),version});
 export const weightedSchema=z.object({id,weight});
 const clock=z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),z.literal('')]).default('');
@@ -60,9 +60,26 @@ export type StayFile={id:string;stayId:string;name:string;mime:string;size:numbe
 export type Photo={id:string;stayId?:string;eventId?:string;authorId:string;author:string;at:string};
 export const TRIP_THEMES=['classic','coast','alpine','city','countryside'] as const;
 export type TripTheme=typeof TRIP_THEMES[number];
-export type Trip={id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
+export const CURRENCIES=['EUR','USD'] as const;
+export type Currency=typeof CURRENCIES[number];
+export type Trip={currency?:Currency;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
 export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
 export type Command=z.infer<typeof commandSchema>;
 export type User={id:string;email:string;name:string;admin:boolean};
-export type Member={email:string;role:string;joined:boolean};
-export type TripView={trip:Trip;role:'organizer'|'member';cursor:number;members?:Member[]};
+export const ROLES=['organizer','member','viewer'] as const;
+export type Role=typeof ROLES[number];
+export type Invitation={id:string;tripId:string;tripName:string;role:Role;expiresAt:string};
+export type Member={email:string;role:Role;joined:boolean};
+export type TripView={trip:Trip;role:Role;cursor:number;members?:Member[]};
+
+/** Payer corrections and display labels do not change who incurred a cost.
+ * Keep array order because it breaks ties in cent allocation. */
+export function sameExpenseSplit(a:ExpenseInput,b:ExpenseInput):boolean{
+ const shares=(e:ExpenseInput)=>e.lines.map(line=>[line.amount,line.splits.map(split=>[
+  split.amount,split.eventId??null,split.eventVersion??null,
+  split.weights.map(p=>[p.id,p.weight]),
+  (split.fixed??[]).map(f=>[f.familyId,f.amount]),
+  (split.personFixed??[]).map(p=>[p.personId,p.amount]),
+ ])]);
+ return a.total===b.total&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
+}

@@ -1,0 +1,3 @@
+# Code review pending
+
+Planned reviewer is Claude + Grok. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Freeze the candidate. Verify the physical device matrix, independent reviews and signed artifact before a monitored rollout. Observe production for 24 hours.

@@ -1,0 +1,39 @@
+name: Nightly financial and replay checks
+
+on:
+  schedule:
+    - cron: '27 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-checks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+        env:
+          SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
+      - name: Run 100,000 seeded financial cases
+        run: npx vitest run tests/financial-properties.test.ts
+        env:
+          FINANCIAL_CASES: '100000'
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise 100 network interruptions
+        run: npx playwright test --reporter=list --project=mocked --workers=4 --retries=0 tests/browser/replay-stress.spec.ts
+        env:
+          REPLAY_CASES: '100'

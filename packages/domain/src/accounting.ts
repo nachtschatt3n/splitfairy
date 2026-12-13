@@ -2,17 +2,36 @@ import type {Allocation} from './model.js';
 
 export type Weighted = {id:string;weight:number};
 export type Transfer = {from:string;to:string;amount:number};
-const validCents = (n:number) => Number.isSafeInteger(n) && Math.abs(n) <= 100_000_000;
+const maxEntry = 100_000_000;
+const validCents = (n:number) => Number.isSafeInteger(n) && Math.abs(n) <= maxEntry;
+
+function decimalWeight(weight: number) {
+  const [mantissa, exponent = '0'] = weight.toString().split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return { digits: BigInt(whole + fraction), places: fraction.length - Number(exponent) };
+}
 
 export function splitWeighted(total:number,people:Weighted[]):Record<string,number>{
   if(!validCents(total) || !people.length || new Set(people.map(p=>p.id)).size!==people.length || people.some(p=>!p.id || !Number.isFinite(p.weight) || p.weight<0 || p.weight>100)) throw new Error('Invalid weighted split');
-  const weight=people.reduce((n,p)=>n+p.weight,0);
-  if(weight<=0) throw new Error('Split needs a positive weight');
-  const absolute=Math.abs(total);
-  const rows=people.map((p,index)=>{const raw=absolute*p.weight/weight;return {id:p.id,index,amount:Math.floor(raw),fraction:raw-Math.floor(raw)};});
-  let remainder=absolute-rows.reduce((n,r)=>n+r.amount,0);
-  for(const row of [...rows].sort((a,b)=>b.fraction-a.fraction || a.index-b.index)) if(remainder-->0) row.amount++;
-  return Object.fromEntries(rows.map(r=>[r.id,Math.sign(total)*r.amount]));
+  // Use a common decimal scale so mathematically tied remainders stay tied.
+  const decimal = people.map(person => decimalWeight(person.weight));
+  const scale = decimal.reduce((max, weight) => Math.max(max, weight.places), 0);
+  const scaled = decimal.map(weight => weight.digits * 10n ** BigInt(scale - weight.places));
+  const weight = scaled.reduce((sum, value) => sum + value, 0n);
+  if (weight === 0n) throw new Error('Split needs a positive weight');
+  const absolute = Math.abs(total);
+  const cents = BigInt(absolute);
+  const rows = people.map(({ id }, index) => {
+    const numerator = cents * scaled[index];
+    return { id, index, amount: Number(numerator / weight), remainder: numerator % weight };
+  });
+  const remaining = absolute - rows.reduce((sum, row) => sum + row.amount, 0);
+  const ranked = [...rows].sort((a, b) => {
+    if (a.remainder === b.remainder) return a.index - b.index;
+    return a.remainder > b.remainder ? -1 : 1;
+  });
+  for (const row of ranked.slice(0, remaining)) row.amount++;
+  return Object.fromEntries(rows.map(row => [row.id, Math.sign(total) * row.amount]));
 }
 
 export function allocateExpense(expense:{total:number;payers:{familyId:string;amount:number}[];splits:{amount:number;weights:Weighted[];fixed?:{familyId:string;amount:number}[];personFixed?:{personId:string;amount:number}[]}[]},people:{id:string;familyId:string}[]):Allocation[]{
@@ -38,8 +57,14 @@ export function allocateExpense(expense:{total:number;payers:{familyId:string;am
 
 export function balances(families:string[],expenses:{total:number;payers:{familyId:string;amount:number}[];allocations:Allocation[]}[],payments:{from:string;to:string;amount:number}[]):Record<string,number>{
   const out:Record<string,number>=Object.fromEntries(families.map(f=>[f,0]));
-  const add=(id:string,value:number)=>{if(!(id in out)) throw new Error('Unknown family');out[id]+=value;};
+  if(new Set(families).size!==families.length||families.some(id=>!id))throw new Error('Invalid families');
+  const add=(id:string,value:number)=>{
+    if(!Object.hasOwn(out,id))throw new Error('Unknown family');
+    if(!validCents(value)||!Number.isSafeInteger(out[id]+value))throw new Error('Invalid ledger amount');
+    out[id]+=value;
+  };
   for(const expense of expenses){
+    if(!validCents(expense.total)||!expense.payers.length||!Array.isArray(expense.allocations))throw new Error('Invalid expense allocations');
     if(expense.payers.reduce((n,p)=>n+p.amount,0)!==expense.total || expense.allocations.reduce((n,a)=>n+a.amount,0)!==expense.total) throw new Error('Expense does not balance');
     for(const payer of expense.payers) add(payer.familyId,payer.amount);
     for(const allocation of expense.allocations) add(allocation.familyId,-allocation.amount);
@@ -58,7 +83,20 @@ function greedy(input:Record<string,number>):Transfer[]{
 
 export function settle(input:Record<string,number>):{transfers:Transfer[];optimal:boolean}{
   const entries=Object.entries(input).filter(([,n])=>n!==0);
-  if(entries.some(([,n])=>!validCents(n)) || entries.reduce((n,[,v])=>n+v,0)!==0) throw new Error('Balances do not conserve money');
+  if(entries.some(([,n])=>!Number.isSafeInteger(n)) || entries.reduce((n,[,v])=>n+v,0)!==0) throw new Error('Balances do not conserve money');
+  // The payment limit applies per transfer. Aggregated family balances can be larger.
+  if(entries.some(([,n])=>Math.abs(n)>maxEntry)){
+    const transfers:Transfer[]=[];
+    for(const transfer of greedy(input)){
+      let remaining=transfer.amount;
+      while(remaining>0){
+        const amount=Math.min(remaining,maxEntry);
+        transfers.push({...transfer,amount});
+        remaining-=amount;
+      }
+    }
+    return {transfers,optimal:false};
+  }
   if(entries.length>15) return {transfers:greedy(input),optimal:false};
   let best=greedy(input);
   const names=entries.map(([id])=>id);
@@ -75,6 +113,7 @@ export function settle(input:Record<string,number>):{transfers:Transfer[];optima
     for(let i=start+1;i<amounts.length;i++){
       if(amounts[start]*amounts[i]>=0 || seen.has(amounts[i])) continue;
       seen.add(amounts[i]);const before=amounts[i];const amount=Math.abs(amounts[start]);
+      if(amount>maxEntry)continue;
       const from=amounts[start]<0?names[start]:names[i];const to=amounts[start]>0?names[start]:names[i];
       amounts[i]+=amounts[start];path.push({from,to,amount});visit(start+1);path.pop();amounts[i]=before;
       if(before+amounts[start]===0) break;

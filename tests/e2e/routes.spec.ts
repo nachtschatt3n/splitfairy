@@ -39,8 +39,10 @@ test('every section opens straight from its URL after a reload',async({page},tes
  test.setTimeout(90_000);
  await signInAsAdmin(page);
  await createTrip(page,unique(testInfo,'Deep links'),iso(0),iso(3));
+ // WebKit can paint Today before the History API finishes updating the URL.
+ await expect(page).toHaveURL(/\/trips\/[^/]+$/);
  const base=new URL(page.url()).pathname;
- for(const [slug,heading] of [['people','Your people'],['spend','Every little thing'],['settle','All settled, together'],['pack','Who brings what'],['shop','What we need'],['plan','The plan']] as const){
+ for(const [slug,heading] of [['people','Your people'],['spend','Every little thing'],['settle','Settle up together'],['pack','Who brings what'],['shop','What we need'],['plan','The plan']] as const){
   await page.goto(`${base}/${slug}`);await expect(page.getByRole('heading',{name:heading})).toBeVisible();
   await expect(page.getByText('Something went wrong')).toHaveCount(0);
  }

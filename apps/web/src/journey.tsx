@@ -1,7 +1,8 @@
-import {useState,type FormEvent} from 'react';
+import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
-import type {Event,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Sheet,cents,euro,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
+import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
+import {formatCurrency} from './currency.js';
+import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
 import {TransportIcon} from './packing.js';
 import {AirlineBadge,parseFlight} from './airlines.js';
 import {AddPhotosButton,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
@@ -9,7 +10,7 @@ export const stayPlace=(stay:Stay):Place=>({id:stay.id,name:stay.name,kind:'stay
 import {StayFiles} from './stayfiles.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 
-export const tripDays=(trip:Trip)=>!trip.start||!trip.end?[]:Array.from({length:Math.min(62,Math.max(1,Math.round((new Date(`${trip.end}T12:00:00`).getTime()-new Date(`${trip.start}T12:00:00`).getTime())/86400000)+1))},(_,i)=>{const d=new Date(`${trip.start}T12:00:00`);d.setDate(d.getDate()+i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
+export const tripDays=(trip:Trip)=>!trip.start||!trip.end?[]:Array.from({length:Math.min(366,Math.max(1,Math.round((new Date(`${trip.end}T12:00:00`).getTime()-new Date(`${trip.start}T12:00:00`).getTime())/86400000)+1))},(_,i)=>{const d=new Date(`${trip.start}T12:00:00`);d.setDate(d.getDate()+i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
 const nightsBetween=(from:string,to:string)=>Math.max(0,Math.round((new Date(`${to}T12:00:00`).getTime()-new Date(`${from}T12:00:00`).getTime())/86400000));
 const nights=(s:Stay)=>nightsBetween(s.from,s.to);
 const mapsLink=(address:string)=>`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
@@ -44,7 +45,11 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const [checkIn,setCheckIn]=useState(stay?.checkIn??''),[checkOut,setCheckOut]=useState(stay?.checkOut??''),[note,setNote]=useState(stay?.note??''),[url,setUrl]=useState(stay?.url??''),[schedule,setSchedule]=useState<ScheduleRow[]>(stay?.schedule??[]);
  // Older stays have no guest list: they count as everyone.
  const [staying,setStaying]=useState<string[]>(stay?.guests?.length?stay.guests.map(g=>g.id):trip.people.map(p=>p.id));
- const linked=trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted');
+ const [originalStay]=useState(stay);
+ const [linked]=useState(()=>trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted'));
+ const [ids]=useState(()=>({stay:stay?.id??uid(),cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
+ const attempt=useRef<{payload:string;mutationId:string}|null>(null);
+ const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1);
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
@@ -67,6 +72,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   if(schedule.some(r=>!r.familyId&&!r.personId)){setError('Choose who each arrival or departure is for.');return;}
   if(schedule.some(r=>r.arriveDate&&r.departDate&&r.departDate<r.arriveDate)){setError('A departure is before its arrival.');return;}
   let expenseId=linked?.id??null;
+  let bookingExpense:ExpenseInput|undefined;
   if(simple&&mayEdit){
    if(cost.trim()){
     if(!Number.isSafeInteger(total)||total<=0){setError('Enter the booking cost like 480.00.');return;}
@@ -74,17 +80,26 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     if(!guests.length){setError('Choose who is staying, so the cost can be split.');return;}
     const compiled=compileSplit(split,guestPeople,total,trip);if('error' in compiled){setError(compiled.error);return;}
     // The booking is a normal Stay expense, split among the people staying.
-    const id=linked?.id??uid(),line=linked?.lines[0];
-    await save('expense',{id,title:`Stay: ${name.trim()}`,date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:line?.id??uid(),label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0},linked);
+    const id=ids.cost;
+    bookingExpense={id,title:`Stay: ${name.trim()}`,date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0};
     expenseId=id;
    }else if(linked){
     // Clearing the cost voids the expense; it can be restored from Spend.
-    await save('expense',{...linked,status:'void'},linked);expenseId=null;
+    bookingExpense={...linked,status:'void'};expenseId=null;
    }
   }
-  await save('stay',{id:stay?.id??uid(),name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,version:stay?.version??0},stay);onClose();
+  const value={id:ids.stay,name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense,version:originalStay?.version??0};
+  if(submitting.current)return;
+  const payload=JSON.stringify(value);
+  if(attempt.current?.payload!==payload)attempt.current={payload,mutationId:uid()};
+  submitting.current=true;
+  try{
+   await save('stay',value,originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId});
+   onClose();
+  }catch(error){setError(error instanceof Error?error.message:'Could not save your stay.');}
+  finally{submitting.current=false;}
  };
- const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;await remove('stay',stay);onClose();};
+ const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;if(!await remove('stay',stay))return;onClose();};
  return <Sheet title={stay?`Edit ${stay.name}`:'Add a stay'} eyebrow="Where you sleep" onClose={onClose} onDelete={stay?()=>void del():undefined} deleteLabel={stay?`Remove ${stay.name}`:undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>Name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Casa das Dunas" autoFocus required/></label>
@@ -98,16 +113,20 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
    {stay&&photos&&onPhoto?<StayPhotos trip={trip} place={stayPlace(stay)} actions={photos} onOpen={onPhoto}/>:!stay&&<p className="helper">You can add photos of the place once it's saved.</p>}
    <fieldset><legend>Who is staying?</legend>
     {trip.people.length?<>
-     <div className="chip-actions"><button type="button" className="text-button" onClick={()=>setStaying(trip.people.map(p=>p.id))}>Everyone</button><button type="button" className="text-button" onClick={()=>setStaying([])}>Nobody yet</button></div>
+     <div className="chip-actions"><button type="button" className="text-button" onClick={()=>{
+      const all=trip.people.map(p=>p.id);
+      setStaying(all);
+      setSplit(s=>({...s,people:all,shares:Object.fromEntries(trip.people.map(p=>[p.id,staying.includes(p.id)?s.shares[p.id]??String(p.weight):String(p.weight)]))}));
+     }}>Everyone</button><button type="button" className="text-button" onClick={()=>setStaying([])}>Nobody yet</button></div>
      <div className="chip-list">{trip.people.map(p=><label key={p.id} className={staying.includes(p.id)?'chip checked':'chip'}><input type="checkbox" checked={staying.includes(p.id)} onChange={()=>toggle(p.id)}/>{p.name}</label>)}</div>
     </>:<p className="helper">No people on the trip yet. You can add the stay now and choose who stays later.</p>}
    </fieldset>
    {simple&&mayEdit?<>
-    <div className="form-row"><label>Booking cost (optional)<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="480.00"/></label>
+    <div className="form-row"><label>Booking cost (optional) · {trip.currency??'EUR'}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="480.00"/></label>
      <label>Paid by (optional)<select value={payer} onChange={e=>setPayer(e.target.value)}><option value="">Not paid yet</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
     {total>0&&guestPeople.length>0?<SplitEditor trip={trip} people={guestPeople} total={total} value={split} onChange={setSplit} legend="How is the booking split?"/>
      :<p className="helper">{linked?'Clear the cost to remove it from Spend (it is voided and can be restored).':'Add the cost and who paid to put it in Spend, split among the people staying.'}</p>}
-   </>:linked&&<p className="helper">Booking cost: <strong>{euro(linked.total)}</strong>, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
+   </>:linked&&<p className="helper">Booking cost: <strong>{formatCurrency(linked.total,trip.currency)}</strong>, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{stay?'Save changes':'Add stay'} <ArrowRight size={17}/></Button>
    {stay&&<Button kind="delete" disabled={busy} onClick={()=>void del()}>Remove stay</Button>}
@@ -131,10 +150,10 @@ export function LegSheet({trip,leg,day,save,remove,busy,onClose}:{trip:Trip;leg?
   if(`${arriveDate}${arriveTime||'99:99'}`<`${departDate}${departTime||'00:00'}`){setError('Arrival must be after departure.');return;}
   if(isPlane&&flightNo.trim()&&!parseFlight(flightNo)){setError('Use a flight number like LH 1172.');return;}
   let id=transportId;
-  if(id==='__new'){if(!newName.trim()){setError('Name the car or flight, for example “Uhl car”.');return;}id=uid();await save('transport',{id,name:newName.trim(),kind:newKind,familyId:null,note:'',version:0});}
-  await save('leg',{id:leg?.id??uid(),transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():'',version:leg?.version??0},leg);onClose();
+  if(id==='__new'){if(!newName.trim()){setError('Name the car or flight, for example “Uhl car”.');return;}id=uid();if(!await save('transport',{id,name:newName.trim(),kind:newKind,familyId:null,note:'',version:0}))return;}
+  if(!await save('leg',{id:leg?.id??uid(),transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():'',version:leg?.version??0},leg))return;onClose();
  };
- const del=async()=>{if(!leg||!window.confirm(`Remove the travel ${leg.from} → ${leg.to}?`))return;await remove('leg',leg);onClose();};
+ const del=async()=>{if(!leg||!window.confirm(`Remove the travel ${leg.from} → ${leg.to}?`))return;if(!await remove('leg',leg))return;onClose();};
  return <Sheet title={leg?'Edit travel':'Add travel'} eyebrow="On the way" onClose={onClose} onDelete={leg?()=>void del():undefined} deleteLabel={leg?'Remove this travel':undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>Car or flight<select value={transportId} onChange={e=>setTransportId(e.target.value)}>{transport.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}<option value="__new">A new car or flight…</option></select></label>
@@ -204,7 +223,7 @@ export function StayCard({trip,stay,mode,onEdit,onPhoto,photos}:{trip:Trip;stay:
  const title=mode==='checkin'?`Check in · ${stay.name}`:mode==='checkout'?`Check out · ${stay.name}`:`Staying at ${stay.name}`;
  return <article className={`tl-card stay ${mode}`} aria-label={title}>
   {mode==='checkin'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} onOpen={onPhoto}/>}
-  <div className="event-head">{mode==='staying'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} compact onOpen={onPhoto}/>}<div><span className="event-type">{mode==='checkout'?'Leaving':`${n} night${n===1?'':'s'}`}{stay.guests?.length&&mode!=='checkout'?` · ${stay.guests.length} staying`:''}{cost?` · ${euro(cost.total)}`:''}</span><h3>{title}</h3>
+  <div className="event-head">{mode==='staying'&&onPhoto&&<StayCover trip={trip} place={stayPlace(stay)} compact onOpen={onPhoto}/>}<div><span className="event-type">{mode==='checkout'?'Leaving':`${n} night${n===1?'':'s'}`}{stay.guests?.length&&mode!=='checkout'?` · ${stay.guests.length} staying`:''}{cost?` · ${formatCurrency(cost.total,trip.currency)}`:''}</span><h3>{title}</h3>
    <p>{mode==='checkin'&&stay.checkIn?`From ${fmtTime(stay.checkIn)}`:mode==='checkout'&&stay.checkOut?`By ${fmtTime(stay.checkOut)}`:`${fmt(stay.from)} – ${fmt(stay.to)}`}{stay.note&&mode!=='staying'?` · ${stay.note}`:''}</p>
    {(()=>{const rows=(stay.schedule??[]).filter(r=>mode==='checkin'?!r.arriveDate||r.arriveDate===stay.from:mode==='checkout'?!r.departDate||r.departDate===stay.to:false).filter(r=>mode==='checkin'?r.arriveTime||r.arriveDate:r.departTime||r.departDate);
     return rows.length>0&&<ul className="schedule-list" aria-label={mode==='checkin'?'Arrivals':'Departures'}>{rows.map(r=><li key={r.id}><strong>{scheduleWho(trip,r)}</strong> {mode==='checkin'?'arrives':'leaves'}{(mode==='checkin'?r.arriveTime:r.departTime)?` at ${fmtTime(mode==='checkin'?r.arriveTime:r.departTime)}`:''}</li>)}</ul>;})()}

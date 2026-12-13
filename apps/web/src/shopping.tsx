@@ -1,3 +1,4 @@
+import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,CalendarDays,ChevronDown,Pencil,Plus,ShoppingBasket,ShoppingCart,Users} from 'lucide-react';
 import type {Shopping,Trip} from '../../../packages/domain/src/model.js';
@@ -14,13 +15,13 @@ export function ShoppingSheet({trip,item,save,remove,busy,onClose}:{trip:Trip;it
  // Restaurants have no shopping list.
  const events=shoppable(trip);
  return <Sheet title="Shopping item" eyebrow="The shared list" onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;await save('shopping',{...item,text:text.trim(),eventId:eventId||null,buyerId:buyerId||null,done},item);onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;if(!await save('shopping',{...item,text:text.trim(),eventId:eventId||null,buyerId:buyerId||null,done},item))return;onClose();}}>
    <label>Item<input value={text} onChange={e=>setText(e.target.value)} autoFocus required/></label>
    <label>For<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">General shopping</option>{events.map(e=><option key={e.id} value={e.id}>{mealLabel(e)}</option>)}</select></label>
    <BuyerSelect trip={trip} value={buyerId} onChange={setBuyerId}/>
    <label className="check-label"><input type="checkbox" checked={done} onChange={e=>setDone(e.target.checked)}/> Already bought</label>
    <Button type="submit" disabled={busy}>Save changes <ArrowRight size={17}/></Button>
-   <Button kind="delete" disabled={busy} onClick={async()=>{await remove('shopping',item);onClose();}}>Delete item</Button>
+   <Button kind="delete" disabled={busy} onClick={async()=>{if(!await remove('shopping',item))return;onClose();}}>Delete item</Button>
   </form>
  </Sheet>;
 }
@@ -48,20 +49,19 @@ export function ShoppingItem({trip,item,myFamily,save,onEdit,context,hideBuyer=f
 }
 
 type Defaults={eventId:string;buyer:string};
-const defaultsKey=(tripId:string)=>`splitfairy-shop-${tripId}`;
 type Show='all'|'open'|'ours';
 
 /** The shopping list, full width: quick-add with sticky choices, grouped by meal, and a shopping-trip mode for the store. */
 export function ShoppingList({trip,myFamily,save,remove,busy}:{trip:Trip;myFamily:string|null;save:Save;remove:Remove;busy:boolean}){
  const events=shoppable(trip),mine=trip.families.find(f=>f.id===myFamily);
  // "For" and "Who buys it" stick (per trip, on this device): typing the next item and Enter is all it takes.
- const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=JSON.parse(localStorage.getItem(defaultsKey(trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {eventId:'',buyer:''};});
- const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{localStorage.setItem(defaultsKey(trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
+ const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=trusted()&&JSON.parse(localStorage.getItem(preferenceKey('shop',trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {eventId:'',buyer:''};});
+ const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{if(trusted())localStorage.setItem(preferenceKey('shop',trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
  const eventId=events.some(e=>e.id===defaults.eventId)?defaults.eventId:'',buyer=trip.families.some(f=>f.id===defaults.buyer)?defaults.buyer:'';
  const [text,setText]=useState(''),[show,setShow]=useState<Show>('all'),[storeMode,setStoreMode]=useState(false),[editing,setEditing]=useState<Shopping|null>(null);
  const input=useRef<HTMLInputElement>(null);
  const add=async(e:FormEvent)=>{e.preventDefault();const value=text.trim();if(!value)return;setText('');input.current?.focus();
-  await save('shopping',{id:uid(),text:value,eventId:eventId||null,buyerId:buyer||null,done:false,version:0});};
+  if(!await save('shopping',{id:uid(),text:value,eventId:eventId||null,buyerId:buyer||null,done:false,version:0}))setText(current=>current||text);};
  const settled=useSettled();
  const items=trip.shopping,open=items.filter(i=>!i.done),ours=open.filter(i=>myFamily&&i.buyerId===myFamily).length;
  // The meal an item is for is shown on the item itself, so the list stays one list without headings to scroll between.

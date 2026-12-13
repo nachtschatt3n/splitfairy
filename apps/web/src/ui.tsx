@@ -1,9 +1,12 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,ArrowLeft,ArrowRight,BedDouble,Camera,Luggage,ListChecks,CalendarDays,Check,ChevronDown,CloudOff,CloudUpload,Coins,ImagePlus,LayoutDashboard,Mail,Menu,Plane,Plus,ReceiptText,Settings2,ShoppingBasket,ShoppingCart,Users,Wallet,Wifi, X} from 'lucide-react';
+import {formatCurrency} from './currency.js';
 import {api,ApiError,photoUrl} from './api.js';
-import {cachedTrip,clearOffline,localDb,pendingFor,photoCount,queue,queuePhoto,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsyncedCount} from './offline.js';
+import {Statements} from './statements.js';
+import {Invitations} from './access.js';
+import {openAccount,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,photoCount,queue,queuePhoto,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsyncedCount} from './offline.js';
 import {ReceiptReview} from './receipt-review.js';
-import {Button,Empty,Logo,LogoMark,Notice,ThemePicker,cents,euro,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,whenHistorySettled} from './common.js';
+import {Button,Empty,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,whenHistorySettled} from './common.js';
 import {MagicLogin,NameSheet,SignIn,TripList} from './welcome.js';
 import {Plan,joiningLabel,type PlanSheet} from './plan.js';
 import {ShoppingList} from './shopping.js';
@@ -18,20 +21,20 @@ import {Packing} from './packing.js';
 import {ExpenseSheet,RepaymentList,RepaymentSheet,canChange} from './money.js';
 import {Loading} from './recovery.js';
 import {overlay} from './overlay.js';
-import {allocateExpense,balances,settle} from '../../../packages/domain/src/accounting.js';
 import type {Command,Event,Expense,Payment,Person,Receipt,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 const blankTrip:Trip={id:'',name:'',start:'',end:'',version:0,archived:false,families:[],people:[],events:[],shopping:[],gear:[],transport:[],stays:[],legs:[],expenses:[],payments:[],receipts:[],activity:[]};
 const ACTIVITY_NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
-const ACTIVITY_VERBS:Record<string,string>={add:'added',save:'updated',delete:'removed',retry:'retried',dismiss:'discarded'};
+const ACTIVITY_VERBS:Record<string,string>={add:'added',save:'updated',delete:'removed',retry:'retried',manual:'opened for manual review',dismiss:'discarded'};
 /** Stored activity is "<action> <entity>"; show it as a sentence. */
 function describeActivity(description:string){const [action,entity]=description.split(' ');return `${ACTIVITY_VERBS[action]??action} ${ACTIVITY_NOUNS[entity]??entity}`;}
 export function App(){
- const [user,setUser]=useState<User|null|undefined>(undefined),[trips,setTrips]=useState<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'>&{cover?:string|null})[]>([]),[selected,setSelected]=useState<string|null>(()=>{const r=parseRoute(location.pathname);return r?r.tripId:localStorage.getItem('splitfairy-last-trip');}),[view,setView]=useState<TripView|null>(null),[tab,setTab]=useState<Tab>(()=>parseRoute(location.pathname)?.tab??'today'),[modal,setModal]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[offline,setOffline]=useState(!navigator.onLine),[pending,setPending]=useState(0),[conflicts,setConflicts]=useState(0),[refreshKey,setRefreshKey]=useState(0),[signedOut,setSignedOut]=useState(false),[naming,setNaming]=useState(false),[newTheme,setNewTheme]=useState('classic');
+ const [user,setUser]=useState<User|null|undefined>(undefined),[trips,setTrips]=useState<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>([]),[selected,setSelected]=useState<string|null>(()=>{const r=parseRoute(location.pathname);return r?r.tripId:null;}),[view,setView]=useState<TripView|null>(null),[tab,setTab]=useState<Tab>(()=>parseRoute(location.pathname)?.tab??'today'),[modal,setModal]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[offline,setOffline]=useState(!navigator.onLine),[pending,setPending]=useState(0),[conflicts,setConflicts]=useState(0),[refreshKey,setRefreshKey]=useState(0),[signedOut,setSignedOut]=useState(false),[naming,setNaming]=useState(false),[newTheme,setNewTheme]=useState('classic');
  const trip=view?.trip??blankTrip;
  // An admin-made sign-in link ("/login#<token>"): read the token before the URL is tidied up.
  const [magicToken,setMagicToken]=useState<string|null>(()=>location.pathname==='/login'&&/^#[A-Za-z0-9_-]{43}$/.test(location.hash)?location.hash.slice(1):null);
  // Money still owed after the trip ended: shown as urgent everywhere until everyone is square.
- const overdueDays=useMemo(()=>settleStatus(trip,today()).overdueDays,[trip]);
+ const status=useMemo(()=>settleStatus(trip,today()),[trip]);
+ const overdueDays=status.overdueDays;
  // The URL follows the open trip, section and plan day; back and forward restore them.
  const [planDay,setPlanDay]=useState<string|null>(()=>parseRoute(location.pathname)?.day??null);
  const firstRoute=useRef(true),fromHistory=useRef(false),selectedRef=useRef(selected);selectedRef.current=selected;
@@ -41,25 +44,120 @@ export function App(){
   if(location.pathname!==path){const replace=firstRoute.current||fromHistory.current;whenHistorySettled(()=>{if(location.pathname===path)return;if(replace)history.replaceState(history.state,'',path);else history.pushState({route:true},'',path);});}
   firstRoute.current=false;fromHistory.current=false;
  },[selected,tab,planDay]);
- const refresh=useCallback(async(id:string)=>{const cached=await cachedTrip(id);if(cached)setView({...cached,trip:overlay(cached.trip,(await pendingFor(id)).filter(e=>e.state==='pending').map(e=>e.command))});try{const next=await syncTrip(id);setView(next);setOffline(false);const dropped=takeRejectedPhotos();if(dropped)setMessage(`${dropped} receipt photo${dropped===1?' was':'s were'} not readable and ${dropped===1?'was':'were'} removed. Please take ${dropped===1?'it':'them'} again.`);}catch(error){if(error instanceof SessionExpired){setMessage(error.message);setUser(null);setSignedOut(true);}else setOffline(true);}const items=await pendingFor(id);setPending(items.length+await photoCount(id));setConflicts(items.filter(i=>i.state!=='pending').length);},[]);
- useEffect(()=>{api.me().then(async u=>{setUser(u);setSignedOut(!u);if(u){setTrips(await api.trips());if(selected)await refresh(selected);}}).catch(async()=>{const id=localStorage.getItem('splitfairy-last-trip');if(id){const cached=await cachedTrip(id);if(cached){setView({...cached,trip:overlay(cached.trip,(await pendingFor(id)).filter(e=>e.state==='pending').map(e=>e.command))});setOffline(true);}}setUser(null);});},[]);
+ const revision=useRef(0);
+ // A different tab can sign in or out while this one is still displaying a private trip.
+ useEffect(()=>{
+  const onStorage=(event:StorageEvent)=>{
+   if(event.key==='splitfairy-session-change')location.reload();
+  };
+  window.addEventListener('storage',onStorage);
+  return()=>window.removeEventListener('storage',onStorage);
+ },[]);
+ const switchTo=(id:string|null)=>{
+  revision.current++;selectedRef.current=id;setSelected(id);setView(null);setModal(null);
+  setNotices([]);setAddExpense(null);setPlanIntent(null);setPending(0);setConflicts(0);
+  if(id&&trusted())localStorage.setItem(lastTripKey(),id);
+  else if(localDb)localStorage.removeItem(lastTripKey());
+ };
+ const refresh=useCallback(async(id:string)=>{
+  if(id!==selectedRef.current||!localDb?.owner)return;
+  const db=localDb,request=++revision.current;
+  const current=()=>selectedRef.current===id&&db===localDb&&request===revision.current;
+  try{
+   const next=await syncTrip(id);
+   if(!current())return;
+   setView(next);setOffline(false);
+   if(next.role==='viewer'||next.trip.archived)setModal(m=>m==='scan'||m==='add-choice'?null:m);
+   if(takeRejectedPhotos())setMessage('A receipt needs attention. Open People to review or retry it.');
+  }catch(error){
+   if(!current())return;
+   if(error instanceof SessionExpired||error instanceof ApiError&&error.status===401){
+    await lockDevice(db.owner).catch(()=>{});if(!current())return;openAccount('');setUser(null);setSignedOut(true);setView(null);setTrips([]);setModal(null);setNotices([]);
+    setMessage('Sign in again to sync your changes.');return;
+   }
+   if(error instanceof ApiError&&error.tripDenied){
+    switchTo(null);setTrips(prev=>prev.filter(t=>t.id!==id));setMessage('You no longer have access to this trip.');
+    await forgetTrip(id);return;
+   }
+   const cached=await cachedTrip(id);
+   if(cached){
+    const commands=(await pendingFor(id)).filter(e=>e.state==='pending').map(e=>e.command);
+    if(current())setView({...cached,trip:overlay(cached.trip,commands)});
+   }else if(current()){switchTo(null);setMessage('Trip unavailable. Reconnect to load it.');}
+   if(current())setOffline(true);
+  }
+  if(!current())return;
+  const items=await pendingFor(id),photos=await photoCount(id);
+  if(current()){setPending(items.length+photos);setConflicts(items.filter(i=>i.state!=='pending').length);}
+ },[]);
+ const enter=async(u:User)=>{
+  const previous=localStorage.getItem(trustedKey);
+  if(previous&&previous!==u.id)await lockDevice(previous);
+  openAccount(u.id);
+  setView(null);setTrips([]);setUser(u);setSignedOut(false);
+  const db=localDb;
+  const rows=await api.trips();
+  if(db!==localDb)return;
+  setTrips(rows);
+  if(trusted()){
+   for(const id of await db.snapshots.toCollection().primaryKeys()){
+    if(localDb!==db||!trusted())return;
+    if(rows.some(t=>t.id===id))continue;
+    // A partial list is not proof of revocation. Hide the snapshot while checking access.
+    await db.snapshots.delete(id);
+    try{await api.trip(id);}
+    catch(error){
+     if(localDb!==db)return;
+     if(error instanceof ApiError&&error.tripDenied)await forgetTrip(id);
+    }
+   }
+  }
+  if(db!==localDb)return;
+  const id=selectedRef.current;
+  if(id&&rows.some(t=>t.id===id)){
+   if(trusted())localStorage.setItem(lastTripKey(),id);
+   await refresh(id);
+  }
+  else if(id)switchTo(null);
+ };
+ useEffect(()=>{
+  let live=true;
+  api.me().then(async u=>{
+   if(!live)return;
+   if(u)await enter(u);else{await lockDevice(localStorage.getItem(trustedKey)??'');openAccount('');setUser(null);setSignedOut(true);}
+  }).catch(async()=>{
+   if(!live)return;
+   const owner=localStorage.getItem(trustedKey);
+   if(owner){
+    openAccount(owner);
+    const id=selectedRef.current??localStorage.getItem(lastTripKey());
+    if(id&&await cachedTrip(id)){
+     setSignedOut(false);setOffline(true);selectedRef.current=id;setSelected(id);
+     await refresh(id);
+    }
+   }
+   setUser(null);
+  });
+  return()=>{live=false;};
+ },[]);
+
  // Confirmations fade on their own; problems stay until tapped.
  useEffect(()=>{if(!message||!/^(Saved|Welcome|Invitation sent|Receipt (uploaded|removed)|Trying)/.test(message))return;const t=setTimeout(()=>setMessage(''),3500);return()=>clearTimeout(t);},[message]);
  useEffect(()=>{const onOnline=()=>{setOffline(false);if(selected)refresh(selected);};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh]);
- useEffect(()=>{if(!selected)return;const timer=setInterval(()=>{if(navigator.onLine)refresh(selected);},15_000);return()=>clearInterval(timer);},[selected,refresh]);
+ useEffect(()=>{if(!selected||signedOut)return;const timer=setInterval(()=>{if(navigator.onLine)refresh(selected);},15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut]);
  // Live: the server says when the trip changed (someone ticked, added or edited something); fetch it right away.
  useEffect(()=>{
-  if(!selected||typeof EventSource==='undefined')return;
+  if(!user||!selected||typeof EventSource==='undefined')return;
   const source=new EventSource(`/api/v1/trips/${encodeURIComponent(selected)}/events`);
   let wait:ReturnType<typeof setTimeout>|undefined;
   source.onmessage=()=>{clearTimeout(wait);wait=setTimeout(()=>{if(navigator.onLine)void refresh(selected);},250);};
   return()=>{clearTimeout(wait);source.close();};
- },[selected,refresh]);
+ },[selected,refresh,user?.id]);
  /** Back to the trip list; the trip menu only makes sense inside a trip. */
- const showTrips=async()=>{setSelected(null);setModal(null);localStorage.removeItem('splitfairy-last-trip');try{setTrips(await api.trips());}catch{}};
+ const showTrips=async()=>{switchTo(null);const db=localDb;try{const rows=await api.trips();if(db===localDb)setTrips(rows);}catch{}};
  // The open trip's theme colours the whole app, sheets included; lists and sign-in stay Classic.
  useEffect(()=>{const theme=selected&&view?.trip?.id===selected?view.trip.theme??'classic':'classic';document.documentElement.dataset.tripTheme=theme;const color=getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();document.querySelector('meta[name=theme-color]')?.setAttribute('content',color||'#153f40');},[selected,view?.trip?.id,view?.trip?.theme]);
- const selectTrip=async(id:string)=>{if(!id){await showTrips();return;}setSelected(id);localStorage.setItem('splitfairy-last-trip',id);setTab('today');setPlanDay(null);await refresh(id);};
+ const selectTrip=async(id:string)=>{if(!id){await showTrips();return;}switchTo(id);setTab('today');await refresh(id);};
  // Back and forward: take trip, section and day from the URL (sheets keep their own history entries).
  useEffect(()=>{
   const onPop=()=>{
@@ -68,18 +166,48 @@ export function App(){
    if(route.tripId===selectedRef.current&&route.tab===routeRef.current.tab&&(route.day??null)===(routeRef.current.tab==='plan'?routeRef.current.planDay??null:null))return;
    fromHistory.current=true;setModal(null);setTab(route.tab);setPlanDay(route.day);
    if(route.tripId!==selectedRef.current){
-    setSelected(route.tripId);
-    if(route.tripId){localStorage.setItem('splitfairy-last-trip',route.tripId);void refresh(route.tripId);}
-    else{localStorage.removeItem('splitfairy-last-trip');api.trips().then(setTrips).catch(()=>{});}
+    switchTo(route.tripId);
+    if(route.tripId){void refresh(route.tripId);}
+    else{api.trips().then(setTrips).catch(()=>{});}
    }
   };
   window.addEventListener('popstate',onPop);return()=>window.removeEventListener('popstate',onPop);
  },[refresh]);
  // A change is done once it is on this device: show it at once and let the server sync run in the background.
- const showLocal=async(id:string)=>{const cached=await cachedTrip(id);if(cached)setView({...cached,trip:overlay(cached.trip,(await pendingFor(id)).filter(e=>e.state==='pending').map(e=>e.command))});const items=await pendingFor(id);setPending(items.length+await photoCount(id));};
+ const showLocal=async(id:string)=>{
+  const db=localDb,cached=await cachedTrip(id),items=await pendingFor(id),photos=await photoCount(id);
+  if(db!==localDb||selectedRef.current!==id)return;
+  if(cached)setView({...cached,trip:overlay(cached.trip,items.filter(e=>e.state==='pending').map(e=>e.command))});
+  setPending(items.length+photos);
+ };
  // Quiet saves (a tick that lands a moment later) leave open dialogs, the busy state and the note alone.
- const run=async(command:Command,quiet=false)=>{if(!selected)return;const id=selected;if(!quiet){setBusy(true);setMessage('');}try{await queue(id,command);await showLocal(id);if(!quiet||offline)setMessage(offline?'Saved on this device. It will sync when you reconnect.':'Saved.');if(!quiet)setModal(null);setRefreshKey(x=>x+1);}catch(error){setMessage(error instanceof Error?error.message:'Could not save');}finally{if(!quiet)setBusy(false);}void refresh(id);};
- const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean})=>run({mutationId:uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet);
+ const run=async(command:Command,quiet=false,requireSuccess=false)=>{
+  const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
+  const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);return false;};
+  if(!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable('Reopen the trip to save.');
+  if(view?.role==='viewer'||(trip.archived&&command.entity!=='trip'))return unavailable('This trip is read-only.');
+  if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable('Resolve invalid balances before recording a payment.');
+  const id=selected,db=localDb;
+  if(!quiet){setBusy(true);setMessage('');}
+  try{
+   if(trusted()){await queue(id,command);await showLocal(id);}
+   else{
+    const next=await api.command(id,command);
+    if(db!==localDb||selectedRef.current!==id)return false;
+    setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
+   }
+   if(db!==localDb||selectedRef.current!==id)return false;
+   if(!quiet||offline)setMessage(offline?'Saved on this device. It will sync when you reconnect.':'Saved.');
+   if(!quiet)setModal(null);setRefreshKey(x=>x+1);
+  }catch(error){
+   setMessage(error instanceof Error?error.message:'Could not save');
+   if(mustConfirm)throw error;
+   void refresh(id);return false;
+  }
+  finally{if(!quiet)setBusy(false);}
+  void refresh(id);return true;
+ };
+ const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet,opts?.requireSuccess);
  const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}});
  // Place photos go straight to the server (they are not queued offline like receipts).
  const photoActions:PhotoActions={userId:user?.id??'',organizer:view?.role==='organizer',
@@ -119,48 +247,77 @@ export function App(){
  },[view,user?.email]);
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
  const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(`Combined ${ids.length} photos into one receipt. The fairy is reading it again.`);return true;}catch(error){setMessage(error instanceof Error?error.message:'Could not combine the receipts');return false;}finally{setBusy(false);}};
- const receiptAction=async(id:string,action:'retry'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);setMessage(action==='retry'?'Trying that receipt again.':'Receipt removed from the inbox.');}catch(error){setMessage(error instanceof Error?error.message:'Could not update the receipt');}finally{setBusy(false);}};
- const logout=async()=>{const unsynced=await unsyncedCount();if(unsynced&&!window.confirm(`${unsynced} unsynced change${unsynced===1?'':'s'} on this device will be lost. Sign out anyway?`))return;try{await api.logout();}catch{}await clearOffline();localStorage.removeItem('splitfairy-last-trip');setUser(null);setSignedOut(true);setView(null);setSelected(null);};
+ const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);setMessage(action==='retry'?'Trying that receipt again.':action==='manual'?'Enter the items and total from the receipt.':'Receipt removed from the inbox.');}catch(error){setMessage(error instanceof Error?error.message:'Could not update the receipt');}finally{setBusy(false);}};
+ const logout=async()=>{const unsynced=await unsyncedCount(true);if(unsynced&&!window.confirm(`${unsynced} unsynced change${unsynced===1?'':'s'} on this device will be lost. Sign out anyway?`))return;try{await api.logout();}catch{setMessage('Reconnect to sign out safely.');return;}switchTo(null);await clearOffline();openAccount('');setTrips([]);setUser(null);setSignedOut(true);setView(null);setSelected(null);};
 
- const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const fd=new FormData(e.currentTarget);setBusy(true);try{const t=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'));setTrips(await api.trips());await selectTrip(t.id);setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not create trip');}finally{setBusy(false);}};
- const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),'member');await refresh(selected);setMessage('Invitation sent.');setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not invite');}finally{setBusy(false);}};
- const projected=useMemo(()=>{try{const ex=trip.expenses.filter(e=>e.status==='posted').map(e=>({...e,allocations:e.allocations.length?e.allocations:allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people)}));const result=balances(trip.families.map(f=>f.id),ex,trip.payments);return {values:result,...settle(result),error:''};}catch(error){return {values:{} as Record<string,number>,transfers:[],optimal:true,error:error instanceof Error?error.message:'Balances could not be calculated'};}},[trip]);
+ const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const fd=new FormData(e.currentTarget);setBusy(true);try{const t=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');setTrips(await api.trips());await selectTrip(t.id);setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not create trip');}finally{setBusy(false);}};
+ const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);setMessage('Invitation sent. They must accept it before they can open this trip.');setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not invite');}finally{setBusy(false);}};
+ const projected={values:status.balances,transfers:status.transfers,optimal:status.optimal,
+  error:status.valid?'':'invalid ledger or missing historical allocations'};
  if(user===undefined)return <Loading label="Gathering your trip…"/>;
- if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setUser(plain);setSignedOut(false);setMessage('');setTrips(await api.trips());if(isNew)setNaming(true);}}/>;
+ if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());await enter(plain);if(isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsynced changes; they replay once the session is back.
- if((!user&&!view)||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setUser(plain);setSignedOut(false);setMessage('');setTrips(await api.trips());if(isNew)setNaming(true);if(selected)await refresh(selected);}}/>;
- return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={selected?`Switch trip, current: ${trip.name}`:"All trips"}><span className="eyebrow">{selected?"Your vacation":"Trips"}</span><strong>{selected?trip.name:"All trips"}</strong><small>{selected?"Switch trip":"Choose a trip"}</small></button>{selected&&<nav className="nav">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'The plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Expenses'],['balances',Wallet,'Balances'],['people',Users,'People & settings']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={label} title={label} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>Little details, fairly shared.</span></div><span className="small-user">{user?.name??'Offline guest'}</span><button className="text-button" onClick={logout}>Sign out</button></div></aside><div className="main-wrap"><header className={`topbar${selected?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{selected&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={`Switch trip, current: ${trip.name}`}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{selected?trip.name:'Your vacations'} <span>/</span> {tab==='today'?'Overview':tab==='plan'?'Plan':tab==='packing'?'Packing':tab==='shopping'?'Shopping':tab==='expenses'?'Expenses':tab==='balances'?'Balances':'People'}</div><div className="top-actions">{selected&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending?<CloudUpload size={16}/>:<Wifi size={16}/>}<span>{offline?'Offline':conflicts?`${conflicts} conflicts`:pending?`${pending} pending`:'All synced'}</span></span>{!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> Add new</Button>}</>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}<TickProvider>
- {!selected?<TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/>:
- <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:'A trip together'}</div><h1>{tab==='today'?<>Hello, <em>{user?.name?.split(' ')[0]??'traveler'}.</em></>:tab==='plan'?'The plan':tab==='packing'?'Who brings what':tab==='shopping'?'What we need':tab==='expenses'?'Every little thing':tab==='balances'?'All settled, together':'Your people'}</h1><p>{tab==='today'?`Here's what's happening in ${trip.name}.`:tab==='plan'?'Meals, moments, and everything in between.':tab==='packing'?'Shared things to pack, so nothing is forgotten and nothing comes twice.':tab==='shopping'?'One list for the supermarket, the market and every meal.':tab==='expenses'?'The story behind every shared euro.':tab==='balances'?'A clear picture of where everyone stands.':'The families and friends making this trip.'}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>This trip is archived and read-only.{view?.role==='organizer'?' Unarchive it in People → Trip settings to make changes.':''}</Notice>}{conflicts>0&&<Notice>Some offline changes could not be applied. Open People & settings to review them.</Notice>}
- {projected.error&&<Notice>Balances can’t be calculated right now ({projected.error}). Nothing is lost; ask the organizer to check the latest changes.</Notice>}{tab==='today'&&<Today trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={user} role={view?.role??'member'} save={save} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&<Balances overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='people'&&!view&&<p className="helper" role="status">Loading the trip…</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} trip={trip} view={view} user={user} onRename={()=>setNaming(true)} onLogout={logout} save={save} remove={remove} describeActivity={describeActivity} onTripDeleted={()=>{setMessage('Trip deleted.');void showTrips();}} onMessage={setMessage} onInvite={()=>setModal('invite')} pending={pending} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
+ if((!user&&!view)||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());await enter(plain);if(isNew)setNaming(true);}}/>;
+ if(selected&&view?.trip.id!==selected)return <Loading label="Loading the trip…"/>;
+ const incomplete=offline||pending>0||trip.receipts.some(r=>['queued','processing','review','failed'].includes(r.status))||trip.expenses.some(e=>e.status==='draft');
+ const viewer=view?.role==='viewer';
+ return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={selected?`Switch trip, current: ${trip.name}`:"All trips"}><span className="eyebrow">{selected?"Your vacation":"Trips"}</span><strong>{selected?trip.name:"All trips"}</strong><small>{selected?"Switch trip":"Choose a trip"}</small></button>{selected&&<nav className="nav">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'The plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Expenses'],['balances',Wallet,'Balances'],['people',Users,'People & settings']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={label} title={label} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>Little details, fairly shared.</span></div><span className="small-user">{user?.name??'Offline guest'}</span><button className="text-button" onClick={logout}>Sign out</button></div></aside><div className="main-wrap"><header className={`topbar${selected?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{selected&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={`Switch trip, current: ${trip.name}`}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{selected?trip.name:'Your vacations'} <span>/</span> {tab==='today'?'Overview':tab==='plan'?'Plan':tab==='packing'?'Packing':tab==='shopping'?'Shopping':tab==='expenses'?'Expenses':tab==='balances'?'Balances':'People'}</div><div className="top-actions">{selected&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending?<CloudUpload size={16}/>:<Wifi size={16}/>}<span>{offline?'Offline':conflicts?`${conflicts} conflicts`:pending?`${pending} pending`:'All synced'}</span></span>{!viewer&&!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> Add new</Button>}</>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}<TickProvider>
+ {!selected?<><Invitations key={user?.id} reload={showTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
+ <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:'A trip together'}</div><h1>{tab==='today'?<>Hello, <em>{user?.name?.split(' ')[0]??'traveler'}.</em></>:tab==='plan'?'The plan':tab==='packing'?'Who brings what':tab==='shopping'?'What we need':tab==='expenses'?'Every little thing':tab==='balances'?'Settle up together':'Your people'}</h1><p>{tab==='today'?`Here's what's happening in ${trip.name}.`:tab==='plan'?'Meals, moments, and everything in between.':tab==='packing'?'Shared things to pack, so nothing is forgotten and nothing comes twice.':tab==='shopping'?'One list for the supermarket, the market and every meal.':tab==='expenses'?'Track what everyone paid and how it was shared.':tab==='balances'?'A clear picture of where everyone stands.':'The families and friends making this trip.'}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>This trip is archived and read-only.{view?.role==='organizer'?' Unarchive it in People → Trip settings to make changes.':''}</Notice>}{conflicts>0&&<Notice>Some offline changes could not be applied. Open People & settings to review them.</Notice>}
+ {tab==='balances'&&<p className="helper">Check that everyone has synced. Entries on other offline devices may be missing.</p>}{viewer&&<Notice>You have read-only access to this trip.</Notice>}{projected.error&&<Notice>Balances can’t be calculated right now ({projected.error}). Nothing is lost; ask the organizer to check the latest changes.</Notice>}{tab==='today'&&<Today incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={user} role={view?.role??'member'} save={save} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.error&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.error&&!incomplete&&<Statements key={trip.id} trip={trip}/>}{tab==='people'&&!view&&<p className="helper" role="status">Loading the trip…</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} trip={trip} view={view} user={user} onRename={()=>setNaming(true)} onLogout={logout} save={save} remove={remove} describeActivity={describeActivity} onTripDeleted={()=>{setMessage('Trip deleted.');void showTrips();}} onMessage={setMessage} onInvite={()=>setModal('invite')} pending={pending} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
  </TickProvider></main><LiveNotices notices={notices} onDismiss={id=>setNotices(n=>n.filter(x=>x.id!==id))}/>{selected&&<nav className="mobile-nav" aria-label="Trip sections">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'Plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Spend'],['balances',Wallet,'Settle'],['people',Users,'People']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'active':''} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}</div>
- {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?'New vacation':modal==='invite'?'Invite someone':modal==='scan'?'Scan a receipt':'Add to your trip'}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label="Close"><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>Where are we going?<input name="name" placeholder="Summer in Italy" required autoFocus/></label><div className="form-row"><label>First day<input type="date" name="start" defaultValue={today()} required/></label><label>Last day<input type="date" name="end" defaultValue={today()} required/></label></div><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>Create vacation <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>They’ll receive an email invitation and can join with a sign-in code.</p><label>Email address<input type="email" name="email" required placeholder="friend@example.com"/></label><Button type="submit" disabled={busy}>Send invitation <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onDone={()=>{setModal(null);refresh(selected!);setTab('expenses');}} onMessage={setMessage}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><strong>Add an expense</strong><span>Record what you paid</span></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><strong>Scan a receipt</strong><span>Let the fairy do the first pass</span></button><button onClick={()=>openPlan('event')}><CalendarDays/><strong>Plan a meal or activity</strong><span>Put it on the day's timeline</span></button><button onClick={()=>openPlan('leg')}><Plane/><strong>Add travel</strong><span>A flight or a drive</span></button><button onClick={()=>openPlan('stay')}><BedDouble/><strong>Add stay</strong><span>Where you sleep, and what it costs</span></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><strong>Add to shopping</strong><span>Groceries and supplies</span></button></div>}</div></div>}
+ {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?'New vacation':modal==='invite'?'Invite someone':modal==='scan'?'Scan a receipt':'Add to your trip'}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label="Close"><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>Where are we going?<input name="name" placeholder="Summer in Italy" required autoFocus/></label><div className="form-row"><label>First day<input type="date" name="start" defaultValue={today()} required/></label><label>Last day<input type="date" name="end" defaultValue={today()} required/></label></div><label>Trip currency<select name="currency" defaultValue="EUR"><option value="EUR">Euro (EUR)</option><option value="USD">US dollar (USD)</option></select></label><p className="helper">Choose the currency for all expenses and repayments. It is fixed when you create the trip.</p><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>Create vacation <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>They must sign in and accept this trip invitation within seven days.</p><label>Access<select name="role"><option value="member">Member · can add expenses</option><option value="viewer">Viewer · read only</option></select></label><label>Email address<input type="email" name="email" required placeholder="friend@example.com"/></label><Button type="submit" disabled={busy}>Send invitation <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onDone={()=>{setModal(null);refresh(selected!);setTab('expenses');}} onMessage={setMessage}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><strong>Add an expense</strong><span>Record what you paid</span></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><strong>Scan a receipt</strong><span>Let the fairy do the first pass</span></button><button onClick={()=>openPlan('event')}><CalendarDays/><strong>Plan a meal or activity</strong><span>Put it on the day's timeline</span></button><button onClick={()=>openPlan('leg')}><Plane/><strong>Add travel</strong><span>A flight or a drive</span></button><button onClick={()=>openPlan('stay')}><BedDouble/><strong>Add stay</strong><span>Where you sleep, and what it costs</span></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><strong>Add to shopping</strong><span>Groceries and supplies</span></button></div>}</div></div>}
  {naming&&user&&<NameSheet user={user} onClose={()=>setNaming(false)} onSaved={u=>{setUser(u);setNaming(false);setMessage(`Welcome, ${u.name.split(' ')[0]}!`);}}/>}
  </div>;
 }
-function Today({trip,projected,onAdd,onTab,overdueDays=0}: {overdueDays?:number;trip:Trip;projected:{values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};onAdd:(s:string)=>void;onTab:(s:Tab)=>void}){
+function Today({incomplete,trip,projected,onAdd,onTab,overdueDays=0}: {incomplete:boolean;overdueDays?:number;trip:Trip;projected:{error?:string;values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};onAdd:(s:string)=>void;onTab:(s:Tab)=>void}){
  const coming=trip.events.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
  const pending=trip.receipts.filter(r=>r.status==='review'||r.status==='failed');
  const due=trip.shopping.filter(s=>!s.done).length;
  const cover=trip.photos?.[0];
- return <>{overdueDays>0&&<button type="button" className="urgent-banner as-button" onClick={()=>onTab('balances')}><AlertTriangle size={22} aria-hidden="true"/><div><strong>Settle up: overdue {overdueDays} day{overdueDays===1?'':'s'}</strong><p>{projected.transfers.map(t=>`${trip.families.find(f=>f.id===t.from)?.name??'A family'} owes ${trip.families.find(f=>f.id===t.to)?.name??'another family'} ${euro(t.amount)}`).join(' · ')}</p></div><ArrowRight size={18} aria-hidden="true"/></button>}<div className={cover?'hero-banner with-photo':'hero-banner'}><div><span className="eyebrow">The trip at a glance</span><h2>More moments.<br/>Less money math.</h2><p>Everything your group needs, all in one sunny place.</p><Button onClick={()=>onAdd('add-choice')}> <Plus size={18}/> Add something</Button></div>{cover?<div className="hero-photo"><img src={photoUrl(trip.id,cover.id)} alt={`${trip.stays?.find(x=>x.id===cover.stayId)?.name??trip.events.find(x=>x.id===cover.eventId)?.title??trip.name}`}/></div>:<div className="hero-graphic"><div className="hero-sun"/><div className="hero-plate"><LogoMark size={47}/></div><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/></div>}</div><div className="stat-grid"><div className="stat"><span><CalendarDays size={18}/> Coming up</span><strong>{coming.length}</strong><small>planned moments</small></div><button type="button" className="stat as-button" onClick={()=>onTab('shopping')} aria-label={`Shopping list: ${due} things to buy`}><span><ShoppingBasket size={18}/> On the list</span><strong>{due}</strong><small>things to buy</small></button><button type="button" className="stat as-button" onClick={()=>onTab('expenses')} aria-label={`Receipts to review: ${pending.length}`}><span><ReceiptText size={18}/> Needs a look</span><strong>{pending.length}</strong><small>receipts to review</small></button></div><div className="two-column"><section className="card"><div className="card-head"><h2>Up next</h2><button className="text-button" onClick={()=>onTab('plan')}>See the plan <ArrowRight size={15}/></button></div>{coming.length?coming.map(e=><div className="list-row" key={e.id}><span className="list-icon"><CalendarDays size={19}/></span><div><strong>{e.title}</strong><small>{fmt(e.date)} · {e.kind}</small></div><span className="row-tail">{joiningLabel(e,trip)}</span></div>):<Empty icon={<CalendarDays/>} heading="A blank canvas" body="Add the first meal or activity and get the trip rolling." action={<Button kind="secondary" onClick={()=>onTab('plan')}>Plan something</Button>}/>}</section><section className="card"><div className="card-head"><h2>Money made simple</h2><button className="text-button" onClick={()=>onTab('balances')}>View balances <ArrowRight size={15}/></button></div>{projected.transfers.length?projected.transfers.slice(0,3).map((t,i)=><div className="list-row" key={i}><span className="list-icon peach"><Wallet size={19}/></span><div><strong>{trip.families.find(f=>f.id===t.from)?.name??'Family'} pays {trip.families.find(f=>f.id===t.to)?.name??'Family'}</strong><small>Suggested settlement</small></div><b className="row-amount">{euro(t.amount)}</b></div>):<Empty icon={<Wallet/>} heading="All square for now" body="Once the group adds expenses, suggested repayments appear here."/>}</section></div></>;
+ return <>{overdueDays>0&&<button type="button" className="urgent-banner as-button" onClick={()=>onTab('balances')}><AlertTriangle size={22} aria-hidden="true"/><div><strong>Settle up: overdue {overdueDays} day{overdueDays===1?'':'s'}</strong><p>{projected.transfers.map(t=>`${trip.families.find(f=>f.id===t.from)?.name??'A family'} owes ${trip.families.find(f=>f.id===t.to)?.name??'another family'} ${formatCurrency(t.amount,trip.currency)}`).join(' · ')}</p></div><ArrowRight size={18} aria-hidden="true"/></button>}<div className={cover?'hero-banner with-photo':'hero-banner'}><div><span className="eyebrow">The trip at a glance</span><h2>More moments.<br/>Less money math.</h2><p>Everything your group needs, all in one sunny place.</p><Button onClick={()=>onAdd('add-choice')}> <Plus size={18}/> Add something</Button></div>{cover?<div className="hero-photo"><img src={photoUrl(trip.id,cover.id)} alt={`${trip.stays?.find(x=>x.id===cover.stayId)?.name??trip.events.find(x=>x.id===cover.eventId)?.title??trip.name}`}/></div>:<div className="hero-graphic"><div className="hero-sun"/><div className="hero-plate"><LogoMark size={47}/></div><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/></div>}</div><div className="stat-grid"><div className="stat"><span><CalendarDays size={18}/> Coming up</span><strong>{coming.length}</strong><small>planned moments</small></div><button type="button" className="stat as-button" onClick={()=>onTab('shopping')} aria-label={`Shopping list: ${due} things to buy`}><span><ShoppingBasket size={18}/> On the list</span><strong>{due}</strong><small>things to buy</small></button><button type="button" className="stat as-button" onClick={()=>onTab('expenses')} aria-label={`Receipts to review: ${pending.length}`}><span><ReceiptText size={18}/> Needs a look</span><strong>{pending.length}</strong><small>receipts to review</small></button></div><div className="two-column"><section className="card"><div className="card-head"><h2>Up next</h2><button className="text-button" onClick={()=>onTab('plan')}>See the plan <ArrowRight size={15}/></button></div>{coming.length?coming.map(e=><div className="list-row" key={e.id}><span className="list-icon"><CalendarDays size={19}/></span><div><strong>{e.title}</strong><small>{fmt(e.date)} · {e.kind}</small></div><span className="row-tail">{joiningLabel(e,trip)}</span></div>):<Empty icon={<CalendarDays/>} heading="A blank canvas" body="Add the first meal or activity and get the trip rolling." action={<Button kind="secondary" onClick={()=>onTab('plan')}>Plan something</Button>}/>}</section><section className="card"><div className="card-head"><h2>Money made simple</h2><button className="text-button" onClick={()=>onTab('balances')}>View balances <ArrowRight size={15}/></button></div>{projected.error?<p>Balances unavailable</p>:incomplete?<p>Balances are provisional. Check receipts and sync before settling.</p>:projected.transfers.length?projected.transfers.slice(0,3).map((t,i)=><div className="list-row" key={i}><span className="list-icon peach"><Wallet size={19}/></span><div><strong>{trip.families.find(f=>f.id===t.from)?.name??'Family'} pays {trip.families.find(f=>f.id===t.to)?.name??'Family'}</strong><small>Suggested settlement</small></div><b className="row-amount">{formatCurrency(t.amount,trip.currency)}</b></div>):<Empty icon={<Wallet/>} heading="All square for now" body="Once the group adds expenses, suggested repayments appear here."/>}</section></div></>;
 }
-function Balances({trip,projected,save,remove,user,role,busy,overdueDays=0}:{overdueDays?:number;trip:Trip;remove:(entity:Command['entity'],old:{id:string;version:number})=>Promise<void>;user:User|null|undefined;role:string;projected:{values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};save:(entity:Command['entity'],value:any,old?:{version:number})=>Promise<void>;busy:boolean}){
+function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueDays=0}:{incomplete:boolean;overdueDays?:number;trip:Trip;remove:import('./common.js').Remove;user:User|null|undefined;role:string;projected:{error?:string;values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};save:import('./common.js').Save;busy:boolean}){
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??'Unknown family';
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
  const [sheet,setSheet]=useState<{payment?:Payment;preset?:{from:string;to:string;amount:number}}|null>(null);
- const record=(e:FormEvent)=>{e.preventDefault();if(!from||!to||from===to||cents(amount)<=0)return;save('payment',{id:uid(),from,to,amount:cents(amount),date:today(),version:0});setAmount('');};
- const summary=projected.transfers.length?projected.transfers.map(t=>`${family(t.from)} pays ${family(t.to)} ${euro(t.amount)}`).join('\n'):'Everyone is settled.';
+ const retry=useRef<{id:string;mutationId:string;day:string;key:string}|null>(null);
+ const [paymentError,setPaymentError]=useState('');
+ const recording=useRef(false);
+ const record=async(e:FormEvent)=>{
+  e.preventDefault();
+  if(recording.current||incomplete||role==='viewer')return;
+  const value=cents(amount);
+  if(!from||!to||from===to||!Number.isSafeInteger(value)||value<=0){
+   setPaymentError('Choose two different families and enter a positive amount with up to two decimals.');return;
+  }
+  const key=JSON.stringify([from,to,value]);
+  if(!retry.current||retry.current.key!==key)retry.current={key,id:retry.current?.id??uid(),mutationId:uid(),day:today()};
+  const {id,mutationId,day}=retry.current;
+  recording.current=true;setPaymentError('');
+  try{
+   await save('payment',{id,from,to,amount:value,date:day,version:0},undefined,{mutationId});
+   retry.current=null;setAmount('');
+  }catch{setPaymentError('Could not confirm this payment. Check recorded repayments before retrying.');}
+  finally{recording.current=false;}
+ };
+ const summary=projected.transfers.length?projected.transfers.map(t=>`${family(t.from)} pays ${family(t.to)} ${formatCurrency(t.amount,trip.currency)} ${trip.currency??'EUR'}`).join('\n'):'Everyone is settled.';
  const days=`${overdueDays} day${overdueDays===1?'':'s'}`;
- return <>{overdueDays>0&&<div className="urgent-banner" role="alert"><AlertTriangle size={22} aria-hidden="true"/><div><strong>Overdue for {days}</strong><p>{trip.name} ended on {fmt(trip.end)} and {projected.transfers.length} repayment{projected.transfers.length===1?' is':'s are'} still open. {trip.remindersOff?'Weekly reminders are paused.':'Families who owe get a reminder email every week until it is settled.'} Record each payment below once it is made.</p></div></div>}<div className="balance-banner"><div><span className="eyebrow">A fair way home</span><h2>{projected.transfers.length?'A few payments. Everything square.':'Everyone is settled.'}</h2><p>{projected.optimal?'These payments use the smallest number of transfers for this group.':'These payments simplify the balances; a smaller set may exist for this large group.'}</p></div><Wallet size={58}/></div><div className="two-column"><section className="card"><div className="card-head"><h2>Who pays whom</h2><button className="text-button" onClick={async()=>{await navigator.clipboard.writeText(summary);}}>Copy summary</button></div>{projected.transfers.length?projected.transfers.map((t,i)=><div className="transfer-row" key={i}><span className="number-badge">{i+1}</span><div><strong>{family(t.from)}</strong><small>pays {family(t.to)}</small>{overdueDays>0&&<span className="overdue-badge">Overdue {days}</span>}</div><b>{euro(t.amount)}</b><button type="button" className="text-button row-action" onClick={()=>setSheet({preset:t})} aria-label={`Mark ${family(t.from)} to ${family(t.to)} as paid`}>Mark paid</button></div>):<Empty icon={<Check/>} heading="Nothing to settle" body="Everyone's family balance is currently even."/>}</section><section className="card"><div className="card-head"><h2>Family balances</h2></div>{trip.families.map(f=><div className="balance-row" key={f.id}><span className="avatar">{f.name.slice(0,1).toUpperCase()}</span><div><strong>{f.name}</strong><small>{projected.values[f.id]>0?'is owed':projected.values[f.id]<0?'owes':'is settled'}</small></div><b className={(projected.values[f.id]??0)>=0?'positive':'negative'}>{euro(Math.abs(projected.values[f.id]??0))}</b></div>)}{!trip.families.length&&<Empty icon={<Users/>} heading="Add your families" body="Family balances will appear here."/>}</section></div><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">Already paid someone?</span><h2>Record a repayment</h2></div></div><form className="inline-form" onSubmit={record}><div className="form-row"><label>From<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>To<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Amount<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="decimal" placeholder="25.00" required/></label></div><Button type="submit" disabled={busy}>Record payment <Check size={17}/></Button></form></section><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">Already settled</span><h2>Recorded repayments</h2></div></div><RepaymentList trip={trip} user={user} role={role} onOpen={p=>setSheet({payment:p})}/></section>{sheet&&<RepaymentSheet trip={trip} payment={sheet.payment} preset={sheet.preset} save={save} remove={remove} busy={busy} onClose={()=>setSheet(null)}/>}</>;
+ return <>{overdueDays>0&&<div className="urgent-banner" role="alert"><AlertTriangle size={22} aria-hidden="true"/><div><strong>Overdue for {days}</strong><p>{trip.name} ended on {fmt(trip.end)} and {projected.transfers.length} repayment{projected.transfers.length===1?' is':'s are'} still open. {trip.remindersOff?'Weekly reminders are paused.':'Families who owe get a reminder email every week until it is settled.'} Record each payment below once it is made.</p></div></div>}<div className="balance-banner"><div><span className="eyebrow">A fair way home</span><h2>{incomplete?'Incomplete information':projected.transfers.length?'Ready to settle':'Everyone is settled.'}</h2><p>{incomplete?'Resolve pending changes and receipts, then reconnect before settling.':projected.optimal?'These payments use the smallest number of transfers for this group.':'These payments simplify the balances; a smaller set may exist for this large group.'}</p></div><Wallet size={58}/></div><div className="two-column"><section className="card"><div className="card-head"><h2>Who pays whom</h2><button className="text-button" onClick={async()=>{await navigator.clipboard.writeText(summary);}}>Copy summary</button></div>{projected.transfers.length?projected.transfers.map((t,i)=><div className="transfer-row" key={i}><span className="number-badge">{i+1}</span><div><strong>{family(t.from)}</strong><small>pays {family(t.to)}</small>{overdueDays>0&&<span className="overdue-badge">Overdue {days}</span>}</div><b>{formatCurrency(t.amount,trip.currency)}</b><button type="button" disabled={incomplete||role==='viewer'} className="text-button row-action" onClick={()=>setSheet({preset:t})} aria-label={`Mark ${family(t.from)} to ${family(t.to)} as paid`}>Mark paid</button></div>):<Empty icon={<Check/>} heading={incomplete?'Provisional balances':'Nothing to settle'} body={incomplete?'Some entries may still be missing.':"Everyone's family balance is currently even."}/>}</section><section className="card"><div className="card-head"><h2>Family balances</h2></div>{trip.families.map(f=><div className="balance-row" key={f.id}><span className="avatar">{f.name.slice(0,1).toUpperCase()}</span><div><strong>{f.name}</strong><small>{projected.values[f.id]>0?'is owed':projected.values[f.id]<0?'owes':incomplete?'has a provisional balance':'is settled'}</small></div><b className={(projected.values[f.id]??0)>=0?'positive':'negative'}>{formatCurrency(Math.abs(projected.values[f.id]??0),trip.currency)}</b></div>)}{!trip.families.length&&<Empty icon={<Users/>} heading="Add your families" body="Family balances will appear here."/>}</section></div><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">Already paid someone?</span><h2>Record a repayment</h2></div></div><form className="inline-form" onSubmit={record}>{paymentError&&<p role="alert">{paymentError}</p>}<div className="form-row"><label>From<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>To<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Amount in {trip.currency??'EUR'}<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="decimal" placeholder="25.00" required/></label></div><Button type="submit" disabled={busy||incomplete||role==='viewer'}>Record payment <Check size={17}/></Button></form></section><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">Already settled</span><h2>Recorded repayments</h2></div></div><RepaymentList trip={trip} user={user} role={role} onOpen={p=>setSheet({payment:p})}/></section>{sheet&&<RepaymentSheet trip={trip} payment={sheet.payment} preset={sheet.preset} save={save} remove={remove} busy={busy} onClose={()=>setSheet(null)}/>}</>;
 }
 function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone:()=>void;onMessage:(s:string)=>void}){
  // Photos from the camera (one at a time, as often as needed) and from the library or Files (several at once); each becomes its own receipt.
  const [files,setFiles]=useState<{id:string;file:File;url:string}[]>([]),[busy,setBusy]=useState(''),[failed,setFailed]=useState(0);
  // Copy the picked files right away: the input is cleared after each pick so the same button can be used again.
  const add=(list:FileList|null)=>{const picked=[...(list??[])].filter(x=>x.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp)$/i.test(x.name)).map(file=>({id:crypto.randomUUID(),file,url:URL.createObjectURL(file)}));if(!picked.length)return;setFailed(0);setFiles(f=>[...f,...picked]);};
- const drop=(id:string)=>setFiles(f=>{const gone=f.find(x=>x.id===id);if(gone)URL.revokeObjectURL(gone.url);return f.filter(x=>x.id!==id);});
- useEffect(()=>()=>{for(const f of files)URL.revokeObjectURL(f.url);},[]);
+ const drop=(id:string)=>setFiles(f=>{return f.filter(x=>x.id!==id);});
+ const previews=useRef(new Set<string>());
+ useEffect(()=>{
+  const current=new Set(files.map(item=>item.url));
+  for(const url of previews.current)if(!current.has(url))URL.revokeObjectURL(url);
+  previews.current=current;
+ },[files]);
+ useEffect(()=>()=>{for(const url of previews.current)URL.revokeObjectURL(url);},[]);
  // Several photos are either one long receipt (top to bottom) or separate receipts.
  const [together,setTogether]=useState(true);
  const one=together&&files.length>1;
@@ -169,13 +326,13 @@ function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone
   if(one){
    setBusy(`Uploading ${files.length} photos…`);
    try{const photos:File[]=[];for(const item of files)photos.push(await shrinkPhoto(item.file));const [first,...more]=photos;
-    if(!navigator.onLine){await queuePhoto(selected,first,more);setBusy('');onMessage('Receipt saved on this device. It will upload when you reconnect.');onDone();return;}
-    await api.receipt(selected,first,crypto.randomUUID(),more);setBusy('');onMessage(`Receipt uploaded (${files.length} photos). The fairy is reading it; review it in Expenses shortly.`);onDone();}
+    if(trusted()){await queuePhoto(selected,first,more);setBusy('');onMessage('Receipt saved on this device. It will upload when connected.');onDone();return;}
+    await api.receipt(selected,first,files[0].id,more);setBusy('');onMessage(`Receipt uploaded (${files.length} photos). The fairy is reading it; review it in Expenses shortly.`);onDone();}
    catch(error){setBusy('');setFailed(files.length);onMessage(error instanceof Error?error.message:'Could not upload the receipt');}
    return;
   }
   for(const [i,item] of files.entries()){setBusy(`Uploading ${i+1} of ${files.length}…`);
-   try{const photo=await shrinkPhoto(item.file);if(!navigator.onLine){await queuePhoto(selected,photo);queued++;}else{await api.receipt(selected,photo);sent++;}}catch{left.push(item);}}
+   try{const photo=await shrinkPhoto(item.file);if(trusted()){await queuePhoto(selected,photo);queued++;}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
   setBusy('');
   if(left.length){setFiles(left);setFailed(left.length);onMessage(`${n(sent+queued)} uploaded; ${n(left.length)} could not be uploaded. Try ${left.length===1?'it':'them'} again.`);return;}
   onMessage(queued?`${n(queued)} saved on this device. ${queued===1?'It':'They'} will upload when you reconnect.`:`${n(sent)} uploaded. The fairy is reading ${sent===1?'it':'them'}; review ${sent===1?'it':'them'} in Expenses shortly.`);onDone();};

@@ -1,24 +1,27 @@
-import type {Expense,ExpenseInput,Receipt,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import {expenseSchema,money as validCents,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
+import {formatCurrency} from './currency.js';
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
 /** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split). */
-export type DraftItem={key:string;label:string;amount:string;target:string;custom?:CustomSplit};
+export type DraftItem={key:string;label:string;amount:string;target:string;needsTarget?:boolean;suggested?:boolean;custom?:CustomSplit};
 export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;items:DraftItem[]};
 export type TargetTotal={target:string;name:string;people:number;amount:number;items:number};
 export function parseCents(value:string):number|null{
  const normalized=value.trim().replace(/\s/g,'').replace(',','.');
  if(!/^-?\d+(\.\d{0,2})?$/.test(normalized))return null;
  const cents=Math.round(Number(normalized)*100);
- return Number.isSafeInteger(cents)?cents:null;
+ return validCents.safeParse(cents).success?cents:null;
 }
 export const formatCents=(n:number)=>(n/100).toFixed(2);
-export function draftFromReceipt(receipt:Receipt,trip:Trip,fallbackDate:string,makeKey:()=>string):ReceiptDraft{
- const date=/^\d{4}-\d{2}-\d{2}$/.test(receipt.date)?receipt.date:fallbackDate;
- // Pre-assign to the only meal on that day, which is the common "groceries for tonight" case.
- const sameDay=trip.events.filter(e=>e.date===date&&e.participants.length);
+export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
+const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?formatCents(value):'';
+export const receiptDate=(date:string)=>expenseSchema.shape.date.safeParse(date).success?date:'';
+export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,makeKey:()=>string):ReceiptDraft{
+ const date=receiptDate(receipt.date);
+ const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));
  const target=sameDay.length===1?sameDay[0].id:'';
- return {title:receipt.merchant||'Receipt',date,category:'food',payer:trip.families[0]?.id??'',total:receipt.total===null?'':formatCents(receipt.total),
-  items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:formatCents(item.amount),target}))};
+ return {title:receipt.merchant||'Receipt',date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
+  items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
 }
 const FAMILY='family:',PERSON='person:';
 export const CUSTOM='custom';
@@ -47,9 +50,10 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  const groups=new Map<string,TargetTotal>();
  for(const item of draft.items){
   const amount=parseCents(item.amount)??0;
+  if(item.needsTarget)continue;
   // Each custom split is its own row, named after its item.
   const custom=item.target===CUSTOM,id=custom?`${CUSTOM}:${item.key}`:item.target;
-  const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).length;
+  const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).filter(share=>share.weight>0).length;
   const group=groups.get(id)??{target:id,name:custom?`${item.label.trim()||'Item'} · custom split`:targetName(trip,item.target),people,amount:0,items:0};
   group.amount+=amount;group.items++;groups.set(id,group);
  }
@@ -58,14 +62,15 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  const difference=total===null?null:total-reviewed;
  const problems:string[]=[];
  if(!draft.items.length)problems.push('Add at least one item.');
+ if(draft.items.some(i=>i.needsTarget))problems.push('Choose who shares each unassigned item or apply a choice to all.');
  if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
  if(total===null)problems.push('Enter the receipt total.');
- else if(difference!==0)problems.push(`Items are ${formatCents(Math.abs(difference!))} € ${difference!>0?'below':'above'} the receipt total.`);
+ else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),trip.currency)} ${difference!>0?'below':'above'} the receipt total.`);
  for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
  if(empty.length)problems.push(`${empty.map(g=>g.name).join(', ')} has nobody to share the cost.`);
- if(!draft.payer)problems.push('Choose who paid.');
- if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date))problems.push('Choose a date.');
+ if(!trip.families.some(f=>f.id===draft.payer))problems.push('Choose who paid.');
+ if(!receiptDate(draft.date))problems.push('Choose a date.');
  if(!draft.title.trim())problems.push('Give the expense a name.');
  return {reviewed,total,difference,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};
 }

@@ -2,13 +2,13 @@ name: CI and image
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, test]
     tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: splitfairy-${{ github.ref }}
+  group: splitfairy-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ github.ref_type }}
   # Never cancel main: every main commit needs its sha- image so it can be released later.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
         env:
           SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
+      - run: npm run docs:check
+      - run: npm run agents:check
       - run: npm run check
       - name: Cache Playwright browsers
         id: browsers
@@ -39,19 +41,12 @@ jobs:
         run: npx playwright install chromium webkit firefox
       - name: Install browser system libraries
         run: npx playwright install-deps chromium webkit firefox
-      # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium) and desktop.
-      - run: npx playwright test
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 14
+      # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium), Android Chromium and desktop.
+      - run: npx playwright test --reporter=list
   image:
-    # Runs next to verify instead of after it: pull requests build and smoke-test the container, main pushes publish
-    # sha-<commit> candidates. A candidate is only released if verify passed for the same commit (see release).
+    # Build and smoke-test alongside verify. Only a green test push can get a Flux test tag.
+    outputs:
+      tested_digest: ${{ steps.candidate.outputs.digest }}
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -67,66 +62,165 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build commit image
+        id: candidate
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          push: ${{ github.event_name == 'push' }}
           load: ${{ github.event_name != 'push' }}
-          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.ref == 'refs/heads/test' && github.event_name == 'push' && format('candidate-test-{0}-{1}', github.run_id, github.run_attempt) || format('sha-{0}', github.sha) }}
           platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: ${{ github.event_name == 'push' }}
           sbom: ${{ github.event_name == 'push' }}
       - name: Smoke-test the container
-        if: github.event_name != 'push'
+        env:
+          CANDIDATE_DIGEST: ${{ steps.candidate.outputs.digest }}
         run: |
+          set -euo pipefail
+          candidate="$IMAGE:sha-$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            candidate="$IMAGE@$CANDIDATE_DIGEST"
+            docker pull "$candidate"
+          fi
           docker run -d --name splitfairy -p 3000:3000 \
+            -e PUBLIC_URL=https://splitfairy.example.invalid -e SMTP_HOST=smtp.example.invalid \
             -e ADMIN_EMAIL=ci@example.invalid -e AUTH_SECRET="$(openssl rand -hex 32)" \
-            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            "$candidate"
           for i in $(seq 1 30); do curl -sf localhost:3000/readyz && break; sleep 1; done
           curl -sf localhost:3000/readyz
           curl -sf localhost:3000/ | grep -q '<title>Splitfairy'
           docker exec splitfairy node dist/server/scripts/backup.js
           docker stop -t 10 splitfairy
           test "$(docker inspect -f '{{.State.ExitCode}}' splitfairy)" = 0
-  release:
-    # A v* tag promotes the image main built for that exact commit, after confirming main's verify passed for it.
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+      - name: Reject high and critical vulnerabilities in the smoke-tested runtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          tested=$(docker inspect --format '{{.Image}}' splitfairy)
+          [[ "$tested" =~ ^sha256:[a-f0-9]{64}$ ]]
+          curl --fail --silent --show-error --location --retry 3 -o trivy.tar.gz \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
+          tar -xzf trivy.tar.gz trivy
+          ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$tested"
+      - name: Record the digest exercised by this successful smoke test
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TESTED_DIGEST: ${{ steps.candidate.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$TESTED_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          jq -n --arg commit "$GITHUB_SHA" --arg digest "$TESTED_DIGEST" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{commit:$commit,digest:$digest,run:$run,attempt:$attempt}' > "$RUNNER_TEMP/tested.json"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tested.json
+          if-no-files-found: error
+  publish-test:
+    needs: [verify, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      checks: read
     steps:
-      - name: Require a tested main commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in $(seq 1 40); do
-            state=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=verify" \
-              --jq '[.check_runs[] | select(.status=="completed")] | if length==0 then "pending" elif any(.conclusion=="success") then "success" else "failure" end')
-            echo "verify for ${GITHUB_SHA}: $state"
-            [ "$state" = success ] && exit 0
-            [ "$state" = failure ] && { echo "::error::verify failed for this commit; not releasing"; exit 1; }
-            sleep 30
-          done
-          echo "::error::no verify result for this commit (tag a commit that is on main)"; exit 1
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Wait for the main image
+      - name: Publish the verified image for the development Flux policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.tested_digest }}
         run: |
-          for i in $(seq 1 40); do
-            docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" >/dev/null 2>&1 && exit 0
-            echo "Waiting for ${IMAGE}:sha-${GITHUB_SHA}"; sleep 30
-          done
-          exit 1
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/test" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          target="$IMAGE:test-$GITHUB_RUN_ID-$GITHUB_SHA"
+          docker buildx imagetools create --prefer-index=false --tag "$target" "$IMAGE@$IMAGE_DIGEST"
+          actual=$(docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' | jq -er .digest)
+          [[ "$actual" == "$IMAGE_DIGEST" ]]
+          echo "Test image \`$target@$actual\`" >> "$GITHUB_STEP_SUMMARY"
+  release:
+    concurrency:
+      group: stable-${{ github.ref }}
+      cancel-in-progress: false
+    # A v* tag promotes the image main built for that exact commit, after confirming main's verify passed for it.
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    environment: release
+    steps:
+      - name: Require successful CI for this main push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          actions="repos/${GITHUB_REPOSITORY}/actions"
+          read -r run attempt < <(
+            gh api "$actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${GITHUB_SHA}" |
+            jq -er --arg sha "$GITHUB_SHA" '.workflow_runs[0] |
+              select(.head_sha == $sha and .head_branch == "main" and .event == "push" and .conclusion == "success") |
+              [.id,.run_attempt] | @tsv')
+          [[ "$run" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+          read -r artifact hash < <(
+            gh api "$actions/runs/$run/artifacts?name=tested-$attempt" |
+            jq -er --arg name "tested-$attempt" 'select(.total_count == 1) | .artifacts[0] |
+              select(.name == $name and .expired == false) | [.id,.digest] | @tsv')
+          [[ "$artifact" =~ ^[0-9]+$ && "$hash" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh api "$actions/artifacts/$artifact/zip" > tested.zip
+          echo "${hash#sha256:}  tested.zip" | sha256sum --check
+          digest=$(unzip -p tested.zip tested.json | jq -ser --arg sha "$GITHUB_SHA" --arg run "$run" --arg attempt "$attempt" '
+            select(length == 1) | .[0] | select(.commit == $sha and .run == $run and .attempt == $attempt) | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "TESTED_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "Smoke evidence from run $run attempt $attempt artifact $artifact ($hash)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/engineering
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve candidate digest
+        run: |
+          set -euo pipefail
+          digest=$(docker buildx imagetools inspect "${IMAGE}:sha-${GITHUB_SHA}" --format '{{json .Manifest}}' | jq -er .digest)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$digest" == "$TESTED_DIGEST" ]]
+          echo "VERIFIER_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+      - name: Verify independent release approvals
+        env:
+          RELEASE_MANIFEST: ${{ secrets.RELEASE_MANIFEST }}
+          RELEASE_REVOKED_DIGESTS: ${{ secrets.RELEASE_REVOKED_DIGESTS }}
+          RELEASE_TRUST: ${{ secrets.RELEASE_TRUST }}
+          RELEASE_EVIDENCE: ${{ secrets.RELEASE_EVIDENCE }}
+        run: |
+          set -euo pipefail
+          node scripts/engineering/release-gate.ts
+          manifest=$(printf %s "$RELEASE_MANIFEST" | sha256sum | cut -d' ' -f1)
+          echo "Verifier $VERIFIER_SHA approved candidate $GITHUB_SHA at $TESTED_DIGEST with manifest sha256:$manifest" >> "$GITHUB_STEP_SUMMARY"
       - name: Promote tested image without rebuilding
         run: |
-          docker buildx imagetools create --tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:sha-${GITHUB_SHA}"
-          docker buildx imagetools inspect "${IMAGE}:${GITHUB_REF_NAME}"
-          echo "Released ${IMAGE}:${GITHUB_REF_NAME} from tested sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          bash scripts/engineering/promote.sh
+          echo "Released ${IMAGE}:${GITHUB_REF_NAME} from ${GITHUB_SHA} at ${IMAGE_DIGEST}" >> "$GITHUB_STEP_SUMMARY"

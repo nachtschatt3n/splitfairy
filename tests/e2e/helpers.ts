@@ -1,8 +1,10 @@
 import {expect,type Page,type TestInfo} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
-import {readdirSync,readFileSync,existsSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {readdirSync,readFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {E2E_ENV} from './env.js';
+import {E2E_ENV,E2E_ROOT} from './env.js';
+import {withLock} from './admin-lock.js';
+export {iso} from './calendar.js';
 export const isPhone=(page:Page)=>(page.viewportSize()?.width??1000)<=740;
 export const unique=(testInfo:TestInfo,label:string)=>`${label} ${testInfo.project.name} ${Date.now().toString(36)}`;
 /** Newest sign-in code emailed to an address (captured to files by the server under test). */
@@ -22,10 +24,8 @@ export function operatorCode(email:string){
  return out.match(/\b\d{6}\b/)![0];
 }
 /** Workers share one admin address and each new code replaces the last, so admin sign-ins take turns. */
-export async function withAdminLock<T>(work:()=>Promise<T>):Promise<T>{
- const lock=join(E2E_ENV.DATA_DIR,'..','admin-signin.lock');
- for(let i=0;;i++){try{mkdirSync(lock);break;}catch{if(i>600)throw new Error('admin sign-in lock stuck');await new Promise(r=>setTimeout(r,50));}}
- try{return await work();}finally{rmSync(lock,{recursive:true,force:true});}
+export function withAdminLock<T>(work:()=>Promise<T>,path=join(E2E_ROOT,'admin-signin.sqlite'),timeout?:number){
+ return withLock(path,work,timeout);
 }
 /** Signs the organizer in without the UI (the UI path is covered by the email sign-in flow test). */
 export async function signInAsAdmin(page:Page,name='Ana'){
@@ -73,7 +73,9 @@ export async function switchTrip(page:Page,name:string){
 }
 /** Attaches a screenshot to the report; with SHOT_DIR set also saves <project>-<name>.png for manual review. */
 export async function shot(page:Page,testInfo:TestInfo,name:string){
- const body=await page.screenshot({fullPage:false});await testInfo.attach(name,{body,contentType:'image/png'});
+ const body=await page.screenshot({fullPage:false,mask:[
+  page.locator('.token-value'),page.getByLabel('Your six-digit code'),
+ ]});await testInfo.attach(name,{body,contentType:'image/png'});
  if(process.env.SHOT_DIR){mkdirSync(process.env.SHOT_DIR,{recursive:true});writeFileSync(join(process.env.SHOT_DIR,`${testInfo.project.name}-${name}.png`),body);}
 }
 
@@ -118,5 +120,12 @@ export async function openExpenseForm(page:Page){
  const form=page.locator('#quick-expense');await expect(form).toBeVisible();return form;
 }
 
-/** A date `days` from today as YYYY-MM-DD, on the browser's clock (Europe/Berlin), so tests near midnight UTC agree with the app. */
-export const iso=(days:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+days*86400_000));
+export async function invite(page:Page,email:string,role='member'){
+ await page.getByRole('button',{name:'Invite someone',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Invite someone'});
+ await form.getByLabel('Email address').fill(email);
+ await form.getByLabel('Access').selectOption(role);
+ await form.getByRole('button',{name:'Send invitation'}).click();
+ await expect(form).toHaveCount(0);
+ await expect(page.locator('.member-row',{hasText:email})).toContainText('invited');
+}

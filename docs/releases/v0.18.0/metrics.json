@@ -1,0 +1,9 @@
+{
+  "release": "v0.18.0",
+  "status": "unreleased",
+  "actualHours": null,
+  "actualTokens": null,
+  "actualCost": null,
+  "confidence": "unattributed-parallel-work",
+  "measurementGap": "Parallel sessions were not fully attributed to milestones. Total effort and token coverage are unknown."
+}

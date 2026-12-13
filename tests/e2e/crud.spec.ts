@@ -1,3 +1,4 @@
+import {invite} from './helpers.js';
 import {test,expect,type Page} from '@playwright/test';
 import {ADMIN} from './env.js';
 import {addFamily,addPerson,createTrip,mailsTo,openSection,planEvent,signInAsAdmin,switchTrip,tripList,unique,openExpenseForm,iso} from './helpers.js';
@@ -145,10 +146,12 @@ test('every entity can be created, changed and removed from the interface',async
  await page.getByRole('button',{name:/Edit repayment from Costa to Weber/}).click();await sheet(page).getByRole('button',{name:'Delete repayment'}).click();await closed(page);
  await expect(page.getByText('No repayments recorded yet.')).toBeVisible();
 
- // Access: invite via a person, promote, demote, revoke.
+ // Access: invite explicitly, promote, demote, revoke.
  await openSection(page,'People');
  const guest=`guest-${testInfo.project.name}-${Date.now()}@splitfairy.test`;
  await page.getByRole('button',{name:'Edit Rui'}).click();await sheet(page).getByLabel('Email (optional)').fill(guest);await sheet(page).getByRole('button',{name:'Save changes'}).click();await closed(page);
+ expect(mailsTo(guest)).toHaveLength(0);
+ await invite(page,guest);
  await expect.poll(()=>mailsTo(guest).length,{message:'invitation email'}).toBe(1);
  const row=page.locator('.member-row',{hasText:guest});
  await row.getByRole('button',{name:'Make organizer'}).click();await expect(row).toContainText('Organizer');

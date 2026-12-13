@@ -1,3 +1,4 @@
+import {invite} from './helpers.js';
 import {test,expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {ADMIN} from './env.js';
@@ -8,6 +9,8 @@ async function toTripList(page:Page){
  if(await chip.isVisible())await chip.click();
  await expect(tripList(page)).toBeVisible();
 }
+// These flows enter one-time sign-in codes. Keep only the masked snapshots from shot().
+test.use({trace:'off',screenshot:'off'});
 test.describe.configure({mode:'serial'});
 test('organizer plans a trip, splits a receipt, settles up and switches trips',async({page},testInfo)=>{
  test.setTimeout(120_000);
@@ -50,6 +53,8 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  await addPerson(page,'Lena','On their own');
  await expect(page.locator('.family-block',{hasText:'On their own'})).toContainText('Lena');
  await expect(page.getByRole('button',{name:'Edit Tiago'})).toContainText('No account');
+ await expect(page.getByRole('button',{name:'Edit Ben'})).toContainText('No access');
+ await invite(page,`ben-${testInfo.project.name}@splitfairy.test`);
  await expect(page.getByRole('button',{name:'Edit Ben'})).toContainText('Invited');
  await expect.poll(()=>mailsTo(`ben-${testInfo.project.name}@splitfairy.test`).some(m=>m.subject.includes(tripName)),{message:'invitation email'}).toBe(true);
  await shot(page,testInfo,'people');
@@ -94,7 +99,8 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  await expect(sheet.getByRole('status')).toContainText('Totals match');
  await shot(page,testInfo,'receipt-review-top');
  // Two meals that day, so nothing is pre-assigned: send everything to dinner, then sunscreen to everyone.
- await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'Everyone'})).toHaveAttribute('aria-pressed','true');
+ await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'Everyone'})).toHaveAttribute('aria-pressed','false');
+ await expect(sheet.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
  const dinnerId=await sheet.getByLabel('Assign every item to').locator('option',{hasText:'Sardine dinner'}).getAttribute('value');
  await sheet.getByLabel('Assign every item to').selectOption(dinnerId!);await sheet.getByRole('button',{name:'Apply to all'}).click();
  await expect(sheet.getByLabel('Assign item 1')).toHaveValue(dinnerId!);
@@ -175,6 +181,7 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  await openSection(page,'People');
  await addFamily(page,'Silva');await addPerson(page,'Ana','Silva');
  await addPerson(page,'Bea','Silva',{email:member});
+ await invite(page,member);
  await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Invited');
  await expect.poll(()=>mailsTo(member).some(m=>m.subject.includes(tripName)),{message:'invitation email'}).toBe(true);
 
@@ -186,6 +193,7 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  // A brand-new member is asked for their name once.
  await expect(mp.getByRole('dialog',{name:'What should we call you?'})).toBeVisible();await nameIfAsked(mp,'Bea');
  await expect(mp.getByRole('button',{name:'Create a vacation'})).toHaveCount(0);
+ await mp.getByRole('button',{name:'Accept invitation'}).click();
  await mp.getByRole('button',{name:new RegExp(tripName)}).click();
  await openSection(mp,'People');
  await expect(mp.getByRole('button',{name:'Add family',exact:true})).toHaveCount(0);
@@ -199,5 +207,5 @@ test('an invited member signs in by email, sees only member tools, and adds an e
  await page.reload();await openSection(page,'Spend');
  await expect(page.locator('.list-row',{hasText:'Pastéis de nata'})).toContainText('€7.20');
  await openSection(page,'People');
- await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Signed in');
+ await expect(page.getByRole('button',{name:'Edit Bea'})).toContainText('Member');
 });

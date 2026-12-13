@@ -1,3 +1,4 @@
+import {invite} from './helpers.js';
 import {test,expect} from '@playwright/test';
 import {addFamily,addPerson,createTrip,openSection,operatorCode,shot,signInAsAdmin,tripList,unique} from './helpers.js';
 import {ADMIN} from './env.js';
@@ -9,6 +10,7 @@ test('when another family grabs something at the store, everyone sees it within 
  const name=unique(testInfo,'Live');await createTrip(page,name);
  await openSection(page,'People');await addFamily(page,'Uhl');await addFamily(page,'Wolf');
  await addPerson(page,'Mathias','Uhl',{email:ADMIN});await addPerson(page,'Wilma','Wolf',{email:wolf});
+ await invite(page,wolf);
  await openSection(page,'Shop');
  const list=page.getByRole('region',{name:'Shopping list'});
  for(const text of ['Butter','Eggs']){await list.getByLabel('Add to the list').fill(text);await list.getByLabel('Add to the list').press('Enter');await expect(list).toContainText(text);}
@@ -19,6 +21,7 @@ test('when another family grabs something at the store, everyone sees it within 
  const verify=await phone.request.post('/api/v1/auth/verify',{data:{email:wolf,code:operatorCode(wolf),name:'Wilma'}});
  expect(verify.ok(),await verify.text()).toBe(true);
  await phone.goto('/');await expect(tripList(phone)).toBeVisible();
+ await phone.getByRole('button',{name:'Accept invitation'}).click();
  await phone.getByRole('button',{name:new RegExp(name)}).click();
  await openSection(phone,'Shop');
  await phone.getByRole('button',{name:'We’re at the store'}).click();

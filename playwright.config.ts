@@ -2,7 +2,7 @@ import {defineConfig,devices} from '@playwright/test';
 import {E2E_ENV,E2E_PORT,OLLAMA_PORT} from './tests/e2e/env.js';
 // Two layers: fast UI tests against the Vite dev server with a mocked API (tests/browser),
 // and real-server tests of whole flows and UX rules on phone and desktop (tests/e2e).
-const real={testDir:'tests/e2e',use:{baseURL:`http://127.0.0.1:${E2E_PORT}`,locale:'en-GB',timezoneId:'Europe/Berlin',trace:'retain-on-failure' as const,screenshot:'only-on-failure' as const}};
+const real={testDir:'tests/e2e',use:{baseURL:`http://127.0.0.1:${E2E_PORT}`,locale:'en-GB',timezoneId:'Europe/Berlin',trace:'off' as const,screenshot:'only-on-failure' as const}};
 export default defineConfig({
  retries:process.env.CI?1:0,
  reporter:process.env.CI?[['list'],['html',{open:'never'}]]:'list',
@@ -10,6 +10,7 @@ export default defineConfig({
   {name:'mocked',testDir:'tests/browser',use:{baseURL:'http://127.0.0.1:5173',browserName:'chromium'}},
   {name:'iphone-webkit',...real,use:{...devices['iPhone 15'],...real.use}},
   {name:'iphone-chromium',...real,use:{...devices['iPhone 15'],...real.use,browserName:'chromium'}},
+  {name:'android-chromium',...real,testMatch:/(analytics|offline-sync|viewer|currency|flows|split)\.spec\.ts$/,use:{...devices['Pixel 7'],...real.use}},
   {name:'desktop-chromium',...real,use:{...devices['Desktop Chrome'],...real.use,viewport:{width:1366,height:900}}},
   // Layout-only checks at other desktop sizes and engines (the full flows run on the three projects above).
   {name:'laptop-chromium',...real,testMatch:/ux\.spec\.ts/,use:{...devices['Desktop Chrome'],...real.use,viewport:{width:1024,height:768}}},

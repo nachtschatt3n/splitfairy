@@ -14,17 +14,23 @@ it('keeps extracted items in review and never posts an expense',async()=>{
  const job=claimReceipt(store)!;
  await processReceipt(store,dir,'http://ollama.local:11434','gemma4:26b-mlx',job,async(_url,init)=>{
   const payload=JSON.parse(String(init?.body));expect(payload.messages[0].images).toHaveLength(1);expect(payload.model).toBe('gemma4:26b-mlx');
-  return new Response(JSON.stringify({message:{content:JSON.stringify({merchant:'Shop',date:'2026-10-01',total:10.5,items:[{label:'Eggs',amount:10.5}]})}}),{status:200});
+  expect(payload.messages[0].content).toContain('Copy the printed numeric purchase date exactly');
+  return new Response(JSON.stringify({message:{content:JSON.stringify({merchant:'Shop',date:'01/10/26',total:10.5,items:[{label:'Eggs',amount:10.5}]})}}),{status:200});
  });
  const result=store.getTrip(user,trip.id);
- expect(result.receipts[0]).toMatchObject({status:'review',merchant:'Shop',total:1050,items:[{label:'Eggs',amount:1050}]});
+ expect(result.receipts[0]).toMatchObject({status:'review',merchant:'Shop',date:'2026-10-01',total:1050,items:[{label:'Eggs',amount:1050}]});
  expect(result.expenses).toHaveLength(0);
 });
 it('normalizes printed receipt dates to ISO and drops impossible ones',async()=>{
  const {normalizeReceiptDate}=await import('../apps/server/src/receipt.js');
+ expect(normalizeReceiptDate('10/02/2026','USD')).toBe('2026-10-02');
+ expect(normalizeReceiptDate('12/31/26','USD')).toBe('2026-12-31');
  expect(normalizeReceiptDate('02.10.2026')).toBe('2026-10-02');
  expect(normalizeReceiptDate('2/10/26 18:42')).toBe('2026-10-02');
  expect(normalizeReceiptDate('2026-10-02')).toBe('2026-10-02');
+ expect(normalizeReceiptDate('2026/10/02 22:51')).toBe('2026-10-02');
+ expect(normalizeReceiptDate('2026.10.02','USD')).toBe('2026-10-02');
+ expect(normalizeReceiptDate('2026-10-023')).toBe('');
  expect(normalizeReceiptDate('31.02.2026')).toBe('');
  expect(normalizeReceiptDate('')).toBe('');
 });
@@ -52,7 +58,8 @@ it('reads a receipt in several photos as one, top to bottom',async()=>{
  for(const name of ['r.jpg','r.p2.jpg','r.p3.jpg'])await writeFile(join(dir,'receipts',trip.id,name),Buffer.from([1,2,3]));
  await processReceipt(store,dir,'http://ollama.local:11434','gemma4:26b-mlx',claimReceipt(store)!,async(_url,init)=>{
   const payload=JSON.parse(String(init?.body));expect(payload.messages[0].images).toHaveLength(3);expect(payload.messages[0].content).toMatch(/3 parts/);
-  return new Response(JSON.stringify({message:{content:JSON.stringify({merchant:'Shop',date:'2026-10-01',total:3,items:[{label:'A',amount:1},{label:'B',amount:2}]})}}),{status:200});
+  expect(payload.messages[0].content).toContain('Copy the printed numeric purchase date exactly');
+  return new Response(JSON.stringify({message:{content:JSON.stringify({merchant:'Shop',date:'01/10/26',total:3,items:[{label:'A',amount:1},{label:'B',amount:2}]})}}),{status:200});
  });
  expect(store.getTrip(user,trip.id).receipts[0]).toMatchObject({status:'review',total:300});
 });
