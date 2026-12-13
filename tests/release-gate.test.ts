@@ -163,3 +163,36 @@ esac`,{mode:0o700})
     expect(readFileSync(join(root,'env'),'utf8')).toBe('TESTED_DIGEST='+digest+'\n')
   } finally { rmSync(root,{recursive:true,force:true}) }
 })
+
+it('publishes the tested digest only from a green current test push, separate from stable tags',()=>{
+  const workflow=readFileSync('.github/workflows/ci.yml','utf8')
+  expect(workflow).toContain('branches: [main, test]')
+  const stage=workflow.split('\n  publish-test:\n')[1]?.split('\n  release:\n')[0]
+  expect(stage).toContain('needs: [verify, image]')
+  expect(stage).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/test'")
+  expect(stage).toContain('IMAGE_DIGEST: ${{ needs.image.outputs.tested_digest }}')
+  expect(workflow).toContain('tested_digest: ${{ steps.candidate.outputs.digest }}')
+  const script=stage.split('run: |')[1]
+  const root=mkdtempSync(join(tmpdir(),'sf-test-publish-'))
+  try{
+    writeFileSync(join(root,'gh'),'#!/bin/bash\necho "$HEAD_SHA"\n',{mode:0o700})
+    writeFileSync(join(root,'docker'),`#!/bin/bash
+case "$3" in
+ create) echo "$@" >> published;;
+ inspect) echo "{\\"digest\\":\\"$REMOTE_DIGEST\\"}";;
+ *) exit 1;;
+esac`,{mode:0o700})
+    const sha='a'.repeat(40),digest='sha256:'+'1'.repeat(64)
+    const run=(changes={})=>spawnSync('bash',['-c',script],{cwd:root,env:{
+      PATH:root+':'+process.env.PATH,GITHUB_REPOSITORY:'owner/app',GITHUB_SHA:sha,GITHUB_RUN_ID:'12345',
+      HEAD_SHA:sha,IMAGE:'ghcr.io/owner/app',IMAGE_DIGEST:digest,REMOTE_DIGEST:digest,GITHUB_STEP_SUMMARY:'summary',...changes,
+    }}).status
+    expect(run({HEAD_SHA:'b'.repeat(40)})).not.toBe(0)
+    expect(run({IMAGE_DIGEST:''})).not.toBe(0)
+    expect(existsSync(join(root,'published'))).toBe(false)
+    expect(run()).toBe(0)
+    expect(readFileSync(join(root,'published'),'utf8').trim()).toBe(
+      `buildx imagetools create --prefer-index=false --tag ghcr.io/owner/app:test-12345-${sha} ghcr.io/owner/app@${digest}`)
+    expect(run({REMOTE_DIGEST:'sha256:'+'2'.repeat(64)})).not.toBe(0)
+  }finally{rmSync(root,{recursive:true,force:true})}
+})

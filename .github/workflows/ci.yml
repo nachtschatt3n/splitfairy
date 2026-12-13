@@ -2,7 +2,7 @@ name: CI and image
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, test]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -44,8 +44,9 @@ jobs:
       # Mocked UI tests plus real-server flow and UX tests on iPhone (WebKit, Chromium) and desktop.
       - run: npx playwright test --reporter=list
   image:
-    # Runs next to verify instead of after it: pull requests build and smoke-test the container, main pushes publish
-    # sha-<commit> candidates. A candidate is only released if verify passed for the same commit (see release).
+    # Build and smoke-test alongside verify. Only a green test push can get a Flux test tag.
+    outputs:
+      tested_digest: ${{ steps.candidate.outputs.digest }}
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -65,9 +66,9 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          push: ${{ github.event_name == 'push' }}
           load: ${{ github.event_name != 'push' }}
-          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.ref == 'refs/heads/test' && github.event_name == 'push' && format('candidate-test-{0}-{1}', github.run_id, github.run_attempt) || format('sha-{0}', github.sha) }}
           platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -109,6 +110,33 @@ jobs:
           name: tested-${{ github.run_attempt }}
           path: ${{ runner.temp }}/tested.json
           if-no-files-found: error
+  publish-test:
+    needs: [verify, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the verified image for the development Flux policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.tested_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/test" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          target="$IMAGE:test-$GITHUB_RUN_ID-$GITHUB_SHA"
+          docker buildx imagetools create --prefer-index=false --tag "$target" "$IMAGE@$IMAGE_DIGEST"
+          actual=$(docker buildx imagetools inspect "$target" --format '{{json .Manifest}}' | jq -er .digest)
+          [[ "$actual" == "$IMAGE_DIGEST" ]]
+          echo "Test image \`$target@$actual\`" >> "$GITHUB_STEP_SUMMARY"
   release:
     concurrency:
       group: stable-${{ github.ref }}

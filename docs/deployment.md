@@ -9,3 +9,15 @@ The public application repository publishes `ghcr.io/nachtschatt3n/splitfairy`. 
 5. Confirm HTTPRoute, readiness, receipt extraction, SMTP delivery, Longhorn binding, alerts and log ingestion after the first release. Verify the real Gemma endpoint from the private network.
 
 Rollback means reverting the GitOps image digest to a prior version with a compatible database schema. Never restore an older image after a destructive migration without restoring its matching backup. Keep schema changes additive within a release series.
+
+## Test branch and promotion
+
+Push the reviewed application commit to the long-lived `test` branch. Use ordinary fast-forward updates or merge a pull request into that branch. Keep Kubernetes credentials and all environment configuration in the infrastructure repository.
+
+1. A test push publishes a temporary `candidate-test-<run>-<attempt>` image. The image job pulls its digest and exercises startup, backup and shutdown. Flux ignores this temporary tag.
+2. After both verification and the image job succeed, the publish-test job checks the branch tip, tags the same digest as `test-<run-id>-<full-commit>` and verifies it in GHCR. A manual run checks the build only. A failed branch run leaves the previous deployed version in place.
+3. The development Flux policy selects the largest matching run ID. It updates the separate splitfairy-test HelmRelease in my-software-development. Check the GitOps commit, workload readiness, image digest and HTTPS route before testing. Use synthetic identities, a dedicated volume, and the isolated mail inbox. Never copy production data or secrets. Hosted CI has no access to the private cluster.
+4. Sign in, exercise a USD trip, verify invitation and revocation between two test accounts, and check offline recovery. Record the tested SHA, image digest and result. If the test deployment regresses, revert the change on test and let CI publish a new run. Check schema compatibility before reusing data.
+5. After acceptance, review a pull request from test into main. Check the source diff and repeat acceptance if the merge changes the application. Main builds its own SHA candidate. Verify that exact main digest against the release requirements above. A passing test run alone cannot publish a production release.
+
+Keep the production Flux policy restricted to stable version tags. Never point it at test, publish a version tag for a rehearsal or retag a test image as a release.
