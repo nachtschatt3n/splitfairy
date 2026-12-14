@@ -1,3 +1,4 @@
+import {regions} from '../../../packages/domain/src/languages.js';
 import type {Language} from './language.js';
 import {mailCopy} from './mail-copy.js';
 
@@ -64,7 +65,7 @@ type Reminder={currency?:'EUR'|'USD';language?:Language;name?:string;tripName:st
 export function settleReminderEmail({currency='EUR',language='en',name,tripName,family,owes,overdueDays,url}:Reminder):MailMessage{
  const copy=mailCopy[language];
  // Keep the existing English EUR format for recipients without an explicit locale.
- const format=new Intl.NumberFormat(language==='en'&&currency==='USD'?'en-US':'de-DE',{style:'currency',currency});
+ const format=new Intl.NumberFormat(language==='en'?(currency==='USD'?'en-US':'de-DE'):regions[language],{style:'currency',currency});
  const amount=(c:number)=>format.format(c/100);
  const balance=copy.owes(family,amount(owes.reduce((n,o)=>n+o.amount,0)));
  const lines=owes.map(o=>`- ${copy.transfer(amount(o.amount),o.to)}`).join('\n');

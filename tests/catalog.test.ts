@@ -51,3 +51,17 @@ it('has German translations for every literal t or tr call in the web client',()
  }
  expect([...missing]).toEqual([]);
 });
+
+import es from '../apps/web/src/es.js';
+import fr from '../apps/web/src/fr.js';
+import itCatalog from '../apps/web/src/it.js';
+import pt from '../apps/web/src/pt-PT.js';
+
+it.each(Object.entries({es,fr,it:itCatalog,'pt-PT':pt}))('%s covers every source and preserves parameters and whitespace',(lang,dict)=>{
+ expect(Object.keys(dict).sort()).toEqual(Object.keys(catalog).sort());
+ for(const [key,value] of Object.entries(dict)){
+  expect(value.trim(),lang+' '+key).not.toBe('');
+  expect(fields(value),key).toEqual(fields(key));
+  expect(value.match(/^\s*|\s*$/g),key).toEqual(key.match(/^\s*|\s*$/g));
+ }
+});

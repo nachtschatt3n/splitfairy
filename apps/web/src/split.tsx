@@ -1,4 +1,4 @@
-import {t,locale} from './i18n.js';
+import {t,locale,decimalText} from './i18n.js';
 import type {Expense,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {formatCurrency,currencySymbol} from './currency.js';
@@ -19,7 +19,7 @@ const HELP:Record<SplitMode,string>={
  families:'Choose the families; each pays the same.'};
 const decimal=(value:string|undefined)=>value?.trim()?Number(value.replace(',','.')):0;
 const plain=(n:number)=>String(Math.round(n*1000)/1000);
-const displayNumber=(n:number)=>locale()==='de-DE'?plain(n).replace('.',','):plain(n);
+const displayNumber=(n:number)=>decimalText(plain(n));
 
 /** One short phrase for how an expense is split, for lists and details. */
 /** Who shares one split, in words: "for Eggslut breakfast", "everyone", "only Uhl", "only Ana" or "5 people". */

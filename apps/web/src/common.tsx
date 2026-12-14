@@ -1,4 +1,4 @@
-import {t as tr,locale} from './i18n.js';
+import {t as tr,locale,decimalText} from './i18n.js';
 import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Info,Trash2,X} from 'lucide-react';
 import type {Command} from '../../../packages/domain/src/model.js';
@@ -33,7 +33,7 @@ export function cents(input:string){
  const value=Number(parts[1])*100+Number((parts[2]??'').padEnd(2,'0'));
  return Number.isSafeInteger(value)&&value<=100_000_000?value:NaN;
 }
-export const money=(n:number)=>(n/100).toFixed(2).replace('.',locale()==='de-DE'?',':'.');
+export const money=(n:number)=>decimalText((n/100).toFixed(2));
 /** `quiet` skips the "Saved." note, for small taps like ticking an item. */
 export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>Promise<boolean>;
 export type Remove=(entity:Command['entity'],old:{id:string;version:number})=>Promise<boolean>;

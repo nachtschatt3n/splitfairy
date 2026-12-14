@@ -97,3 +97,32 @@ it('forwards only a supported place search language',async()=>{
  expect((await search('')).statusCode).toBe(200);
  expect(fetch.mock.calls.map(([,options])=>new Headers(options.headers).get('Accept-Language'))).toEqual(['de','en']);
 });
+
+import {inviteEmail,signInEmail,settleReminderEmail} from '../apps/server/src/mail.js';
+import {regions} from '../packages/domain/src/languages.js';
+
+it.each([
+ ['es','Ya tengo un código','Pagar a'],
+ ['fr','J’ai déjà un code','Payer'],
+ ['it','Ho già un codice','Paga'],
+ ['pt-PT','Já tenho um código','Pagar a'],
+] as const)('supports %s in profiles, invitation, code and reminder mail',async(language,existing,pay)=>{
+ const headers=auth(admin);
+ const update=await app.inject({method:'PUT',url:'/api/v1/me',headers,payload:{language}});
+ expect(update.statusCode).toBe(200);
+ expect((await app.inject({method:'GET',url:'/api/v1/me',headers})).json().language).toBe(language);
+ const code=signInEmail('123456',language);
+ expect(code.text).toContain(existing);
+ const tripName='<b>XYZ</b>',url='https://example.test';
+ const invite=inviteEmail({inviter:'A',tripName,url,language});
+ expect(invite.text).toContain(tripName);
+ for(const currency of ['EUR','USD'] as const){
+  const mail=settleReminderEmail({language,tripName,url,currency,family:'A',owes:[{to:'B',amount:12345}],overdueDays:2});
+  expect(mail.text).toContain(new Intl.NumberFormat(regions[language],{style:'currency',currency}).format(123.45));
+  expect(mail.html).toContain(pay+' B');
+  for(const sample of [code,invite,mail]){
+   expect(sample.html).toContain('lang="'+language+'"');
+   expect(sample.html).not.toContain(tripName);
+  }
+ }
+});

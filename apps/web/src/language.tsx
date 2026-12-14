@@ -1,3 +1,4 @@
+import {languages,languageNames,isLanguage} from '../../../packages/domain/src/languages.js';
 import {useLayoutEffect,useState,useSyncExternalStore} from 'react';
 import {Languages} from 'lucide-react';
 import {activate,language,resolveLanguage,subscribe,t,type Preference} from './i18n.js';
@@ -10,7 +11,7 @@ export function cachedLanguage(id:string):Preference{
  try{
   if(localStorage.getItem(trustedKey)!==id)return null;
   const value=localStorage.getItem(cacheKey(id));
-  if(value==='en'||value==='de')return value;
+  if(isLanguage(value))return value;
  }catch{/* Storage may be disabled. */}
  return null;
 }
@@ -62,6 +63,10 @@ export function useLanguage(user:User|null|undefined,offlineOwner?:string){
  return {preference,setSession,clearSessionFor,loginChoice:session.owner?null:session.choice};
 }
 
+export function LanguageOptions(){
+ return languages.map(tag=><option key={tag} value={tag} lang={tag}>{languageNames[tag]}</option>);
+}
+
 export function LanguagePicker({preference,onSelect}:{preference:Preference;onSelect:(value:Preference)=>Promise<void>}){
  const [saving,setSaving]=useState(false),[failed,setFailed]=useState(false);
  return <div className="language-picker">
@@ -69,13 +74,12 @@ export function LanguagePicker({preference,onSelect}:{preference:Preference;onSe
   <select value={preference??'auto'} aria-label={t('Language')} disabled={saving} onChange={async event=>{
    const value=event.currentTarget.value;
    setSaving(true);setFailed(false);
-   try{await onSelect(value==='de'||value==='en'?value:null);}
+   try{await onSelect(isLanguage(value)?value:null);}
    catch{setFailed(true);}
    finally{setSaving(false);}
   }}>
    <option value="auto">{t('Automatic')}</option>
-   <option value="de" lang="de">Deutsch</option>
-   <option value="en" lang="en">English</option>
+   <LanguageOptions/>
   </select>
   {failed&&<span role="alert">{t('Could not save language. Please reconnect.')}</span>}
  </div>;

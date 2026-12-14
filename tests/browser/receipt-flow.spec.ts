@@ -403,3 +403,34 @@ test('German phone receipt keeps comma decimals, original names and exact transf
  await expect(page.getByText('zahlt an Weber')).toBeVisible();
  await expect(page.locator('.transfer-row').first()).toContainText('6,01 €');
 });
+
+for(const [language,spend,review,matched,assign,payer,amount,confirm,settle,recipient] of [
+ ['es','Gastos','Revisar','Los totales coinciden','Asignar artículo 4','Pagado por','Importe del artículo 3','Confirmar gasto','Saldar','paga a Weber'],
+ ['fr','Frais','Vérifier','Les totaux correspondent','Affecter l’article 4','Payé par','Montant de l’article 3','Confirmer la dépense','Régler','paie Weber'],
+ ['it','Spese','Controlla','I totali coincidono','Assegna articolo 4','Pagato da','Importo dell’articolo 3','Conferma spesa','Salda','paga a Weber'],
+ ['pt-PT','Despesas','Rever','Os totais coincidem','Atribuir artigo 4','Pago por','Montante do artigo 3','Confirmar despesa','Saldos','paga a Weber'],
+]){
+ test(language+' receipt entry keeps decimal cents and settlement direction on a phone',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(tag=>Object.defineProperty(navigator,'languages',{value:[tag,'en']}),language);
+  const trip=await mount(page);
+  await page.getByRole('button',{name:spend,exact:true}).click();
+  await page.getByRole('button',{name:review,exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText(matched)).toBeVisible();
+  await dialog.getByLabel(assign).selectOption('');
+  await dialog.getByLabel(payer).selectOption('B');
+  await dialog.getByLabel(amount).fill('4,94');
+  const submit=dialog.getByRole('button',{name:confirm,exact:true});
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel(amount).fill('4,49');
+  await submit.click();
+  await expect.poll(()=>trip.expenses[0]?.total).toBe(1547);
+  await page.getByRole('button',{name:settle,exact:true}).click();
+  const row=page.locator('.transfer-row').first();
+  await expect(row).toContainText('Rossi');
+  await expect(row).toContainText(recipient);
+  await expect(row).toContainText('6,01 €');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ });
+}

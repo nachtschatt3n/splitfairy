@@ -3,7 +3,7 @@ import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
 import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
-import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
+import {Button,Sheet,cents,fmt,fmtTime,money,uid,type Remove,type Save} from './common.js';
 import {TransportIcon} from './packing.js';
 import {AirlineBadge,parseFlight} from './airlines.js';
 import {AddPhotosButton,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
@@ -55,7 +55,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1);
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
- const [cost,setCost]=useState(linked?(linked.total/100).toFixed(2):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
+ const [cost,setCost]=useState(linked?money(linked.total):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
  const total=cost.trim()?cents(cost):0;
  // The booking is split among the people staying; by their trip shares unless changed.

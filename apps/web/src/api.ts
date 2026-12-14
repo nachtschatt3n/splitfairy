@@ -1,4 +1,4 @@
-import {language,t} from './i18n.js';
+import {language,t,type Language} from './i18n.js';
 import messages from './de-errors.js';
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
@@ -65,7 +65,7 @@ export const api={
  command:(id:string,command:Command,owner=account)=>request<TripView>(`/trips/${id}/commands`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify(command)}),
  invitations:()=>request<Invitation[]>('/invites'),
  respond:(id:string,action:'accept'|'decline')=>request<{ok:true}>(`/invites/${encodeURIComponent(id)}/${action}`,{method:'POST'}),
- invite:(id:string,email:string,role:'member'|'organizer'|'viewer',inviteLanguage:'en'|'de'='en')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role,language:inviteLanguage})}),
+ invite:(id:string,email:string,role:'member'|'organizer'|'viewer',inviteLanguage:Language='en')=>request<{ok:boolean}>(`/trips/${id}/invites`,{method:'POST',body:JSON.stringify({email,role,language:inviteLanguage})}),
  deleteTrip:(id:string)=>request<{ok:boolean}>(`/trips/${id}`,{method:'DELETE'}),
  removeMember:(id:string,email:string)=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'DELETE'}),
  setRole:(id:string,email:string,role:'organizer'|'member'|'viewer')=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'PUT',body:JSON.stringify({role})}),
