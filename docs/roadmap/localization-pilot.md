@@ -19,7 +19,7 @@ For an offline check, enable personal-device access, switch languages and reopen
 
 Before enabling a release, review the German in context with a fluent reviewer, exercise physical phone installation and offline updates, extend expanded and mirrored checks beyond sign-in, audit dynamic strings and assistant replies, and verify an actual rollback with a disposable copy. The English product tour screenshots and static PWA manifest still need localized variants. Schedule account and permission checks on the GitOps test deployment. Complete independent code and security reviews against the release candidate. Keep the separately deferred non-admin Mailpit check visible.
 
-The next translation wave depends on these gates. Spanish, French, Italian and European Portuguese remain planned. See the [catalog register](localization-locales.csv) for later waves.
+The [v1.3 implementation](localization-v1.3.md) continues on a separate development branch. The outstanding acceptance gates still apply before release. See the [catalog register](localization-locales.csv) for later waves.
 
 ## Verification and retrospective
 

@@ -5,7 +5,7 @@ REST is under `/api/v1`. The PWA uses its session cookie. Assistant clients can 
 | Endpoint under `/api/v1` | Contract |
 | --- | --- |
 | `GET /me`, `POST /auth/request`, `POST /auth/verify` | Identify the current caller or sign in with an emailed code. |
-| `PUT /me` | Change the caller’s name, language or both. Use `en`, `de` or `null` for automatic selection. The private profile and sign-in responses omit language when unset. |
+| `PUT /me` | Change the caller’s name, language or both. Use `en`, `de`, `es`, `fr`, `it` or `pt-PT` for a manual selection. Use `null` for automatic selection. The private profile and sign-in responses omit language when unset. |
 | `POST /trips/:tripId/invites` | An optional invitation language applies when the recipient has no explicit preference. Access still requires acceptance. |
 | `GET /places` | Optional `language` selects the search provider’s response language. Only supported tags are forwarded. |
 | `GET /trips`, `GET /trips/:tripId` | List accessible trips and fetch a membership-filtered trip view. |
