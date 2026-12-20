@@ -8,7 +8,18 @@ const price=z.number().finite().refine(n=>{
  const cents=Math.round(n*100);
  return n===cents/100&&money.safeParse(cents).success;
 });
-const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
+// `currency` is optional on purpose: a model that answers without it should still give a usable
+// reading, falling back to the trip's currency exactly as every receipt did before.
+const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),currency:z.string().max(12).optional(),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
+/** What the receipt itself is printed in, which is not always what the trip is kept in: a US diner
+ *  prints dollars whether or not the trip's ledger is in euros. Receipts print a symbol, a code or
+ *  both, so this reads what was copied off the paper instead of asking the model to choose one of
+ *  ours. Anything unrecognisable, or contradictory, falls back to the trip currency — the previous
+ *  behaviour, and the right guess for a receipt from the country the trip is in. */
+export function readReceiptCurrency(printed:string|undefined,fallback:Currency):Currency{
+ const text=(printed??'').toUpperCase(),usd=/\$|USD/.test(text),eur=/€|EUR/.test(text);
+ return usd===eur?fallback:usd?'USD':'EUR';
+}
 /** Receipts print dates as 02.10.2026, 02/10/26 or 2026-10-02; the app stores ISO dates. Returns '' when unsure. */
 export function normalizeReceiptDate(value:string,currency:Currency='EUR'):string{
  const text=value.trim();
@@ -48,28 +59,38 @@ function transition(store:Store,reset:boolean):Job|null{
 }
 export function resetInterruptedReceipts(store:Store){transition(store,true);}
 export function claimReceipt(store:Store){return transition(store,false);}
-const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},total:{type:'number'},items:{type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}}},required:['merchant','date','total','items']};
-const prompt=(currency:Currency)=>[
+const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},currency:{type:'string'},total:{type:'number'},items:{type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}}},required:['merchant','date','currency','total','items']};
+/** One set of rules for every receipt. This used to branch on the TRIP's currency, which quietly
+ *  made a dollar receipt on a euro trip unreadable: the euro branch told the model to leave tax
+ *  summaries out, so a US restaurant's sales tax and automatic gratuity — often a fifth of the
+ *  bill — were dropped on instruction, and the items could then never reach the printed total. */
+const prompt=()=>[
  'Transcribe this shopping receipt faithfully, line by line from top to bottom.',
  'Each item is one printed line: its label and the price printed at the right end of that same line. Never move a price to another line.',
+ 'A line with no price printed on it belongs to the item above it and is not an item of its own: never give it the price of the line below.',
  'The photo may be tilted: follow each printed line along its slant to find its price, which can then sit higher or lower than the label.',
  'Record purchased items, discounts and deposits. Do not list subtotal, total, payment or change as items.',
- currency==='USD'?'Include printed sales tax, service charges and the actual tip if they are added to the final amount. Omit suggested tips, duplicate summaries and taxes already included in item prices.':'Omit tax summaries and taxes already included in item prices.',
+ 'Include printed sales tax, service charges, automatic gratuity (for example "Large Party 20%") and an actual written tip as items whenever they are added to the final total. Omit suggested tip tables, duplicate summaries and taxes already included in item prices.',
  'A deposit charge (Pfand, deposito) is a positive item; only a deposit return (Leergut, Pfandrückgabe) or a discount is negative.',
- `Return prices and the final total in ${currency} as numbers. Never convert amounts. Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.`,
- 'Do not invent unreadable items. Return JSON only.'].join(' ');
+ 'Report the currency printed on the receipt exactly as it appears, for example $ or USD or € or EUR. Read it from the printed symbol or code, never from the language or the country.',
+ 'Return prices and the final total exactly as printed, as numbers. Never convert amounts between currencies.',
+ 'Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.',
+ 'Do not invent unreadable items, and never change a price so that the items add up. Return JSON only.'].join(' ');
 type Reading=z.infer<typeof extracted>;
 const cents=(n:number)=>Math.round(n*100);
 const gap=(r:Reading)=>Math.abs(r.items.reduce((sum,i)=>sum+cents(i.amount),0)-cents(r.total));
 
 /** Asks the vision model; a second message can show it its first answer and what does not add up. */
-async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,currency:Currency,previous?:Reading){
+async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,previous?:Reading){
  // A long receipt comes in several photos, top to bottom, that may overlap.
  const parts=images.length>1?`This receipt was photographed in ${images.length} parts, given in order from top to bottom. Read them as one receipt; where the photos overlap, a line that appears in two photos is listed only once. `:'';
- const messages:any[]=[{role:'user',content:parts+prompt(currency),images:images.map(i=>i.toString('base64'))}];
+ const messages:any[]=[{role:'user',content:parts+prompt(),images:images.map(i=>i.toString('base64'))}];
  if(previous){
   const sum=previous.items.reduce((n,i)=>n+cents(i.amount),0)/100;
-  messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items add up to ${sum.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, check the sign of discounts and deposits, and leave out total and payment lines. Return the corrected JSON only.`});
+  // Naming the shortfall without naming what may be missing invites the model to close it by
+  // nudging a price, which is how a printed 0.00 came back as 1.00. Say what is usually absent,
+  // and say plainly that inventing a number is worse than leaving the gap.
+  messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items add up to ${sum.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
  }
  const response=await fetcher(`${url.replace(/\/$/,'')}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(300_000),body:JSON.stringify({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages})});
  if(!response.ok)throw new Error(`Vision service returned ${response.status}`);
@@ -96,12 +117,16 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   persist(store,fresh.row,fresh.trip);
  };
  try{
-  const currency=start.trip.currency??'EUR',pages=start.receipt.pages??1;
+  const pages=start.receipt.pages??1;
   const image=await Promise.all(Array.from({length:pages},async(_,i)=>forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,i+1)))));
-  let parsed=await ask(url,model,image,fetcher,currency);
+  let parsed=await ask(url,model,image,fetcher);
   // Items that do not add up to the total usually mean a misread line: one self-check, kept only if it is closer.
-  if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,currency,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}
-  finish({merchant:parsed.merchant,date:normalizeReceiptDate(parsed.date,currency),total:cents(parsed.total),
+  if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}
+  // The date order follows the RECEIPT, not the trip: 12/20/26 on a US receipt is 20 December,
+  // while the same digits on a German one would be an impossible twentieth month and read as
+  // no date at all. That is exactly how a scanned US receipt came back without one.
+  const currency=readReceiptCurrency(parsed.currency,start.trip.currency??'EUR');
+  finish({merchant:parsed.merchant,currency,date:normalizeReceiptDate(parsed.date,currency),total:cents(parsed.total),
    items:parsed.items.map(i=>({label:i.label,amount:cents(i.amount)})),status:'review',error:null});
  }catch{finish({status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'});}
 }

@@ -380,11 +380,14 @@ export class Store{
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
   if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
-  // Only an expense whose amount can still be edited may carry a foreign reading (decision 011). A
-  // receipt or several items keeps its split, so no screen can correct or clear the reading once it
-  // is stored: every member would see a claim about what was paid that nobody can edit or undo.
-  if(e.entryCurrency!==undefined&&(e.lines.length!==1||e.lines[0].splits.length!==1||e.receiptIds.length))
-   throw new InputError('Only a single-item expense without a receipt can record a foreign amount');
+  // A foreign reading may only be stored where some screen can still correct it (decision 011);
+  // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
+  // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
+  // shape its items take: voiding that expense releases the receipt back to review (see below),
+  // where it is read and posted again at the right rate. A hand-made expense with several items
+  // or several payers still has no such screen, so it still cannot carry one.
+  if(e.entryCurrency!==undefined&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
+   throw new InputError('Only a single-item expense or a scanned receipt can record a foreign amount');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');

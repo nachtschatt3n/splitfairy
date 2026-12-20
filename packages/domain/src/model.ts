@@ -58,13 +58,43 @@ export function convertCents(cents:number,factor:number){
 }
 
 /**
+ * Convert a set of amounts that must still add up to an already-converted total, where the amounts
+ * may run in BOTH directions — receipt items, in which a coupon or a deposit return is negative
+ * while the goods are positive. Converting each amount on its own drifts by up to a cent apiece, so
+ * the cents are handed out from the exact scaled products by largest remainder, the same rule the
+ * weighted split uses. Every amount keeps its own sign: a cent is only ever added to an amount whose
+ * own remainder points that way, so a charge can never be rounded into a refund.
+ *
+ * The amounts must already add up to what `total` was converted from. That check is not defensive
+ * bookkeeping — converting hands out exactly the total's cents, so an unchecked set is made to add
+ * up and silently moves what somebody owes.
+ */
+export function convertAmounts(parts:number[],factor:number,total:number):number[]{
+ if(!parts.length)return [];
+ if(parts.some(part=>!Number.isSafeInteger(part)))throw new Error('Invalid cents');
+ if(convertCents(parts.reduce((sum,part)=>sum+part,0),factor)!==total)throw new Error('Amounts do not add up to the converted total');
+ const digits=rateDigits(factor);
+ const rows=parts.map((part,index)=>{
+  const product=BigInt(part)*digits,whole=product/RATE_SCALE;
+  // BigInt division truncates towards zero, so the remainder carries the product's own sign.
+  return {index,amount:Number(whole),remainder:product-whole*RATE_SCALE};
+ });
+ let drift=total-rows.reduce((sum,row)=>sum+row.amount,0);
+ const step=Math.sign(drift),magnitude=(value:bigint)=>value<0n?-value:value;
+ const ranked=rows.filter(row=>step>0?row.remainder>0n:row.remainder<0n)
+  .sort((a,b)=>magnitude(a.remainder)===magnitude(b.remainder)?a.index-b.index:(magnitude(a.remainder)>magnitude(b.remainder)?-1:1));
+ for(const row of ranked){if(!drift)break;row.amount+=step;drift-=step;}
+ // Each row whose remainder points the right way absorbs exactly one cent, and the drift can never
+ // exceed how many such rows there are. Reaching this would mean the arithmetic above is wrong.
+ if(drift)throw new Error('Converted amounts could not be reconciled with the total');
+ return rows.map(row=>row.amount);
+}
+
+/**
  * Convert several contributions that must still add up to an already-converted total, e.g. what each
- * family paid towards one foreign-currency expense. Converting each part on its own drifts by up to a
- * cent per part, so the cents are handed out from the exact scaled products by largest remainder —
- * the same rule the weighted split uses. A part keeps its own sign and never absorbs another's cent:
- * dumping the whole remainder on one part could turn a family that paid into a family that was repaid.
- * The parts must already add up to what `total` was converted from; a caller that cannot promise that
- * has to check the typed amounts first, because the sum is the only thing proving the total is real.
+ * family paid towards one foreign-currency expense. Contributions towards one expense all run the
+ * same way — they are what each family handed over — so a set that mixes directions is a mistake
+ * rather than a refund, and is refused here instead of being distributed.
  */
 export function convertParts(parts:number[],factor:number,total:number):number[]{
  if(!parts.length)return [];
@@ -73,16 +103,7 @@ export function convertParts(parts:number[],factor:number,total:number):number[]
  const entrySign=Math.sign(entryTotal);
  if(parts.some(part=>part&&Math.sign(part)!==entrySign))throw new Error('Contributions must all run the same way');
  if(convertCents(entryTotal,factor)!==total)throw new Error('Contributions do not add up to the converted total');
- const digits=rateDigits(factor);
- const rows=parts.map((part,index)=>{
-  const product=BigInt(Math.abs(part))*digits;
-  return {index,amount:Number(product/RATE_SCALE),remainder:product%RATE_SCALE};
- });
- let remaining=Math.abs(total)-rows.reduce((sum,row)=>sum+row.amount,0);
- const ranked=[...rows].sort((a,b)=>a.remainder===b.remainder?a.index-b.index:(a.remainder>b.remainder?-1:1));
- for(const row of ranked){if(remaining<=0)break;row.amount++;remaining--;}
- const sign=Math.sign(total)||1;
- return rows.map(row=>row.amount?sign*row.amount:0);
+ return convertAmounts(parts,factor,total);
 }
 
 /** How a split was entered, so it can be edited the same way. All modes are stored as weights and fixed amounts. */
@@ -132,7 +153,9 @@ export type Expense=ExpenseInput & {allocations:Allocation[];authorId:string};
 export type Payment={id:string;from:string;to:string;amount:number;date:string;authorId:string;version:number};
 export type ReceiptStatus='queued'|'processing'|'review'|'failed'|'posted'|'dismissed';
 /** `pages`: how many photos the receipt has (a long one in several parts); 1 when missing. */
-export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
+/** `currency`: what the receipt is printed in, read off the paper rather than assumed from the
+ *  trip. Absent on receipts scanned before this was recorded, which are read as the trip currency. */
+export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;currency?:Currency;error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
 /** A picture of a place (a stay); the image lives on the server, next to the receipts. */
 /** A document attached to a stay, such as a booking confirmation. */
 export type StayFile={id:string;stayId:string;name:string;mime:string;size:number;authorId:string;author:string;at:string};
