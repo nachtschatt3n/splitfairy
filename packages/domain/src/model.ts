@@ -82,7 +82,7 @@ export function convertParts(parts:number[],factor:number,total:number):number[]
  const ranked=[...rows].sort((a,b)=>a.remainder===b.remainder?a.index-b.index:(a.remainder>b.remainder?-1:1));
  for(const row of ranked){if(remaining<=0)break;row.amount++;remaining--;}
  const sign=Math.sign(total)||1;
- return rows.map(row=>sign*row.amount);
+ return rows.map(row=>row.amount?sign*row.amount:0);
 }
 
 /** How a split was entered, so it can be edited the same way. All modes are stored as weights and fixed amounts. */
@@ -154,13 +154,19 @@ export type TripView={trip:Trip;role:Role;cursor:number;members?:Member[]};
 /** Payer corrections and display labels do not change who incurred a cost.
  * Keep array order because it breaks ties in cent allocation. */
 export function sameExpenseSplit(a:ExpenseInput,b:ExpenseInput):boolean{
- // The foreign reading is part of what an expense claims, so void and restore may not rewrite it.
- const entry=(e:ExpenseInput)=>[e.entryCurrency??null,e.entryTotal??null,e.entryRate??null];
  const shares=(e:ExpenseInput)=>e.lines.map(line=>[line.amount,line.splits.map(split=>[
   split.amount,split.eventId??null,split.eventVersion??null,
   split.weights.map(p=>[p.id,p.weight]),
   (split.fixed??[]).map(f=>[f.familyId,f.amount]),
   (split.personFixed??[]).map(p=>[p.personId,p.amount]),
  ])]);
- return a.total===b.total&&JSON.stringify(entry(a))===JSON.stringify(entry(b))&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
+ return a.total===b.total&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
+}
+
+/** What an expense claims was actually handed over. Two readings can convert to the same trip-currency
+ * total (7950 USD at 0.92 and 7314 USD at 1 both make 7314), so this is a separate question from
+ * whether the split changed: re-stating one is an ordinary edit, but void and restore must not. */
+export function sameExpenseEntry(a:ExpenseInput,b:ExpenseInput):boolean{
+ const entry=(e:ExpenseInput)=>[e.entryCurrency??null,e.entryTotal??null,e.entryRate??null];
+ return JSON.stringify(entry(a))===JSON.stringify(entry(b));
 }

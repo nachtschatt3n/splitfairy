@@ -40,7 +40,10 @@ the revision history, and the same server rule still holds afterwards: the store
 the recorded foreign amount converts to at the recorded rate. Switching an expense back to the trip
 currency removes all three entry fields, so the one-spelling rule survives the round trip. Only an
 expense whose amount is editable at all can change currency; one built from a scanned receipt or
-several items keeps its split, and is corrected by voiding it and adding it again. A stay's booking
+several items keeps its split, and is corrected by voiding it and adding it again. The server refuses
+a foreign reading on such an expense rather than leaving the rule to the screens: once stored, no
+screen could correct or clear it, so every member would see a claim about what was paid that nobody
+can edit or undo. A stay's booking
 cost is edited in Spend once it has been re-stated, because the plan's own form knows only the
 trip-currency cost and rebuilding the expense from it would drop the foreign reading.
 
@@ -50,5 +53,14 @@ conflict review lists them among the changed fields, and void and restore may no
 readings can convert to the same trip-currency total (7950 USD at 0.92 and 7314 USD at 1 both make
 7314), so without that last rule void and restore would be a way to re-state an amount while skipping
 the check that re-statement goes through.
+
+That protection is a check of its own, `sameExpenseEntry`, and deliberately not part of
+`sameExpenseSplit`. `sameExpenseSplit` answers whether the split changed, and the server reads that
+answer to decide whether to KEEP the allocations recorded at the time: folding the reading into it
+makes a re-statement that lands on the same total look like a new split, which recomputes historical
+shares against today's families — so a correction to the currency could move what someone already owed
+if they had since changed family — and rejects a re-statement of an expense linked to a plan whose
+participants have moved on. Whether the reading changed and whether the split changed are different
+questions, and only the second may reopen a historical allocation.
 
 Receipt scanning stays in the trip currency for now; a foreign receipt is entered by hand.

@@ -19,7 +19,7 @@ const categoryOf=(c:Expense['category'])=>CATEGORIES.find(x=>x[0]===c)??CATEGORI
  *  family is owed — a short set quietly credits someone, a long one can push a payer negative. */
 export function readContributions(fields:Record<string,string>,families:{id:string}[],typedTotal:number):{familyId:string;amount:number}[]|'invalid'|'mismatch'{
  const sign=Math.sign(typedTotal)||1;
- const rows=families.map(f=>({familyId:f.id,amount:cents(fields[f.id]||'0')*sign})).filter(p=>p.amount!==0);
+ const rows=families.map(f=>({familyId:f.id,amount:cents(fields[f.id]?.trim()||'0')*sign})).filter(p=>p.amount!==0);
  if(rows.some(p=>!Number.isSafeInteger(p.amount)))return 'invalid';
  if(rows.reduce((n,p)=>n+p.amount,0)!==typedTotal)return 'mismatch';
  return rows;

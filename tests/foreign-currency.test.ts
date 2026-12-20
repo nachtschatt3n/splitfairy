@@ -220,6 +220,36 @@ describe('server rules for foreign amounts',()=>{
   expect(voided.entryTotal).toBe(7950);
  });
 
+ it('keeps historical shares when a re-statement lands on the same total',()=>{
+  // 7314 USD at 1 and 7314 EUR are the same trip-currency total, so the split did not change and the
+  // shares recorded at the time must survive — even though the people have since been rearranged.
+  // Folding the reading into sameExpenseSplit made this look like a new split and recomputed them.
+  const trip=euroTrip();
+  store.mutate(actor,trip.id,cmd('family',{id:'f2',name:'Baxter',version:0},0,'m-f2'));
+  const added=store.mutate(actor,trip.id,cmd('expense',expense(whole(7314)),0,'m-e')).expenses[0];
+  expect(added.allocations).toEqual([{familyId:'f1',personId:'p1',amount:7314}]);
+  // The person moves to the other family; what they already owed stays where it was recorded.
+  const person=store.getTrip(actor,trip.id).people.find(x=>x.id==='p1')!;
+  store.mutate(actor,trip.id,cmd('person',{...person,familyId:'f2'},person.version,'m-move'));
+  const restated=store.mutate(actor,trip.id,cmd('expense',
+   restate(whole(7314,{entryCurrency:'USD',entryTotal:7314,entryRate:1}),added.version),
+   added.version,'m-same')).expenses[0];
+  expect(restated.total).toBe(7314);
+  expect(restated.entryCurrency).toBe('USD');
+  expect(restated.allocations).toEqual([{familyId:'f1',personId:'p1',amount:7314}]);
+ });
+
+ it('refuses a foreign amount on an expense whose amount cannot be edited',()=>{
+  const trip=euroTrip();
+  // Several items: the edit screen keeps the split, so nothing could ever correct or clear a reading.
+  const lines=[{id:'l1',label:'Room',amount:4000,splits:[{amount:4000,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]},
+               {id:'l2',label:'Breakfast',amount:3314,splits:[{amount:3314,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]}];
+  expect(()=>store.mutate(actor,trip.id,
+   cmd('expense',expense({entryCurrency:'USD',entryTotal:7950,entryRate:.92,lines}),0,'m-two'))).toThrow(InputError);
+  // The same expense without the reading is fine, so it is the reading that is refused, not the items.
+  expect(store.mutate(actor,trip.id,cmd('expense',expense({lines}),0,'m-two-ok')).expenses[0].lines).toHaveLength(2);
+ });
+
  it('refuses an unusable trip rate',()=>{
   const trip=euroTrip();
   for(const bad of [0,-1,'abc',1e9]) expect(()=>store.mutate(actor,trip.id,cmd('trip',{foreignRate:bad},store.getTrip(actor,trip.id).version,`m-bad-${bad}`))).toThrow(InputError);
