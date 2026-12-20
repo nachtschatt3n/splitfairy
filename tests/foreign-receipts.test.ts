@@ -144,6 +144,23 @@ describe('converting amounts that can run both ways',()=>{
   // takes the cent off the +2 charge and reports it as a refund.
   expect(convertAmounts([2,-1,-1,-1,-1],.4,convertCents(-2,.4))).toEqual([0,-1,0,0,0]);
  });
+ it('will not round a refund into a charge when the spare cent runs the other way',()=>{
+  // The mirror of the case above. Round 2 found only the negative-drift half was covered, so a
+  // filter that let every row through for positive drift still passed: it turned a -2 refund into
+  // a +1 charge with nothing failing.
+  expect(convertAmounts([-2,1,1,1,1],.4,convertCents(2,.4))).toEqual([0,1,0,0,0]);
+ });
+ it('keeps every amount adding up for any safe-integer input, not just realistic ones',()=>{
+  // Summing the truncated amounts in binary64 loses a unit at the top of the safe range and
+  // invents a cent of drift. Conservation of money must not depend on the amounts being small.
+  const parts=[4503599627370496,4503599627370497,-4503599627370496,-4503599627370496];
+  // Summed in binary64 these come to 0; summed exactly they come to 1. The exact answer is the
+  // one that counts, and the converted amounts must add up to it.
+  const exact=parts.reduce((n,v)=>n+BigInt(v),0n);
+  expect(parts.reduce((n,v)=>n+v,0)).not.toBe(Number(exact));
+  const total=convertCents(Number(exact),1);
+  expect(convertAmounts(parts,1,total).reduce((n,v)=>n+BigInt(v),0n)).toBe(BigInt(total));
+ });
  it('adds up exactly when the amounts genuinely run both ways',()=>{
   const parts=[1995,-500,1000,-250,375];
   const total=convertCents(parts.reduce((n,v)=>n+v,0),RATE);
@@ -221,6 +238,12 @@ describe('turning a scanned dollar receipt into an expense',()=>{
   expect(summary.ready).toBe(false);
   expect(summary.problems.join(' ')).toMatch(/Items are .* below the receipt total/);
  });
+ it('names the shortfall in the currency printed on the receipt',()=>{
+  const draft=build();
+  const summary=reviewSummary({...draft,items:[{...draft.items[0],amount:'1.00'}]},trip);
+  expect(summary.problems.join(' ')).toContain('$');
+  expect(summary.problems.join(' ')).not.toContain('€');
+ });
  it('measures the difference against the printed total, not a converted one',()=>{
   const draft=build();
   const summary=reviewSummary(draft,trip);
@@ -274,6 +297,12 @@ describe('correcting a currency the scan got wrong',()=>{
   const summary=reviewSummary({...draft,payer:'f1',rate:'.9375',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
   expect(summary.rate).toBe(.9375);
  });
+ it('says so before submitting when the converted amount rounds away to nothing',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'USD',total:1,items:[{label:'Sweet',amount:1}]}),trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'0.4',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.ready).toBe(false);
+  expect(summary.problems.join(' ')).toContain('rounds to nothing in EUR');
+ });
  it('says so before submitting when the converted amount cannot be recorded',()=>{
   const draft=draftFromReceipt(receiptWith({currency:'USD',total:50000000,items:[{label:'Villa',amount:50000000}]}),trip,'2026-03-03',key);
   const summary=reviewSummary({...draft,payer:'f1',rate:'10',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
@@ -284,7 +313,7 @@ describe('correcting a currency the scan got wrong',()=>{
   const draft=draftFromReceipt(receiptWith({currency:'EUR',total:0,items:[{label:'Comped',amount:0}]}),trip,'2026-03-03',key);
   const summary=reviewSummary({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
   expect(summary.ready).toBe(false);
-  expect(summary.problems.join(' ')).toContain('no amount cannot be posted');
+  expect(summary.problems.join(' ')).toContain('nothing on it cannot be posted');
  });
 });
 
@@ -313,6 +342,17 @@ describe('what the server will keep a foreign reading on',()=>{
   expect(saved.entryCurrency).toBe('USD');
   expect(saved.entryTotal).toBe(10544);
   expect(saved.total).toBe(9885);
+ });
+ it('still lets a zero-share DRAFT be voided, as it could before',()=>{
+  // The first attempt at the guard above refused every non-draft save, which left a zero-share
+  // draft that no role could clear — the same trap moved somewhere new.
+  const {store,tripId,cmd}=setup();
+  store.mutate(owner,tripId,cmd('expense',{id:'e8',title:'Placeholder',date:'2026-12-20',category:'food',total:0,
+   payers:[{familyId:'f1',amount:0}],lines:twoLines(0,0),notes:'',receiptIds:[],status:'draft',version:0},0,'e8'));
+  const saved=store.getTrip(owner,tripId).expenses.find((e:any)=>e.id==='e8');
+  expect(()=>store.mutate(owner,tripId,cmd('expense',{id:'e8',title:'Placeholder',date:'2026-12-20',category:'food',total:0,
+   payers:[{familyId:'f1',amount:0}],lines:twoLines(0,0),notes:'',receiptIds:[],status:'void',version:saved.version},saved.version,'e8v'))).not.toThrow();
+  expect(store.getTrip(owner,tripId).expenses.find((e:any)=>e.id==='e8').status).toBe('void');
  });
  it('refuses a posted expense whose every share is zero, which nothing could later undo',()=>{
   const {store,tripId,cmd}=setup();

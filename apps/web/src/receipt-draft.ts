@@ -104,7 +104,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(draft.items.some(i=>i.needsTarget))problems.push('Choose who shares each unassigned item or apply a choice to all.');
  if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
  if(total===null)problems.push('Enter the receipt total.');
- else if(total===0)problems.push('A receipt with no amount cannot be posted.');
+ else if(draft.items.every(i=>(parseCents(i.amount)??0)===0))problems.push('A receipt with nothing on it cannot be posted.');
  else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),draft.currency)} ${difference!>0?'below':'above'} the receipt total.`);
  for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
@@ -118,7 +118,9 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // screen says what is wrong instead of the confirm failing after it is sent.
   else if(total!==null&&total!==0){
    const converted=convertCents(total,rate);
-   if(!validCents.safeParse(converted).success)problems.push(`${formatCurrency(total,draft.currency)} at ${rate} is too large to record.`);
+   const lines=draft.items.map(i=>convertCents(parseCents(i.amount)??0,rate));
+   if(!validCents.safeParse(converted).success||lines.some(v=>!validCents.safeParse(v).success))
+    problems.push(`${formatCurrency(total,draft.currency)} at ${rate} is too large to record.`);
    else if(converted===0)problems.push(`${formatCurrency(total,draft.currency)} at ${rate} rounds to nothing in ${tripCurrency}.`);
   }
   // An exact amount inside a custom split is typed in the receipt's currency and is only part of

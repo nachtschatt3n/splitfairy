@@ -80,9 +80,11 @@ export function convertAmounts(parts:number[],factor:number,total:number):number
  const rows=parts.map((part,index)=>{
   const product=BigInt(part)*digits,whole=product/RATE_SCALE;
   // BigInt division truncates towards zero, so the remainder carries the product's own sign.
-  return {index,amount:Number(whole),remainder:product-whole*RATE_SCALE};
+  return {index,amount:Number(whole),whole,remainder:product-whole*RATE_SCALE};
  });
- let drift=total-rows.reduce((sum,row)=>sum+row.amount,0);
+ // Summed in BigInt as well. Adding the truncated amounts back up in binary64 can lose a unit at
+ // the top of the safe range and invent a cent of drift that is not there.
+ let drift=Number(BigInt(total)-rows.reduce((sum,row)=>sum+row.whole,0n));
  const step=Math.sign(drift),magnitude=(value:bigint)=>value<0n?-value:value;
  const ranked=rows.filter(row=>step>0?row.remainder>0n:row.remainder<0n)
   .sort((a,b)=>magnitude(a.remainder)===magnitude(b.remainder)?a.index-b.index:(magnitude(a.remainder)>magnitude(b.remainder)?-1:1));
@@ -132,7 +134,7 @@ export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),
   // Zod still runs an object-level check when one of its fields already failed, so a rate of 0 or
   // 1e21 would reach convertCents and throw out of validation — a 500 where the answer is plainly
   // a 400. The field's own error is already recorded; stop here and let it speak.
-  if(!rate.safeParse(expense.entryRate).success)return;
+  if(!rate.safeParse(expense.entryRate).success||!money.safeParse(expense.entryTotal).success)return;
   if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:'The foreign amount must have the same sign as the total'});
   if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:'The converted amount does not match the total'});
  });

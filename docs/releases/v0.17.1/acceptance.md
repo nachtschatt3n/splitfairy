@@ -19,4 +19,14 @@ findings between them; all are fixed and each one's dispositions are recorded in
 to prove a test worthless now breaks the suite.
 
 Full local suite after the fixes: 314 pass, with the same 3 pre-existing macOS-only failures.
-Round 2 on the corrected candidate remains open. No tag is authorized by this file.
+Round 2 on the corrected candidate: code review **approved-with-nits, 0 blocking**; security review
+**changes-required, 1 blocking** — a regression introduced by the round-1 fix, now corrected. All
+non-blocking findings from both rounds are fixed as well.
+
+Every mutation either reviewer used across both rounds now breaks the suite: eight in total,
+covering the sign filter in both directions, the drift sum, the zero-share guard in both its correct
+and its over-broad form, the custom-split guard, the items-versus-total check and currency
+detection. Sources restore byte-identical.
+
+Full local suite: 319 pass, with the same 3 pre-existing macOS-only failures. Round 3 remains open.
+No tag is authorized by this file.

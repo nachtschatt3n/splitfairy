@@ -22,3 +22,25 @@ v0.17.0 and is fixed here, since it sits in the code this release touches. It fa
 invalid rate could ever be stored.
 
 No real personal data, merchant, address or itinerary appears in the fixtures this release adds.
+
+## Round 2 — aad42a1 — Antigravity gemini-4-neon-high — changes-required, 1 blocking
+
+Both round-1 findings confirmed fixed. One blocking regression found, **introduced by the fix for
+round-1 finding 1** and caught only because the reviewer tested the surrounding behaviour rather
+than the reported defect.
+
+The new zero-share guard refused every save that was not a draft, where it only ever needed to
+refuse POSTING. A zero-share draft could still be created through the API, and could then no longer
+be voided or deleted by any role — the identical trap moved somewhere new. It also rejected
+metadata edits on zero-share expenses that v0.17.0 had voided legitimately, so it broke existing
+data. Fixed by narrowing the guard to `status === 'posted'`, which still blocks every path into a
+deadlocked posted expense while leaving draft, void and legacy records alone.
+
+That is the second time in two releases that a fix for a money-safety finding introduced a worse
+defect than the one it closed, and the second time an independent round caught it rather than the
+author. It is recorded as a standing risk of this work, not as a one-off.
+
+Non-blocking findings, all fixed: an out-of-range `entryTotal` still reaching `convertCents` and
+surfacing as a 500; the review screen refusing legitimate zero-total receipts whose items offset
+each other, where the server would accept them — the client rule now matches the server's exactly;
+and per-line converted bounds not checked before submitting.

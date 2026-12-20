@@ -415,7 +415,11 @@ export class Store{
   // An expense whose every share is zero allocates to nobody, and a posted expense with no
   // allocations can afterwards be neither voided nor edited nor deleted — it and its receipt are
   // frozen on the trip for good. Refuse it at the door rather than leave somebody stuck with it.
-  if(e.status!=='draft'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('An expense needs an amount before it can be posted');
+  // Only POSTING is refused. A draft may legitimately hold nothing yet, and it must stay possible
+  // to void one or to edit the notes on an already-voided zero-share record saved by an older
+  // version — refusing those left a draft that no role could clear, which is the same trap in a
+  // new place.
+  if(e.status==='posted'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('An expense needs an amount before it can be posted');
   if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
   for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
   if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');

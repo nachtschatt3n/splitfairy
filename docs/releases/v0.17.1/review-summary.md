@@ -28,3 +28,21 @@ before submitting, `mergeReceipts` clears the stale currency, the extraction cur
 a verbose answer instead of failing the whole scan, `parseRate` accepts `.92`, the misleading
 comment is corrected, and the "By family" case is named in the custom-split message. Finding 4
 (`Number` precision on direct API calls) is fixed by summing in BigInt and range-checking outputs.
+
+## Round 2 — aad42a1 — Antigravity gemini-4-neon-high — approved-with-nits, 0 blocking
+
+All five round-1 blocking findings confirmed genuinely fixed, verified by executing the domain,
+store, receipt worker, draft helpers and rendered UI components rather than by reading them.
+
+Non-blocking findings, all fixed:
+
+- The **positive-drift half** of the sign filter in `convertAmounts` had no cover. Round 1 exposed
+  only the negative direction, and the fix for it added only that case; a filter that let every row
+  through for positive drift still passed everything, while turning a `-2` refund into a `+1`
+  charge. The mirror case is now a test.
+- `convertAmounts` still summed the truncated amounts in binary64, so conservation of money could
+  break at the top of the safe range on a direct call. Now summed in BigInt — and the claim made in
+  the round-1 entry of this file, that BigInt had already closed this, was wrong. It had not.
+- The pre-submit bounds check looked at the converted total but not at individual converted lines.
+- `expenseSchema.superRefine` still raised a 500 rather than a 400 for an out-of-range `entryTotal`.
+- Wording when only foreign receipts are waiting.
