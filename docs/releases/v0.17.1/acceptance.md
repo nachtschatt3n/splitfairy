@@ -13,5 +13,10 @@ not tell correct distribution from dumping — and was replaced.
 Local full suite: 3 failures, all pre-existing on the clean 17d7495 base and all macOS-only
 (`sha256sum` and backup retention). Verified by running the same tests on the stashed base.
 
-Independent code and security review on the candidate remain open. No tag is authorized by this
-file.
+Round 1 of independent code and security review returned changes-required with six blocking
+findings between them; all are fixed and each one's dispositions are recorded in
+[review](review-summary.md) and [security](security-summary.md). Every mutation the reviewers used
+to prove a test worthless now breaks the suite.
+
+Full local suite after the fixes: 314 pass, with the same 3 pre-existing macOS-only failures.
+Round 2 on the corrected candidate remains open. No tag is authorized by this file.

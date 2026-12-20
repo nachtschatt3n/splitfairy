@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {Store} from '../apps/server/src/store.js';
 import {claimReceipt,processReceipt,readReceiptCurrency} from '../apps/server/src/receipt.js';
 import {convertAmounts,convertCents} from '../packages/domain/src/model.js';
-import {draftFromReceipt,expenseFromDraft,restoreDraft,reviewSummary,CUSTOM,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {draftFromReceipt,expenseFromDraft,restoreDraft,reviewSummary,withCurrency,CUSTOM,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
 
 /** A restaurant bill of the shape that exposed every one of these defects: printed in dollars on a
  *  trip whose ledger is in euros, with an automatic gratuity and sales tax added AFTER the items,
@@ -51,6 +51,11 @@ describe('reading the currency a receipt is printed in',()=>{
   expect(readReceiptCurrency('US$','EUR')).toBe('USD');
   expect(readReceiptCurrency('€','USD')).toBe('EUR');
   expect(readReceiptCurrency('EUR','USD')).toBe('EUR');
+ });
+ it('does not read another country\'s dollar as a US dollar',()=>{
+  // CA$100 converted at the USD rate overcharges by about a third; MX$100 by roughly twentyfold.
+  for(const printed of ['CA$','C$','CAD$','CAD $','A$','AU$','AUD$','NZ$','MX$','HK$','S$','R$'])
+   expect([printed,readReceiptCurrency(printed,'EUR')]).toEqual([printed,'EUR']);
  });
  it('falls back to the trip currency when nothing readable was printed',()=>{
   expect(readReceiptCurrency('','EUR')).toBe('EUR');
@@ -133,6 +138,17 @@ describe('converting amounts that can run both ways',()=>{
    });
   }
  });
+ it('will not round a charge into a refund when the spare cent runs the other way',()=>{
+  // Negative drift with one positive amount present. Anything that ranks every row together and
+  // takes the largest remainder — rather than only rows whose remainder runs the right way —
+  // takes the cent off the +2 charge and reports it as a refund.
+  expect(convertAmounts([2,-1,-1,-1,-1],.4,convertCents(-2,.4))).toEqual([0,-1,0,0,0]);
+ });
+ it('adds up exactly when the amounts genuinely run both ways',()=>{
+  const parts=[1995,-500,1000,-250,375];
+  const total=convertCents(parts.reduce((n,v)=>n+v,0),RATE);
+  expect(convertAmounts(parts,RATE,total).reduce((n,v)=>n+v,0)).toBe(total);
+ });
  it('refuses amounts that do not add up to the converted total',()=>{
   expect(()=>convertAmounts([100,100],RATE,convertCents(300,RATE))).toThrow(/do not add up/);
  });
@@ -179,12 +195,31 @@ describe('turning a scanned dollar receipt into an expense',()=>{
   for(const bad of ['0','-1','abc','1e3'])
    expect(reviewSummary({...build(),rate:bad},trip).problems.join(' ')).toContain('rate used to turn');
  });
- it('refuses exact amounts inside a custom split rather than converting them out of sight',()=>{
+ it('refuses an amount fixed per family inside a custom split',()=>{
   const draft=build();
   const items=draft.items.map((item,index)=>index===0
-   ?{...item,target:CUSTOM,custom:{mode:'exact' as const,weights:[],fixed:[{familyId:'f1',amount:500}],personFixed:[],people:1}}
+   ?{...item,target:CUSTOM,custom:{mode:'families' as const,weights:[],fixed:[{familyId:'f1',amount:500}],personFixed:[],people:1}}
    :item);
-  expect(reviewSummary({...draft,items},trip).problems.join(' ')).toContain('cannot use exact amounts inside a custom split');
+  expect(reviewSummary({...draft,items},trip).problems.join(' ')).toContain('fixes an amount per family or per person');
+ });
+ it('refuses an amount fixed per PERSON inside a custom split',()=>{
+  // The shape the split editor actually produces for "exact" and "adjust" is personFixed, not
+  // fixed. A guard that only looked at `fixed` would let real user-entered amounts straight through.
+  const draft=build();
+  const items=draft.items.map((item,index)=>index===0
+   ?{...item,target:CUSTOM,custom:{mode:'exact' as const,weights:[],fixed:[],personFixed:[{personId:'p1',amount:500}],people:1}}
+   :item);
+  expect(reviewSummary({...draft,items},trip).problems.join(' ')).toContain('fixes an amount per family or per person');
+ });
+ it('catches a mismatch that conversion would have hidden',()=>{
+  // $10.00 of items against a $10.01 total. Both convert to the same 400 trip cents at this rate,
+  // so a check made AFTER converting would see no difference at all and wave it through.
+  const draft={...build(),rate:'0.4',total:'10.01',
+   items:[{key:key(),label:'Toast',amount:'10.00',target:'',needsTarget:false}]};
+  expect(convertCents(1000,.4)).toBe(convertCents(1001,.4));
+  const summary=reviewSummary(draft,trip);
+  expect(summary.ready).toBe(false);
+  expect(summary.problems.join(' ')).toMatch(/Items are .* below the receipt total/);
  });
  it('measures the difference against the printed total, not a converted one',()=>{
   const draft=build();
@@ -214,6 +249,45 @@ describe('turning a scanned dollar receipt into an expense',()=>{
  });
 });
 
+describe('correcting a currency the scan got wrong',()=>{
+ const trip=tripWith({foreignRate:RATE});
+ it('can be switched to the other currency, keeping the trip rate',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'EUR'}),trip,'2026-03-03',key);
+  expect(draft.currency).toBe('EUR');
+  const fixed=withCurrency(draft,'USD',trip);
+  expect(fixed.currency).toBe('USD');
+  expect(fixed.rate).toBe('0.9375');
+ });
+ it('drops the rate when it is switched back to the trip currency',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  expect(withCurrency(draft,'EUR',trip)).toMatchObject({currency:'EUR',rate:''});
+ });
+ it('builds a plain trip-currency expense once the currency is corrected',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'USD',total:1000,items:[{label:'Coffee',amount:1000}]}),trip,'2026-03-03',key);
+  const corrected=withCurrency({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},'EUR',trip);
+  const expense=expenseFromDraft(corrected,trip,'r',key);
+  expect(expense.entryCurrency).toBeUndefined();
+  expect(expense.total).toBe(1000);
+ });
+ it('accepts a rate typed with a leading dot',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'.9375',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.rate).toBe(.9375);
+ });
+ it('says so before submitting when the converted amount cannot be recorded',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'USD',total:50000000,items:[{label:'Villa',amount:50000000}]}),trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'10',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.ready).toBe(false);
+  expect(summary.problems.join(' ')).toContain('too large to record');
+ });
+ it('refuses a receipt that comes to nothing instead of posting an expense nobody can undo',()=>{
+  const draft=draftFromReceipt(receiptWith({currency:'EUR',total:0,items:[{label:'Comped',amount:0}]}),trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.ready).toBe(false);
+  expect(summary.problems.join(' ')).toContain('no amount cannot be posted');
+ });
+});
+
 describe('what the server will keep a foreign reading on',()=>{
  const setup=()=>{
   const store=new Store(new DatabaseSync(':memory:'));
@@ -239,6 +313,12 @@ describe('what the server will keep a foreign reading on',()=>{
   expect(saved.entryCurrency).toBe('USD');
   expect(saved.entryTotal).toBe(10544);
   expect(saved.total).toBe(9885);
+ });
+ it('refuses a posted expense whose every share is zero, which nothing could later undo',()=>{
+  const {store,tripId,cmd}=setup();
+  expect(()=>store.mutate(owner,tripId,cmd('expense',{id:'e9',title:'Comped',date:'2026-12-20',category:'food',total:0,
+   payers:[{familyId:'f1',amount:0}],lines:twoLines(0,0),notes:'',receiptIds:['r'],status:'posted',version:0},0,'e9')))
+   .toThrow(/needs an amount before it can be posted/);
  });
  it('still refuses one on a hand-made expense with several items and no receipt',()=>{
   const {store,tripId,cmd}=setup();

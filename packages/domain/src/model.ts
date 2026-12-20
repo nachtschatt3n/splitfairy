@@ -72,7 +72,10 @@ export function convertCents(cents:number,factor:number){
 export function convertAmounts(parts:number[],factor:number,total:number):number[]{
  if(!parts.length)return [];
  if(parts.some(part=>!Number.isSafeInteger(part)))throw new Error('Invalid cents');
- if(convertCents(parts.reduce((sum,part)=>sum+part,0),factor)!==total)throw new Error('Amounts do not add up to the converted total');
+ // Summed in BigInt. Adding safe integers can leave the safe range, and a sum that has already
+ // lost precision would let a set through that does not really add up to the total.
+ const sum=parts.reduce((running,part)=>running+BigInt(part),0n);
+ if(!Number.isSafeInteger(Number(sum))||convertCents(Number(sum),factor)!==total)throw new Error('Amounts do not add up to the converted total');
  const digits=rateDigits(factor);
  const rows=parts.map((part,index)=>{
   const product=BigInt(part)*digits,whole=product/RATE_SCALE;
@@ -87,7 +90,9 @@ export function convertAmounts(parts:number[],factor:number,total:number):number
  // Each row whose remainder points the right way absorbs exactly one cent, and the drift can never
  // exceed how many such rows there are. Reaching this would mean the arithmetic above is wrong.
  if(drift)throw new Error('Converted amounts could not be reconciled with the total');
- return rows.map(row=>row.amount);
+ const converted=rows.map(row=>row.amount);
+ if(converted.some(value=>!Number.isSafeInteger(value)))throw new Error('Converted amounts are out of range');
+ return converted;
 }
 
 /**
@@ -124,6 +129,10 @@ export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),
   const present=[expense.entryCurrency,expense.entryTotal,expense.entryRate].filter(v=>v!==undefined).length;
   if(present!==0&&present!==3)ctx.addIssue({code:'custom',message:'A foreign amount needs its currency, amount and rate'});
   if(expense.entryTotal===undefined||expense.entryRate===undefined)return;
+  // Zod still runs an object-level check when one of its fields already failed, so a rate of 0 or
+  // 1e21 would reach convertCents and throw out of validation — a 500 where the answer is plainly
+  // a 400. The field's own error is already recorded; stop here and let it speak.
+  if(!rate.safeParse(expense.entryRate).success)return;
   if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:'The foreign amount must have the same sign as the total'});
   if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:'The converted amount does not match the total'});
  });

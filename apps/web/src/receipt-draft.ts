@@ -17,7 +17,8 @@ export function parseCents(value:string):number|null{
 }
 export function parseRate(value:string):number|null{
  const normalized=value.trim().replace(',','.');
- if(!/^\d+(\.\d+)?$/.test(normalized))return null;
+ // '.92' is accepted everywhere else a rate is typed; refusing it only here would be a trap.
+ if(!/^\d*(\.\d+)?$/.test(normalized)||normalized===''||normalized==='.')return null;
  const parsed=Number(normalized);
  return rateSchema.safeParse(parsed).success?parsed:null;
 }
@@ -66,6 +67,15 @@ export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft):ReceiptDraft
   currency:(CURRENCIES as readonly string[]).includes(saved.currency)?saved.currency:fresh.currency,
   rate:typeof saved.rate==='string'?saved.rate:fresh.rate};
 }
+/** Correcting the currency by hand. The scan reads what it believes was printed, but it can be
+ *  wrong in both directions — a bare '$' in a promo line, or a dollar receipt whose symbol never
+ *  made it off the paper — so a person has to be able to say otherwise. Switching back to the
+ *  trip's own currency drops the rate with it, because there is then nothing to convert. */
+export function withCurrency(draft:ReceiptDraft,currency:Currency,trip:Trip):ReceiptDraft{
+ const tripCurrency=trip.currency??'EUR';
+ if(currency===tripCurrency)return {...draft,currency,rate:''};
+ return {...draft,currency,rate:draft.rate||(trip.foreignRate===undefined?'':String(trip.foreignRate))};
+}
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  // Everything here is checked in the currency the receipt was PRINTED in. Conversion happens once,
  // afterwards, in expenseFromDraft: converting first and checking second would make an inconsistent
@@ -94,6 +104,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(draft.items.some(i=>i.needsTarget))problems.push('Choose who shares each unassigned item or apply a choice to all.');
  if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
  if(total===null)problems.push('Enter the receipt total.');
+ else if(total===0)problems.push('A receipt with no amount cannot be posted.');
  else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),draft.currency)} ${difference!>0?'below':'above'} the receipt total.`);
  for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
@@ -103,11 +114,18 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(!draft.title.trim())problems.push('Give the expense a name.');
  if(foreign){
   if(rate===null)problems.push(`Enter the rate used to turn ${draft.currency} into ${tripCurrency}.`);
+  // The server checks the converted amount against the same bounds. Checking here too means the
+  // screen says what is wrong instead of the confirm failing after it is sent.
+  else if(total!==null&&total!==0){
+   const converted=convertCents(total,rate);
+   if(!validCents.safeParse(converted).success)problems.push(`${formatCurrency(total,draft.currency)} at ${rate} is too large to record.`);
+   else if(converted===0)problems.push(`${formatCurrency(total,draft.currency)} at ${rate} rounds to nothing in ${tripCurrency}.`);
+  }
   // An exact amount inside a custom split is typed in the receipt's currency and is only part of
   // its item, so it is not covered by the one conversion that makes the items add up. Rather than
   // convert it on its own and let the rounding land somewhere nobody can see, say so plainly.
   if(draft.items.some(i=>i.target===CUSTOM&&i.custom&&!('error' in i.custom)&&(i.custom.fixed.length>0||i.custom.personFixed.length>0)))
-   problems.push(`A receipt paid in ${draft.currency} cannot use exact amounts inside a custom split. Share those items by percent or by shares instead.`);
+   problems.push(`A receipt paid in ${draft.currency} cannot use a custom split that fixes an amount per family or per person — that includes "By family" and "Exact amounts". Share those items equally, by percent or by shares instead.`);
  }
  return {reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};
 }

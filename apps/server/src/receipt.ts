@@ -10,14 +10,21 @@ const price=z.number().finite().refine(n=>{
 });
 // `currency` is optional on purpose: a model that answers without it should still give a usable
 // reading, falling back to the trip's currency exactly as every receipt did before.
-const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),currency:z.string().max(12).optional(),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
+const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),currency:z.string().max(40).optional(),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
 /** What the receipt itself is printed in, which is not always what the trip is kept in: a US diner
  *  prints dollars whether or not the trip's ledger is in euros. Receipts print a symbol, a code or
  *  both, so this reads what was copied off the paper instead of asking the model to choose one of
  *  ours. Anything unrecognisable, or contradictory, falls back to the trip currency — the previous
  *  behaviour, and the right guess for a receipt from the country the trip is in. */
 export function readReceiptCurrency(printed:string|undefined,fallback:Currency):Currency{
- const text=(printed??'').toUpperCase(),usd=/\$|USD/.test(text),eur=/€|EUR/.test(text);
+ // Matched against a closed list, never by looking for a '$' somewhere in the text. A dollar sign
+ // with a country in front of it is a DIFFERENT currency — CA$, A$, NZ$, HK$, S$, MX$, R$ — and
+ // reading any of them as USD would convert a Canadian or Mexican bill at the US rate, which is
+ // wrong by a third or by a factor of twenty. Anything not on the list falls back, and the review
+ // screen lets a person correct it.
+ const text=(printed??'').toUpperCase().replace(/[^A-Z$€]/g,'');
+ const usd=['$','USD','US$','USD$','$USD','$US'].includes(text);
+ const eur=['€','EUR','EUR€','€EUR'].includes(text);
  return usd===eur?fallback:usd?'USD':'EUR';
 }
 /** Receipts print dates as 02.10.2026, 02/10/26 or 2026-10-02; the app stores ISO dates. Returns '' when unsure. */

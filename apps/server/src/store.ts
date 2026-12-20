@@ -242,7 +242,9 @@ export class Store{
     this.db.prepare('INSERT INTO receipt_sources(trip_id,source_id,target_id,first_page,source) VALUES(?,?,?,?,?)').run(tripId,source.id,target.id,next,JSON.stringify(source));
     next+=source.pages??1;
    }
-   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',error:null,pages,version:target.version+1});
+   // The combined photos are read from scratch, so the currency read from the old scan goes with
+   // everything else: left behind, it would follow a failed re-read into manual entry.
+   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);this.db.exec('COMMIT');return trip;
@@ -384,8 +386,9 @@ export class Store{
   // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
   // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
   // shape its items take: voiding that expense releases the receipt back to review (see below),
-  // where it is read and posted again at the right rate. A hand-made expense with several items
-  // or several payers still has no such screen, so it still cannot carry one.
+  // where its currency, its rate and its amounts can all be corrected before it is posted again.
+  // A hand-made expense with several ITEMS has no such screen, so it still cannot carry one;
+  // several payers on a single item are fine, because that form can re-state them.
   if(e.entryCurrency!==undefined&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
    throw new InputError('Only a single-item expense or a scanned receipt can record a foreign amount');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
@@ -409,6 +412,10 @@ export class Store{
     if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
    for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
   }
+  // An expense whose every share is zero allocates to nobody, and a posted expense with no
+  // allocations can afterwards be neither voided nor edited nor deleted — it and its receipt are
+  // frozen on the trip for good. Refuse it at the door rather than leave somebody stuck with it.
+  if(e.status!=='draft'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('An expense needs an amount before it can be posted');
   if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
   for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
   if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');
