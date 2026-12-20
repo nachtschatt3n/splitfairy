@@ -46,3 +46,25 @@ Non-blocking findings, all fixed:
 - The pre-submit bounds check looked at the converted total but not at individual converted lines.
 - `expenseSchema.superRefine` still raised a 500 rather than a 400 for an out-of-range `entryTotal`.
 - Wording when only foreign receipts are waiting.
+
+## Round 3 — fb9500e — Antigravity gemini-4-neon-high — changes-required, 2 blocking
+
+The accounting, currency detection, conversion conservation and sign preservation, the UI currency
+display and the round-2 regression fix were all confirmed sound. Neither blocking finding was a
+defect in shipped behaviour; both were failures of my own verification.
+
+1. **`npm run typecheck` failed on the candidate**, with three errors in the regression test added
+   by the previous commit — and `acceptance.md` stated that typecheck passed. It did pass when I
+   ran it, before those tests existed, and I did not run it again afterwards. The claim was
+   therefore false at the moment it was written down. Fixed, and the claim corrected.
+2. **Five guards added by rounds 1 and 2 had no test that could fail**, found by mutating 34
+   individual lines. Covered now: the 400-vs-500 rate and amount guards, the per-line converted
+   bounds check, the shape of the zero-share rule on both client and server, the currency cleared
+   when photos are merged, and the safe-integer check on what conversion returns. Also covered
+   after the security round named them: `restoreDraft`'s currency whitelist and the split editor
+   honouring the currency it is given.
+
+That is three rounds in a row where an independent reviewer found a guard with no real cover, each
+time after the previous round's gaps were closed and mutation testing had been run. The lesson is
+not "mutation-test the suite" — that had been done each time — but that the author chooses which
+lines to mutate, and chooses the ones they were already thinking about.

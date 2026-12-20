@@ -28,5 +28,17 @@ covering the sign filter in both directions, the drift sum, the zero-share guard
 and its over-broad form, the custom-split guard, the items-versus-total check and currency
 detection. Sources restore byte-identical.
 
-Full local suite: 319 pass, with the same 3 pre-existing macOS-only failures. Round 3 remains open.
-No tag is authorized by this file.
+Round 3 returned changes-required from both reviewers on the same two points, neither of them a
+defect in shipped behaviour: `npm run typecheck` failed on three errors in a test added by the
+round-2 commit, while this file claimed typecheck passed — it had passed when run, before those
+tests existed, and was not run again afterwards — and five guards from rounds 1 and 2 had no test
+that could fail. Both are fixed.
+
+Verified on the current candidate, each command run rather than recalled: `npm run typecheck`
+exit 0; `npm run build` exit 0; `npm run docs:check` 136 documents across 8 releases; full suite
+**330 pass** with the same 3 pre-existing macOS-only failures (`sha256sum` twice, backup retention
+once), each confirmed against the clean base commit.
+
+Mutation coverage: every guard either reviewer identified across three rounds now breaks the suite
+when removed, and sources restore byte-identical. Round 4 remains open. No tag is authorized by
+this file.

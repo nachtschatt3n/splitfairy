@@ -1,11 +1,14 @@
 import {describe,it,expect} from 'vitest';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {SplitEditor} from '../apps/web/src/split.js';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../apps/server/src/store.js';
 import {claimReceipt,processReceipt,readReceiptCurrency} from '../apps/server/src/receipt.js';
-import {convertAmounts,convertCents} from '../packages/domain/src/model.js';
+import {convertAmounts,convertCents,expenseSchema} from '../packages/domain/src/model.js';
 import {draftFromReceipt,expenseFromDraft,restoreDraft,reviewSummary,withCurrency,CUSTOM,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
 
 /** A restaurant bill of the shape that exposed every one of these defects: printed in dollars on a
@@ -349,10 +352,11 @@ describe('what the server will keep a foreign reading on',()=>{
   const {store,tripId,cmd}=setup();
   store.mutate(owner,tripId,cmd('expense',{id:'e8',title:'Placeholder',date:'2026-12-20',category:'food',total:0,
    payers:[{familyId:'f1',amount:0}],lines:twoLines(0,0),notes:'',receiptIds:[],status:'draft',version:0},0,'e8'));
-  const saved=store.getTrip(owner,tripId).expenses.find((e:any)=>e.id==='e8');
+  const find=()=>{const e=store.getTrip(owner,tripId).expenses.find((x:any)=>x.id==='e8');if(!e)throw new Error('draft e8 was not saved');return e;};
+  const saved=find();
   expect(()=>store.mutate(owner,tripId,cmd('expense',{id:'e8',title:'Placeholder',date:'2026-12-20',category:'food',total:0,
    payers:[{familyId:'f1',amount:0}],lines:twoLines(0,0),notes:'',receiptIds:[],status:'void',version:saved.version},saved.version,'e8v'))).not.toThrow();
-  expect(store.getTrip(owner,tripId).expenses.find((e:any)=>e.id==='e8').status).toBe('void');
+  expect(find().status).toBe('void');
  });
  it('refuses a posted expense whose every share is zero, which nothing could later undo',()=>{
   const {store,tripId,cmd}=setup();
@@ -366,5 +370,115 @@ describe('what the server will keep a foreign reading on',()=>{
    payers:[{familyId:'f1',amount:9885}],lines:twoLines(8343,1542),notes:'',receiptIds:[],status:'posted',version:0,
    entryCurrency:'USD',entryTotal:10544,entryRate:RATE},0,'e3')))
    .toThrow(/single-item expense or a scanned receipt/);
+ });
+});
+
+describe('guards that only show themselves when something is wrong',()=>{
+ it('reports a bad rate or amount as a refusal, never as a crash',()=>{
+  // Zod still runs the object-level check when a field has already failed, so an unguarded
+  // convertCents there throws out of validation and the server answers 500 to a plain 400.
+  const base={id:'e1',title:'X',date:'2026-12-20',category:'food' as const,total:100,
+   payers:[{familyId:'f1',amount:100}],
+   lines:[{id:'l1',label:'X',amount:100,splits:[{amount:100,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]}],
+   notes:'',receiptIds:[],status:'posted' as const,version:0};
+  for(const bad of [{entryRate:0},{entryRate:-1},{entryRate:1e21},{entryRate:0.0000001},{entryTotal:1e21},{entryTotal:-1e21}]){
+   const value={...base,entryCurrency:'USD',entryTotal:100,entryRate:.92,...bad};
+   expect(()=>expenseSchema.safeParse(value)).not.toThrow();
+   expect(expenseSchema.safeParse(value).success).toBe(false);
+  }
+ });
+ it('refuses a converted line that cannot be recorded, even when the total fits',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const receipt=receiptWith({currency:'USD',total:1000,items:[{label:'Villa',amount:20000000},{label:'Refund',amount:-19999000}]});
+  const draft=draftFromReceipt(receipt,trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'10',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.ready).toBe(false);
+  expect(summary.problems.join(' ')).toContain('too large to record');
+ });
+ it('accepts a receipt whose items cancel out, because its shares are not all zero',()=>{
+  // The rule is about SHARES being zero, not about the total coming to zero. A deposit and its
+  // return net to nothing and are a perfectly ordinary receipt.
+  const trip=tripWith({});
+  const receipt=receiptWith({currency:'EUR',total:0,items:[{label:'Deposit',amount:500},{label:'Returned',amount:-500}]});
+  const draft=draftFromReceipt(receipt,trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.problems.join(' ')).not.toContain('nothing on it');
+ });
+ it('refuses a converted amount that leaves the range cents are counted in',()=>{
+  // The inputs are each a safe integer and they do add up, so the entry check lets them through.
+  // Only the check on what comes OUT can catch this.
+  const part=9007199254740991;
+  expect(Number.isSafeInteger(part)).toBe(true);
+  expect(()=>convertAmounts([part],2,convertCents(part,2))).toThrow(/out of range/);
+ });
+ it('reads a lowercase or padded currency the same as a printed one',()=>{
+  expect(readReceiptCurrency('usd','EUR')).toBe('USD');
+  expect(readReceiptCurrency(' US $ ','EUR')).toBe('USD');
+  expect(readReceiptCurrency('eur','USD')).toBe('EUR');
+ });
+ it('accepts a rate typed with a comma, as the rest of the app does',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'0,9375',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.rate).toBe(.9375);
+ });
+ it('clears the currency when photos are combined and read again',()=>{
+  const store=new Store(new DatabaseSync(':memory:'));
+  store.addUser(owner);
+  const trip=store.createTrip(owner,'Trip','2026-12-18','2026-12-28','classic',false,'EUR');
+  const fresh=store.getTrip(owner,trip.id);
+  for(const id of ['ra','rb'])fresh.receipts.push({id,status:'review',items:[],total:1000,merchant:'M',date:'',currency:'USD',error:null,version:1,authorId:owner.id,pages:1} as any);
+  store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(fresh),trip.id);
+  const merged=store.mergeReceipts(owner,trip.id,[{id:'ra',pages:1,version:1},{id:'rb',pages:1,version:1}],2);
+  expect(merged.receipts.find((r:any)=>r.id==='ra')?.currency).toBeUndefined();
+ });
+ it('accepts a posted expense that nets to nothing but has real shares in it',()=>{
+  // The server rule is about every SHARE being zero. A deposit and its return net to nothing, and
+  // allocate to real people, so there is nothing to deadlock and nothing to refuse.
+  const store=new Store(new DatabaseSync(':memory:'));
+  store.addUser(owner);
+  const trip=store.createTrip(owner,'Trip','2026-12-18','2026-12-28','classic',false,'EUR');
+  const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
+  store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
+  store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  const line=(id:string,amount:number)=>({id,label:'Deposit',amount,splits:[{amount,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]});
+  expect(()=>store.mutate(owner,trip.id,cmd('expense',{id:'ez',title:'Deposit and return',date:'2026-12-20',category:'other',total:0,
+   payers:[{familyId:'f1',amount:0}],lines:[line('l1',500),line('l2',-500)],notes:'',receiptIds:[],status:'posted',version:0},0,'ez'))).not.toThrow();
+ });
+ it('still refuses a foreign reading on a single line split several ways with no receipt',()=>{
+  const store=new Store(new DatabaseSync(':memory:'));
+  store.addUser(owner);
+  const trip=store.createTrip(owner,'Trip','2026-12-18','2026-12-28','classic',false,'EUR');
+  const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
+  store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
+  store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  const split=(amount:number)=>({amount,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]});
+  expect(()=>store.mutate(owner,trip.id,cmd('expense',{id:'ex',title:'X',date:'2026-12-20',category:'food',total:9885,
+   payers:[{familyId:'f1',amount:9885}],lines:[{id:'l1',label:'X',amount:9885,splits:[split(5000),split(4885)]}],
+   notes:'',receiptIds:[],status:'posted',version:0,entryCurrency:'USD',entryTotal:10544,entryRate:RATE},0,'ex')))
+   .toThrow(/single-item expense or a scanned receipt/);
+ });
+});
+
+describe('what a person actually sees',()=>{
+ it('previews a foreign item in the currency it was typed in',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const value={mode:'equal' as const,people:['p1','p2'],families:[],exact:{},percent:{},shares:{},adjust:{}};
+  const dollars=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value,onChange:()=>{},currency:'USD' as const}));
+  expect(dollars).toContain('$5.00');
+  expect(dollars).not.toContain('€5.00');
+  // Left to itself it still follows the trip, so nothing changes for an ordinary expense.
+  const euros=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value,onChange:()=>{}}));
+  expect(euros).toContain('€5.00');
+ });
+ it('keeps a restored draft usable when its stored currency makes no sense',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  for(const bogus of ['GBP','','usd',null,undefined,42]){
+   const restored=restoreDraft({...fresh,currency:bogus} as any,fresh);
+   expect([bogus,restored.currency]).toEqual([bogus,'USD']);
+  }
+  // A currency it DOES know is kept, because a person may have corrected it by hand.
+  expect(restoreDraft({...fresh,currency:'EUR'},fresh).currency).toBe('EUR');
  });
 });

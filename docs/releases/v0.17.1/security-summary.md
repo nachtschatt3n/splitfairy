@@ -44,3 +44,14 @@ Non-blocking findings, all fixed: an out-of-range `entryTotal` still reaching `c
 surfacing as a 500; the review screen refusing legitimate zero-total receipts whose items offset
 each other, where the server would accept them — the client rule now matches the server's exactly;
 and per-line converted bounds not checked before submitting.
+
+## Round 3 — fb9500e — Antigravity gemini-4-neon-high — changes-required, 2 blocking
+
+Every money-safety, authorisation, vision-input and base-compatibility fix claimed across all three
+rounds was executed and verified true. **No money-corruption defect, authorisation bypass or
+regression from v0.17.0 was found in the runtime logic.**
+
+Both blocking findings were release-gate failures rather than defects, and match the code review's:
+a failing `npm run typecheck` against an `acceptance.md` that claimed it passed, and guards with no
+test that could fail when deleted — including `restoreDraft`'s currency whitelist and the display
+fixes from round 1. All are fixed and covered.
