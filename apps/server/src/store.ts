@@ -242,7 +242,9 @@ export class Store{
     this.db.prepare('INSERT INTO receipt_sources(trip_id,source_id,target_id,first_page,source) VALUES(?,?,?,?,?)').run(tripId,source.id,target.id,next,JSON.stringify(source));
     next+=source.pages??1;
    }
-   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',error:null,pages,version:target.version+1});
+   // The combined photos are read from scratch, so the currency read from the old scan goes with
+   // everything else: left behind, it would follow a failed re-read into manual entry.
+   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);this.db.exec('COMMIT');return trip;
@@ -380,11 +382,15 @@ export class Store{
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
   if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
-  // Only an expense whose amount can still be edited may carry a foreign reading (decision 011). A
-  // receipt or several items keeps its split, so no screen can correct or clear the reading once it
-  // is stored: every member would see a claim about what was paid that nobody can edit or undo.
-  if(e.entryCurrency!==undefined&&(e.lines.length!==1||e.lines[0].splits.length!==1||e.receiptIds.length))
-   throw new InputError('Only a single-item expense without a receipt can record a foreign amount');
+  // A foreign reading may only be stored where some screen can still correct it (decision 011);
+  // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
+  // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
+  // shape its items take: voiding that expense releases the receipt back to review (see below),
+  // where its currency, its rate and its amounts can all be corrected before it is posted again.
+  // A hand-made expense with several ITEMS has no such screen, so it still cannot carry one;
+  // several payers on a single item are fine, because that form can re-state them.
+  if(e.entryCurrency!==undefined&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
+   throw new InputError('Only a single-item expense or a scanned receipt can record a foreign amount');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
@@ -406,6 +412,14 @@ export class Store{
     if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
    for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
   }
+  // An expense whose every share is zero allocates to nobody, and a posted expense with no
+  // allocations can afterwards be neither voided nor edited nor deleted — it and its receipt are
+  // frozen on the trip for good. Refuse it at the door rather than leave somebody stuck with it.
+  // Only POSTING is refused. A draft may legitimately hold nothing yet, and it must stay possible
+  // to void one or to edit the notes on an already-voided zero-share record saved by an older
+  // version — refusing those left a draft that no role could clear, which is the same trap in a
+  // new place.
+  if(e.status==='posted'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('An expense needs an amount before it can be posted');
   if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
   for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
   if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');

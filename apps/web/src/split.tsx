@@ -1,4 +1,4 @@
-import type {Expense,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import type {Currency,Expense,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {cents} from './common.js';
@@ -74,7 +74,7 @@ export function initialSplit(trip:Trip,people:Person[],split?:Split|null,mode:Sp
 }
 
 /** Turns the editor into weights and fixed amounts for `total` (cents, negative for refunds), or explains what is missing. */
-export function compileSplit(state:SplitState,people:Person[],total:number,trip:Trip):CompiledSplit|{error:string}{
+export function compileSplit(state:SplitState,people:Person[],total:number,trip:Trip,currency:Currency=trip.currency??'EUR'):CompiledSplit|{error:string}{
  const sign=Math.sign(total)||1,absolute=Math.abs(total),ids=people.map(p=>p.id);
  const base={mode:state.mode,weights:[] as CompiledSplit['weights'],fixed:[] as CompiledSplit['fixed'],personFixed:[] as CompiledSplit['personFixed']};
  switch(state.mode){
@@ -94,7 +94,7 @@ export function compileSplit(state:SplitState,people:Person[],total:number,trip:
   case 'exact':{
    const rows=ids.map(id=>({personId:id,amount:state.exact[id]?.trim()?cents(state.exact[id]):0}));
    if(rows.some(r=>!Number.isSafeInteger(r.amount)||r.amount<0))return {error:'Enter amounts like 12.50.'};
-   const sum=rows.reduce((n,r)=>n+r.amount,0);if(sum!==absolute)return {error:`The amounts add up to ${formatCurrency(sum,trip.currency)}, not ${formatCurrency(absolute,trip.currency)}.`};
+   const sum=rows.reduce((n,r)=>n+r.amount,0);if(sum!==absolute)return {error:`The amounts add up to ${formatCurrency(sum,currency)}, not ${formatCurrency(absolute,currency)}.`};
    return {...base,personFixed:rows.filter(r=>r.amount).map(r=>({personId:r.personId,amount:r.amount*sign}))};
   }
   case 'adjust':{
@@ -123,35 +123,35 @@ function preview(trip:Trip,compiled:CompiledSplit|{error:string},total:number){
 }
 
 /** Splitwise-style split options: equally, exact amounts, percentages, shares, adjustments, or equally by family. */
-export function SplitEditor({trip,people,total,value,onChange,legend='How is it split?'}:{trip:Trip;people:Person[];total:number;value:SplitState;onChange:(next:SplitState)=>void;legend?:string}){
+export function SplitEditor({trip,people,total,value,onChange,legend='How is it split?',currency=trip.currency??'EUR'}:{trip:Trip;people:Person[];total:number;value:SplitState;onChange:(next:SplitState)=>void;legend?:string;currency?:Currency}){
  const valid=Number.isSafeInteger(total)&&total!==0;
- const compiled=compileSplit(value,people,valid?total:0,trip),shown=preview(trip,compiled,valid?total:0);
+ const compiled=compileSplit(value,people,valid?total:0,trip,currency),shown=preview(trip,compiled,valid?total:0);
  const set=(patch:Partial<SplitState>)=>onChange({...value,...patch});
  const field=(key:'exact'|'percent'|'shares'|'adjust',id:string,v:string)=>set({[key]:{...value[key],[id]:v}});
  const evenShare=(amount:number,n:number)=>{
-  const low=formatCurrency(Math.floor(amount/n),trip.currency);
-  return amount%n===0?low:low+'–'+formatCurrency(Math.ceil(amount/n),trip.currency);
+  const low=formatCurrency(Math.floor(amount/n),currency);
+  return amount%n===0?low:low+'–'+formatCurrency(Math.ceil(amount/n),currency);
  };
  const absolute=Math.abs(valid?total:0),sumCents=(m:Record<string,string>)=>people.reduce((n,p)=>n+(m[p.id]?.trim()?cents(m[p.id])||0:0),0);
  let footer='';
  if(value.mode==='equal'){const n=people.filter(p=>value.people.includes(p.id)).length;footer=n&&valid?`${evenShare(absolute,n)} per person (${n} ${n===1?'person':'people'})`:`${n} ${n===1?'person':'people'}`;}
- if(value.mode==='exact'){const sum=sumCents(value.exact);footer=`${formatCurrency(sum,trip.currency)} of ${formatCurrency(absolute,trip.currency)} · ${formatCurrency(absolute-sum,trip.currency)} left`;}
+ if(value.mode==='exact'){const sum=sumCents(value.exact);footer=`${formatCurrency(sum,currency)} of ${formatCurrency(absolute,currency)} · ${formatCurrency(absolute-sum,currency)} left`;}
  if(value.mode==='percent'){const sum=people.reduce((n,p)=>n+(decimal(value.percent[p.id])||0),0);footer=`${plain(sum)}% of 100% · ${plain(100-sum)}% left`;}
  if(value.mode==='shares'){const sum=people.reduce((n,p)=>n+(decimal(value.shares[p.id])||0),0);footer=`${plain(sum)} total share${sum===1?'':'s'}`;}
- if(value.mode==='adjust'){const extra=sumCents(value.adjust);footer=`${formatCurrency(Math.max(0,absolute-extra),trip.currency)} shared equally, ${formatCurrency(extra,trip.currency)} in adjustments`;}
+ if(value.mode==='adjust'){const extra=sumCents(value.adjust);footer=`${formatCurrency(Math.max(0,absolute-extra),currency)} shared equally, ${formatCurrency(extra,currency)} in adjustments`;}
  if(value.mode==='families'){const n=trip.families.filter(f=>value.families.includes(f.id)).length;footer=n&&valid?`${evenShare(absolute,n)} per family`:`${n} ${n===1?'family':'families'}`;}
- const owes=(id:string)=>shown.people[id]!==undefined?<small>{formatCurrency(shown.people[id],trip.currency)}</small>:null;
+ const owes=(id:string)=>shown.people[id]!==undefined?<small>{formatCurrency(shown.people[id],currency)}</small>:null;
  // People are listed by family, the way costs are settled; each family shows its total.
  const groups=[...trip.families.map(f=>({id:f.id,name:f.name,members:people.filter(p=>p.familyId===f.id)})),{id:'',name:'Others',members:people.filter(p=>!trip.families.some(f=>f.id===p.familyId))}].filter(g=>g.members.length);
- const familyHead=(g:typeof groups[number])=><div className="split-family-head"><span>{g.name}</span>{value.mode==='equal'&&g.members.length>1&&<button type="button" className="text-button" onClick={()=>{const ids=g.members.map(p=>p.id),all=ids.every(id=>value.people.includes(id));set({people:all?value.people.filter(id=>!ids.includes(id)):[...new Set([...value.people,...ids])]});}}>{g.members.every(p=>value.people.includes(p.id))?'None':'All'}</button>}{shown.families[g.id]!==undefined&&<b>{formatCurrency(shown.families[g.id],trip.currency)}</b>}</div>;
+ const familyHead=(g:typeof groups[number])=><div className="split-family-head"><span>{g.name}</span>{value.mode==='equal'&&g.members.length>1&&<button type="button" className="text-button" onClick={()=>{const ids=g.members.map(p=>p.id),all=ids.every(id=>value.people.includes(id));set({people:all?value.people.filter(id=>!ids.includes(id)):[...new Set([...value.people,...ids])]});}}>{g.members.every(p=>value.people.includes(p.id))?'None':'All'}</button>}{shown.families[g.id]!==undefined&&<b>{formatCurrency(shown.families[g.id],currency)}</b>}</div>;
  const touched=(key:'exact'|'percent'|'shares'|'adjust')=>people.some(p=>value[key][p.id]?.trim());
  return <fieldset className="split-editor"><legend>{legend}</legend>
   <div className="split-modes" role="group" aria-label="Split options">{MODES.map(([mode,symbol,label])=><button key={mode} type="button" className={value.mode===mode?'on':''} aria-pressed={value.mode===mode} aria-label={label} title={label} onClick={()=>set({mode})}><b aria-hidden="true">{symbol}</b><span>{label}</span></button>)}</div>
   <p className="helper split-help"><strong>{MODES.find(m=>m[0]===value.mode)![2]}.</strong> {HELP[value.mode]}</p>
-  {value.mode==='families'?<div className="split-rows">{trip.families.map(f=><label key={f.id} className="split-row"><span className="split-name">{f.name}{shown.families[f.id]!==undefined&&<small>{formatCurrency(shown.families[f.id],trip.currency)}</small>}</span><input type="checkbox" checked={value.families.includes(f.id)} onChange={()=>set({families:value.families.includes(f.id)?value.families.filter(x=>x!==f.id):[...value.families,f.id]})}/></label>)}</div>
+  {value.mode==='families'?<div className="split-rows">{trip.families.map(f=><label key={f.id} className="split-row"><span className="split-name">{f.name}{shown.families[f.id]!==undefined&&<small>{formatCurrency(shown.families[f.id],currency)}</small>}</span><input type="checkbox" checked={value.families.includes(f.id)} onChange={()=>set({families:value.families.includes(f.id)?value.families.filter(x=>x!==f.id):[...value.families,f.id]})}/></label>)}</div>
   :value.mode==='equal'?<><div className="chip-actions"><button type="button" className="text-button" onClick={()=>set({people:people.map(p=>p.id)})}>Everyone</button><button type="button" className="text-button" onClick={()=>set({people:[]})}>Nobody</button></div>
    <div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=><label key={p.id} className="split-row"><span className="split-name">{p.name}{owes(p.id)}</span><input type="checkbox" checked={value.people.includes(p.id)} onChange={()=>set({people:value.people.includes(p.id)?value.people.filter(x=>x!==p.id):[...value.people,p.id]})}/></label>)}</div>)}</div></>
-  :<div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=>{const key=value.mode as 'exact'|'percent'|'shares'|'adjust';const unit=key==='percent'?'%':key==='shares'?'shares':'';const symbol=currencySymbol[trip.currency??'EUR'];const prefix=key==='adjust'?`+ ${symbol}`:key==='exact'?symbol:'';
+  :<div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=>{const key=value.mode as 'exact'|'percent'|'shares'|'adjust';const unit=key==='percent'?'%':key==='shares'?'shares':'';const symbol=currencySymbol[currency];const prefix=key==='adjust'?`+ ${symbol}`:key==='exact'?symbol:'';
    return <label key={p.id} className="split-row"><span className="split-name">{p.name}{key!=='exact'&&owes(p.id)}</span><span className="split-input">{prefix&&<i aria-hidden="true">{prefix}</i>}<input inputMode="decimal" aria-label={`${p.name}: ${MODES.find(m=>m[0]===key)![2].toLowerCase()}`} value={value[key][p.id]??''} placeholder={key==='shares'?'0':key==='percent'?'0':'0.00'} onChange={e=>field(key,p.id,e.target.value)}/>{unit&&<i aria-hidden="true">{unit}</i>}</span></label>;})}</div>)}</div>}
   <p className="split-footer" aria-live="polite">{footer}</p>
   {'error' in compiled&&valid&&value.mode!=='equal'&&value.mode!=='families'&&touched(value.mode)&&<p className="helper split-warning" role="status">{compiled.error}</p>}

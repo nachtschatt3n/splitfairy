@@ -63,4 +63,46 @@ if they had since changed family — and rejects a re-statement of an expense li
 participants have moved on. Whether the reading changed and whether the split changed are different
 questions, and only the second may reopen a historical allocation.
 
-Receipt scanning stays in the trip currency for now; a foreign receipt is entered by hand.
+## Receipts are read in the currency printed on them (v0.17.1)
+
+Scanning used to take its currency from the trip, and that one assumption produced four separate
+faults on the first real dollar receipt scanned on a euro trip. The amounts were stored as euros.
+The extraction prompt branched on the same value, and the euro branch said to omit tax summaries, so
+a US restaurant's sales tax and its automatic gratuity — together a fifth of the bill — were dropped
+on instruction. The date `12/20/26` was read day-first, became an impossible twentieth month and so
+came back empty. And because the omitted tax and gratuity could never be recovered, the items could
+never reach the printed total, so the self-check retry fired every time and told the model its items
+did not add up — pressure to close a gap that was not a misread, which is the likeliest explanation
+for a line printed as `0.00` coming back as `1.00`.
+
+The currency is now read off the receipt itself. The model is asked to copy the printed symbol or
+code, and `readReceiptCurrency` matches that against the two currencies this app knows, falling back
+to the trip's own when the answer is missing, unrecognised or contradictory — the previous behaviour,
+and the right guess for a receipt from the country the trip is in. One set of extraction rules now
+covers every receipt: printed tax, service charges and gratuity are kept whenever they are added to
+the total, which is correct for a German receipt too, where the VAT summary is already inside the
+item prices and is therefore still omitted.
+
+The review screen works entirely in the receipt's currency — items, total, running tallies and the
+difference — and converts exactly once on confirm. The order matters and is the same lesson as the
+multi-payer defect in v0.17.0: the items are checked against the printed total FIRST, because
+conversion hands out exactly the converted total's cents and would make an unchecked set add up on
+its own, silently changing what each family owes.
+
+Receipt items can run both ways, since a coupon is negative while the goods are positive, so they
+cannot use `convertParts`, which refuses a mixed set on purpose: contributions towards one expense
+all run the same way, and a mixed set there is a mistake rather than a refund. `convertAmounts` is
+the general primitive — largest remainder over signed exact products, where a cent is only ever
+added to an amount whose own remainder points that way, so a charge can never be rounded into a
+refund. `convertParts` keeps its own contract and its own checks, and delegates distribution to it.
+
+An exact amount inside a custom split is refused on a foreign receipt rather than converted. Such an
+amount is only part of its item, so it falls outside the single conversion that makes the items add
+up; converting it separately would let the rounding land where nobody can see it. The screen says so
+and points at percent or shares instead.
+
+Finally, the rule on where a reading may be stored is widened to admit a scanned receipt of any
+shape. The original rule existed so that no reading could be stored where no screen could correct
+it. A receipt-backed expense has such a screen: voiding it releases the receipt back to review,
+where it is read and posted again at the right rate. A hand-made expense with several items still
+has none, so it still cannot carry one.

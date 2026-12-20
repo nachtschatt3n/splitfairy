@@ -1,0 +1,9 @@
+{
+  "release": "v0.17.1",
+  "status": "in-progress",
+  "actualHours": null,
+  "actualTokens": null,
+  "actualCost": null,
+  "confidence": "unattributed-parallel-work",
+  "measurementGap": "Instrumenting spend is the first assigned follow-up from the v0.17.0 retrospective and is not yet in place. Recorded as unknown rather than estimated."
+}
