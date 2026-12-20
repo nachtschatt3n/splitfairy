@@ -127,7 +127,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // its item, so it is not covered by the one conversion that makes the items add up. Rather than
   // convert it on its own and let the rounding land somewhere nobody can see, say so plainly.
   if(draft.items.some(i=>i.target===CUSTOM&&i.custom&&!('error' in i.custom)&&(i.custom.fixed.length>0||i.custom.personFixed.length>0)))
-   problems.push(`A receipt paid in ${draft.currency} cannot use a custom split that fixes an amount per family or per person — that includes "By family" and "Exact amounts". Share those items equally, by percent or by shares instead.`);
+   problems.push(`A receipt paid in ${draft.currency} cannot use a custom split that fixes an amount per family or per person — that includes "By family", "Exact amounts" and "Adjustments". Share those items equally, by percent or by shares instead.`);
  }
  return {reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};
 }

@@ -68,3 +68,25 @@ That is three rounds in a row where an independent reviewer found a guard with n
 time after the previous round's gaps were closed and mutation testing had been run. The lesson is
 not "mutation-test the suite" — that had been done each time — but that the author chooses which
 lines to mutate, and chooses the ones they were already thinking about.
+
+## Round 4 — b9ef173 — Antigravity gemini-4-neon-high — approved-with-nits, 0 blocking
+
+No shipped money-corruption defect, deadlock, sign or conservation bug, authorisation issue or
+regression from v0.17.0. Typecheck, build, docs and the suites all confirmed passing, and this
+time `acceptance.md` was checked against reality and matched on every line but one.
+
+The exception matters: the reviewer mutated **61 lines** and found **20 surviving, 18 of them
+real** — far more than the author's own mutation run had found, and enough to disprove this file's
+claim that every identified guard was covered. Most were the round-1 display fixes, which had been
+fixed without a test. 17 of the 18 are now covered; the remaining one is recorded in
+[acceptance](acceptance.md) with the reason it is not.
+
+Non-blocking findings 2 and 3 are fixed as well: the converted-total bound is no longer masked by
+the per-line check, and the custom-split message now names "Adjustments" alongside "By family" and
+"Exact amounts".
+
+The pattern across four rounds is worth stating once. Every round, the author mutation-tested
+before handing over; every round, an independent reviewer found guards the author's own mutations
+had missed. Not because the technique failed, but because the author chooses which lines to
+mutate and chooses the ones already in mind. That is an argument for independent review as a
+standing practice, not a one-off gate.

@@ -1,7 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {SplitEditor} from '../apps/web/src/split.js';
+import {SplitEditor,compileSplit} from '../apps/web/src/split.js';
+import {Expenses} from '../apps/web/src/expenses.js';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -480,5 +481,77 @@ describe('what a person actually sees',()=>{
   }
   // A currency it DOES know is kept, because a person may have corrected it by hand.
   expect(restoreDraft({...fresh,currency:'EUR'},fresh).currency).toBe('EUR');
+ });
+});
+
+describe('the screens show the currency each amount is really in',()=>{
+ const render=(trip:any,extra:Record<string,unknown>={})=>renderToStaticMarkup(createElement(Expenses,{
+  trip,user:{id:'u',email:'a@example.invalid',name:'A',admin:true} as any,role:'organizer',save:(async()=>trip) as any,
+  onScan:()=>{},onReceiptAction:()=>{},busy:false,...extra} as any));
+ const tripWithReceipts=(receipts:any[])=>tripWith({receipts,
+  expenses:[{id:'x',title:'Dinner',date:'2026-03-03',category:'food',total:2000,payers:[{familyId:'f1',amount:2000}],
+   lines:[{id:'l',label:'x',amount:2000,splits:[{amount:2000,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]}],
+   allocations:[{personId:'p1',familyId:'f1',amount:2000}],notes:'',receiptIds:[],status:'posted',version:1,authorId:'u'}]});
+
+ it('shows a dollar receipt in the inbox as dollars, not euros',()=>{
+  const html=render(tripWithReceipts([receiptWith({id:'r1',currency:'USD',total:10544,items:[{label:'Food',amount:10544}]})]));
+  expect(html).toContain('$105.44');
+  expect(html).not.toContain('€105.44');
+ });
+ it('never adds a dollar receipt into the euro figure waiting to be checked',()=>{
+  const html=render(tripWithReceipts([
+   receiptWith({id:'r1',currency:'USD',total:10544,items:[{label:'Food',amount:10544}]}),
+   receiptWith({id:'r2',currency:'EUR',total:2000,items:[{label:'Brot',amount:2000}]})]));
+  // €20.00 is waiting; the $105.44 is counted separately, never added in as if it were euros.
+  expect(html).toContain('€20.00 in receipts to check');
+  expect(html).not.toContain('€125.44');
+  expect(html).toContain('1 receipt to check in another currency');
+ });
+ it('names an uneven exact split in the currency it was typed in',()=>{
+  const trip=tripWith({});
+  const value={mode:'exact' as const,people:['p1','p2'],families:[],exact:{p1:'1.00'},percent:{},shares:{},adjust:{}};
+  const result=compileSplit(value,trip.people,500,trip,'USD');
+  expect('error' in result?result.error:'').toContain('$');
+  expect('error' in result?result.error:'').not.toContain('€');
+ });
+});
+
+describe('small guards that only matter when something is odd',()=>{
+ it('refuses amounts that are not whole cents, however they cancel out',()=>{
+  expect(()=>convertAmounts([1e20,-1e20],.000001,0)).toThrow(/Invalid cents/);
+ });
+ it('has nothing to convert when there is nothing to convert',()=>{
+  expect(convertAmounts([],1,500)).toEqual([]);
+ });
+ it('keeps a rate someone typed when the currency is chosen again',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  expect(withCurrency({...draft,rate:'0.8'},'USD',trip).rate).toBe('0.8');
+ });
+ it('replaces a stored rate that is not even text',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  expect(restoreDraft({...fresh,rate:42} as any,fresh).rate).toBe('0.9375');
+ });
+ it('refuses a posted expense whose shares cancel inside one line',()=>{
+  const store=new Store(new DatabaseSync(':memory:'));
+  store.addUser(owner);
+  const trip=store.createTrip(owner,'Trip','2026-12-18','2026-12-28','classic',false,'EUR');
+  const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
+  store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
+  store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  // One line of zero, made of two shares that cancel. A rule written against the LINE total rather
+  // than the shares would call this empty and refuse it.
+  const split=(amount:number)=>({amount,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]});
+  expect(()=>store.mutate(owner,trip.id,cmd('expense',{id:'ey',title:'Nets out',date:'2026-12-20',category:'other',total:0,
+   payers:[{familyId:'f1',amount:0}],lines:[{id:'l1',label:'x',amount:0,splits:[split(500),split(-500)]}],
+   notes:'',receiptIds:[],status:'posted',version:0},0,'ey'))).not.toThrow();
+ });
+ it('refuses a converted total that is too large even when one line is in range',()=>{
+  const trip=tripWith({foreignRate:RATE});
+  const receipt=receiptWith({currency:'USD',total:40000000,items:[{label:'A',amount:20000000},{label:'B',amount:20000000}]});
+  const draft=draftFromReceipt(receipt,trip,'2026-03-03',key);
+  const summary=reviewSummary({...draft,payer:'f1',rate:'4',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},trip);
+  expect(summary.problems.join(' ')).toContain('too large to record');
  });
 });

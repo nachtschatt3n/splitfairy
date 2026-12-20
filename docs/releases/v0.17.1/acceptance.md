@@ -39,6 +39,26 @@ exit 0; `npm run build` exit 0; `npm run docs:check` 136 documents across 8 rele
 **330 pass** with the same 3 pre-existing macOS-only failures (`sha256sum` twice, backup retention
 once), each confirmed against the clean base commit.
 
-Mutation coverage: every guard either reviewer identified across three rounds now breaks the suite
-when removed, and sources restore byte-identical. Round 4 remains open. No tag is authorized by
-this file.
+Round 4 returned **approved-with-nits from both reviewers, zero blocking findings**. Neither found
+a money-corruption defect, deadlock, sign or conservation bug, authorisation issue or regression
+from v0.17.0.
+
+The one nit worth repeating here is that round 4 **disproved a claim this file previously made.**
+It said every guard the reviewers had identified broke the suite when removed. The code reviewer
+mutated 61 lines and found 41 killed and 20 surviving, 18 of them real — mostly the display wiring
+fixed in round 1, which had been fixed without a test. The claim was written from the author's own
+narrower mutation run and was wrong.
+
+Current, measured rather than asserted: of those 18, **17 now break the suite**. The one that does
+not is the review screen's internal wiring (`receipt-review.tsx`), because rendering that component
+needs a DOM the unit harness does not have — static rendering stops at its loading state — and
+adding a DOM dependency for one assertion was judged the wrong trade. The display rule it carries
+is covered three other ways: the receipt inbox, the split editor and `compileSplit` each assert
+that a dollar amount is shown in dollars. The gap is wiring, not arithmetic, and it is stated here
+rather than left implied.
+
+Verified on the current candidate, each command run: `npm run typecheck` exit 0; `npm run build`
+exit 0; `npm run docs:check` 136 documents across 8 releases; full suite **339 pass** with the same
+3 pre-existing macOS-only failures, each confirmed against the clean base commit.
+
+No tag is authorized by this file.

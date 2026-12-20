@@ -55,3 +55,11 @@ Both blocking findings were release-gate failures rather than defects, and match
 a failing `npm run typecheck` against an `acceptance.md` that claimed it passed, and guards with no
 test that could fail when deleted — including `restoreDraft`'s currency whitelist and the display
 fixes from round 1. All are fixed and covered.
+
+## Round 4 — b9ef173 — Antigravity gemini-4-neon-high — approved-with-nits, 0 blocking
+
+No blocking security vulnerability, money-corruption bug, authorisation bypass, deadlock, privacy
+leak or regression from v0.17.0. Every runtime security and money-safety fix claimed across rounds
+1 to 3 was executed and verified true.
+
+No real personal data, merchant, address or itinerary appears in anything this release adds.
