@@ -19,4 +19,13 @@ than at roll-up keeps the existing cent-exactness invariants in `accounting.ts` 
 contributions to one foreign expense convert through `convertParts`, which absorbs the rounding
 remainder on the largest part so payers still add up to the total exactly.
 
+The currency of a saved expense is editable. An amount typed in the wrong currency is a reporting
+mistake, not a different expense, so re-stating it converts the expense once and moves the ledger
+total, rather than requiring the expense to be voided and added again. The previous reading stays in
+the revision history, and the same server rule still holds afterwards: the stored total is always what
+the recorded foreign amount converts to at the recorded rate. Switching an expense back to the trip
+currency removes all three entry fields, so the one-spelling rule survives the round trip. Only an
+expense whose amount is editable at all can change currency; one built from a scanned receipt or
+several items keeps its split, and is corrected by voiding it and adding it again.
+
 Receipt scanning stays in the trip currency for now; a foreign receipt is entered by hand.

@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {convertCents,convertParts,expenseSchema,rate,RATE_PLACES} from '../packages/domain/src/model.js';
 import {balances} from '../packages/domain/src/accounting.js';
+import {readEntry} from '../apps/web/src/money.js';
 import {DatabaseSync} from 'node:sqlite';
 import {Store,InputError} from '../apps/server/src/store.js';
 import type {Command} from '../packages/domain/src/model.js';
@@ -123,8 +124,65 @@ describe('server rules for foreign amounts',()=>{
   const cleared=store.mutate(actor,trip.id,cmd('trip',{foreignRate:null},version(),'m-r2'));
   expect(cleared.foreignRate).toBeUndefined();
  });
+ // An amount typed in the wrong currency must be correctable afterwards: re-stating it converts the
+ // expense once, moves the ledger total, and leaves the previous reading in the revision history.
+ const restate=(over:Record<string,unknown>,version:number)=>({id:'e1',title:'Hotel DFW',date:'2026-12-19',category:'stay',
+  notes:'',receiptIds:[],status:'posted',version,...over});
+ const whole=(total:number,over:Record<string,unknown>={})=>({total,payers:[{familyId:'f1',amount:total}],
+  lines:[{id:'l1',label:'Hotel DFW',amount:total,splits:[{amount:total,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]}]}],...over});
+
+ it('re-states a euro expense as the dollar amount it really was',()=>{
+  const trip=euroTrip();
+  // Entered as 79.50 with the trip currency left on euros, which is the defect being corrected.
+  const added=store.mutate(actor,trip.id,cmd('expense',expense(whole(7950)),0,'m-e')).expenses[0];
+  expect(added.total).toBe(7950);
+  expect(added.entryCurrency).toBeUndefined();
+  const fixed=store.mutate(actor,trip.id,
+   cmd('expense',restate(whole(7314,{entryCurrency:'USD',entryTotal:7950,entryRate:.92}),added.version),added.version,'m-fix')).expenses[0];
+  expect(fixed.total).toBe(7314);
+  expect(fixed.entryCurrency).toBe('USD');
+  expect(fixed.entryTotal).toBe(7950);
+  expect(fixed.entryRate).toBe(.92);
+  expect(fixed.payers.reduce((n,p)=>n+p.amount,0)).toBe(7314);
+  expect(fixed.allocations.reduce((n,a)=>n+a.amount,0)).toBe(7314);
+  // The euro reading it replaced is still auditable.
+  expect(store.expenseRevisions(actor,trip.id,'e1').some(r=>r.expense.total===7950)).toBe(true);
+ });
+ it('re-states a dollar expense back to the trip currency and drops the foreign fields',()=>{
+  const trip=euroTrip();
+  const added=store.mutate(actor,trip.id,cmd('expense',expense(whole(7314,{entryCurrency:'USD',entryTotal:7950,entryRate:.92})),0,'m-e')).expenses[0];
+  const back=store.mutate(actor,trip.id,cmd('expense',restate(whole(7950),added.version),added.version,'m-back')).expenses[0];
+  expect(back.total).toBe(7950);
+  expect(back.entryCurrency).toBeUndefined();
+  expect(back.entryTotal).toBeUndefined();
+  expect(back.entryRate).toBeUndefined();
+  expect(back.allocations.reduce((n,a)=>n+a.amount,0)).toBe(7950);
+ });
+ it('refuses a re-statement whose converted amount no longer matches the total',()=>{
+  const trip=euroTrip();
+  const added=store.mutate(actor,trip.id,cmd('expense',expense(whole(7950)),0,'m-e')).expenses[0];
+  // Currency and rate claimed, but the ledger total was left at the euro reading.
+  expect(()=>store.mutate(actor,trip.id,
+   cmd('expense',restate(whole(7950,{entryCurrency:'USD',entryTotal:7950,entryRate:.92}),added.version),added.version,'m-bad'))).toThrow();
+ });
+
  it('refuses an unusable trip rate',()=>{
   const trip=euroTrip();
   for(const bad of [0,-1,'abc',1e9]) expect(()=>store.mutate(actor,trip.id,cmd('trip',{foreignRate:bad},store.getTrip(actor,trip.id).version,`m-bad-${bad}`))).toThrow(InputError);
+ });
+});
+
+describe('reading the currency an expense is being edited in',()=>{
+ it('reports no foreign reading when the trip currency is chosen',()=>{
+  // A rate left over in the box must not make a trip-currency amount foreign.
+  expect(readEntry('EUR','EUR','0.92')).toBeNull();
+ });
+ it('reads a usable rate',()=>{
+  expect(readEntry('EUR','USD','0.92')).toEqual({currency:'USD',rate:.92});
+  expect(readEntry('EUR','USD','0,92')).toEqual({currency:'USD',rate:.92});
+ });
+ it('refuses to read an unusable rate instead of falling back to the trip currency',()=>{
+  // Falling back would store a dollar amount as euros, which is the defect this feature corrects.
+  for(const bad of ['','0','-1','abc','0.1234567','1e9'])expect(readEntry('EUR','USD',bad)).toBe('invalid');
  });
 });
