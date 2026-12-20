@@ -93,6 +93,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
      <span className="eyebrow">Who shares what</span>
      {summary.groups.map(g=><div className={`assignment-row ${g.people?'':'empty'}`} key={g.target||'general'}><span className="list-icon">{g.target.startsWith(`${CUSTOM}:`)?<SlidersHorizontal size={16}/>:g.target.startsWith('person:')?<User size={16}/>:g.target&&!g.target.startsWith('family:')?<CalendarDays size={16}/>:<Users size={16}/>}</span><div><strong>{g.name}</strong><small>{g.items} item{g.items===1?'':'s'} · {g.people} {g.people===1?'person':'people'}</small></div><b>{formatCurrency(g.amount,trip.currency)}</b></div>)}
     </div>
+    {trip.foreignRate&&<p className="helper">A scanned receipt is read as {trip.currency??'EUR'}. For a receipt in the other currency, discard it and add the expense by hand, where you can choose what it was paid in.</p>}
     <div className={`receipt-total ${summary.difference===0?'matched':'mismatch'}`} role="status"><span>Items {formatCurrency(summary.reviewed,trip.currency)} · Receipt {summary.total===null?'—':formatCurrency(summary.total,trip.currency)}</span><strong>{summary.difference===0?'Totals match':summary.difference===null?'Total missing':`Difference ${formatCurrency(summary.difference,trip.currency)}`}</strong></div>
     {summary.problems.length>0&&<ul className="review-problems">{summary.problems.map(p=><li key={p}>{p}</li>)}</ul>}
     {failure&&<p className="form-error" role="alert">{failure}</p>}

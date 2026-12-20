@@ -29,7 +29,7 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 ## Working rules
 
 1. Start with `list_trips`, pick the trip (ask if several match), then `get_trip` once to learn ids of families, people, plans and vehicles. Refer to people and families by name when talking to the user.
-2. Read the trip currency first. For `add_expense`, use only `amount_eur` on EUR trips or only `amount_usd` on USD trips. These fields and exact or adjustment split values use whole currency units and decimals. REST ledger amounts use integer cents. Refunds are negative.
+2. Read the trip currency first. For `add_expense`, give the amount in exactly one of `amount_eur` or `amount_usd`. The trip's own currency always works. The other one works when the organizer has set a rate for the trip, and is converted once on save: the reply then reports what was paid and the rate used, while the ledger stays in the trip currency. Without a trip rate the other currency is refused, so ask the organizer to set one rather than converting the amount yourself. These fields and exact or adjustment split values use whole currency units and decimals. REST ledger amounts use integer cents. Refunds are negative.
 3. Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). A stay's `to` is the check-out day.
 4. Before deleting, voiding, archiving or changing someone else's expense, say what will happen and get a yes. Voided expenses can be restored by saving `status: "posted"`.
 5. Viewers have read-only access. Organizers manage trip settings, invitations and roles. Members can change their own expenses. On a 403, stop that operation and check the account’s trip access with the organizer.
