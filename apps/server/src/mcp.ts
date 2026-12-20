@@ -4,7 +4,7 @@ import type {FastifyInstance} from 'fastify';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
-import type {Trip} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,convertCents,type Currency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
  * MCP over Streamable HTTP at /mcp, authenticated with a personal access token.
@@ -56,11 +56,13 @@ function tools(server:McpServer,api:Api,baseUrl:string){
   inputSchema:{currency:z.enum(['EUR','USD']).default('EUR'),name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
   input=>guard(async()=>{const created=await api('POST','/api/v1/trips',input);return {...created,url:link(created.id)};}));
 
- server.registerTool('update_trip',{title:'Update a trip',description:'Changes the name, dates, theme or archived flag (organizers only).',
-  inputSchema:{trip_id:z.string(),name:z.string().min(1).max(160).optional(),start:z.string().optional(),end:z.string().optional(),theme:z.enum(['classic','coast','alpine','city','countryside']).optional(),archived:z.boolean().optional()}},
+ server.registerTool('update_trip',{title:'Update a trip',description:'Changes the name, dates, theme, archived flag or the rate for amounts paid in the other currency (organizers only). The trip currency itself cannot change.',
+  inputSchema:{trip_id:z.string(),name:z.string().min(1).max(160).optional(),start:z.string().optional(),end:z.string().optional(),theme:z.enum(['classic','coast','alpine','city','countryside']).optional(),archived:z.boolean().optional(),
+   foreign_rate:z.number().nullable().optional().describe('How many trip-currency units one unit of the other currency is worth, e.g. 0.92; null turns entry in the other currency off')}},
   ({trip_id,...changes})=>guard(async()=>{const view=await trip(trip_id);const t=view.trip;
-   const value={name:changes.name??t.name,start:changes.start??t.start,end:changes.end??t.end,theme:changes.theme??t.theme??'classic',archived:changes.archived??t.archived};
-   const next=await command(trip_id,'trip','save',t.version,value);return {name:next.trip.name,start:next.trip.start,end:next.trip.end,theme:next.trip.theme,archived:next.trip.archived};}));
+   const value={name:changes.name??t.name,start:changes.start??t.start,end:changes.end??t.end,theme:changes.theme??t.theme??'classic',archived:changes.archived??t.archived,
+    ...(changes.foreign_rate!==undefined?{foreignRate:changes.foreign_rate}:{})};
+   const next=await command(trip_id,'trip','save',t.version,value);return {name:next.trip.name,start:next.trip.start,end:next.trip.end,theme:next.trip.theme,archived:next.trip.archived,foreign_rate:next.trip.foreignRate??null};}));
 
  server.registerTool('delete_trip',{title:'Delete a trip',description:'Deletes a trip for everyone (organizers only; trips with money in them can only be archived). Ask the user to confirm first.',
   inputSchema:{trip_id:z.string(),confirm:z.literal(true).describe('Must be true; confirm with the user first')}},
@@ -88,15 +90,29 @@ function tools(server:McpServer,api:Api,baseUrl:string){
   }));
 
  server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
-  inputSchema:{trip_id:z.string(),title:z.string().min(1).max(160),amount_eur:z.number().optional().describe('EUR trips only, negative for refunds'),amount_usd:z.number().optional().describe('USD trips only, negative for refunds'),paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
+  inputSchema:{trip_id:z.string(),title:z.string().min(1).max(160),amount_eur:z.number().optional().describe('Amount in EUR, negative for refunds'),amount_usd:z.number().optional().describe('Amount in USD, negative for refunds'),paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
    category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),
    split:z.object({mode:z.enum(SPLIT_MODES).default('families'),families:z.array(z.string()).optional().describe('families mode: which families (default all)'),
     people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()}},
   input=>guard(async()=>{
    const view=await trip(input.trip_id),t=view.trip,currency=t.currency??'EUR';
-   const amount=currency==='USD'?input.amount_usd:input.amount_eur;
-   if(amount===undefined||(input.amount_usd!==undefined&&input.amount_eur!==undefined))throw new Error('Provide only the amount in '+currency);
-   const total=exactCents(amount);
+   const other=CURRENCIES.find(c=>c!==currency)!;
+   const own=currency==='USD'?input.amount_usd:input.amount_eur;
+   const abroad=currency==='USD'?input.amount_eur:input.amount_usd;
+   if(own!==undefined&&abroad!==undefined)throw new Error('Give the amount in one currency only');
+   if(own===undefined&&abroad===undefined)throw new Error('Provide the amount in '+currency+' or '+other);
+   // An amount in the other currency is converted once, at the trip's rate, and recorded alongside
+   // the trip-currency total; the ledger and every balance stay in the trip currency.
+   let entry:{entryCurrency:Currency;entryTotal:number;entryRate:number}|undefined;
+   let total:number;
+   if(own!==undefined)total=exactCents(own);
+   else{
+    if(!t.foreignRate)throw new Error(`This trip settles in ${currency}. Set a ${other} rate in trip settings before recording ${other} amounts.`);
+    const entryTotal=exactCents(abroad!);
+    if(!Number.isSafeInteger(entryTotal)||!entryTotal)throw new Error('Give a non-zero amount');
+    total=convertCents(entryTotal,t.foreignRate);
+    entry={entryCurrency:other,entryTotal,entryRate:t.foreignRate};
+   }
    if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
    let weights:{id:string;weight:number}[]=[],fixed:{familyId:string;amount:number}[]=[],personFixed:{personId:string;amount:number}[]=[];
@@ -111,10 +127,10 @@ function tools(server:McpServer,api:Api,baseUrl:string){
    else if(mode==='adjust'){weights=t.people.map(p=>({id:p.id,weight:1}));personFixed=values.map(v=>({personId:v.person.id,amount:exactCents(v.value)*sign}));}
    const id=randomUUID(),date=input.date??localDay();
    const next=await command(input.trip_id,'expense','save',0,{id,title:input.title,date,category:input.category,total,payers:[{familyId:payer.id,amount:total}],
-    lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0});
+    lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0,...(entry??{})});
    const saved=next.trip.expenses.find((e:any)=>e.id===id);
    const owes:Record<string,number>={};for(const a of saved.allocations)owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]=(owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]??0)+a.amount/100;
-   return {id,title:saved.title,currency,['total_'+currency.toLowerCase()]:saved.total/100,paid_by:payer.name,['owes_'+currency.toLowerCase()]:owes,url:link(input.trip_id,'/spend')};
+   return {id,title:saved.title,currency,['total_'+currency.toLowerCase()]:saved.total/100,...(entry?{['paid_'+entry.entryCurrency.toLowerCase()]:entry.entryTotal/100,rate:entry.entryRate}:{}),paid_by:payer.name,['owes_'+currency.toLowerCase()]:owes,url:link(input.trip_id,'/spend')};
   }));
 
  server.registerTool('get_balances',{title:'Balances and settle up',description:'What each family is owed (positive) or owes (negative), and the fewest repayments to settle up.',

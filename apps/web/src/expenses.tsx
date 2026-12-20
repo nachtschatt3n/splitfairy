@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,Camera,Car,ChevronDown,Coins,Plus,ReceiptText,Sun,UtensilsCrossed} from 'lucide-react';
-import type {Expense,Receipt,Trip,User} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,convertCents,convertParts,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {receiptCents,receiptDate} from './receipt-draft.js';
 import {ReceiptReview} from './receipt-review.js';
@@ -21,22 +21,42 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  // Starts as an equal split between all families, shown as one line; the full options open on request.
  const [split,setSplit]=useState<SplitState>(()=>initialSplit(trip,trip.people,null,'families')),[showSplit,setShowSplit]=useState(false);
  const [notes,setNotes]=useState(''),[showNotes,setShowNotes]=useState(false),[refund,setRefund]=useState(false),[multiPay,setMultiPay]=useState(false),[payAmounts,setPayAmounts]=useState<Record<string,string>>({}),[error,setError]=useState('');
- const total=(refund?-1:1)*(amount.trim()?cents(amount):0);
+ // The trip settles in one currency. Picking the other one means the amounts typed here are in THAT
+ // currency and are converted once, now, at `entryRate`; the expense itself is stored in trip cents.
+ const tripCurrency=trip.currency??'EUR';
+ const other=CURRENCIES.find(c=>c!==tripCurrency)!;
+ const [entryCurrency,setEntryCurrency]=useState<Currency>(tripCurrency);
+ const [rateText,setRateText]=useState(trip.foreignRate?String(trip.foreignRate):'');
+ const foreign=entryCurrency!==tripCurrency;
+ const entryRate=Number(rateText.replace(',','.'));
+ const rateOk=!foreign||(Number.isFinite(entryRate)&&entryRate>0&&rate.safeParse(entryRate).success);
+ const typed=(refund?-1:1)*(amount.trim()?cents(amount):0);
+ const entryTotal=foreign?typed:undefined;
+ const total=foreign?(rateOk&&Number.isSafeInteger(typed)?convertCents(typed,entryRate):NaN):typed;
  const create=async(e:FormEvent)=>{
   e.preventDefault();setError('');
+  if(foreign&&!rateOk){setError(`Enter how many ${tripCurrency} one ${other} is worth.`);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError('Enter a valid amount and who paid.');return;}
   // An expense for a plan is shared by the people joining it; otherwise the split options decide.
   const ev=trip.events.find(x=>x.id===eventId);
   if(ev&&!ev.participants.length){setError('Nobody has joined that plan yet.');return;}
   const compiled=ev?{weights:ev.participants,fixed:[],personFixed:[],mode:undefined}:compileSplit(split,trip.people,total,trip);
   if('error' in compiled){setError(compiled.error);return;}
-  const payers=multiPay?trip.families.map(f=>({familyId:f.id,amount:cents(payAmounts[f.id]||'0')*Math.sign(total)})).filter(p=>p.amount!==0):[{familyId:payer,amount:total}];
+  // With several payers the contributions are typed in the same currency as the amount, so for a
+  // foreign expense they are converted together and still add up to the stored total exactly.
+  const contributions=multiPay?trip.families.map(f=>({familyId:f.id,amount:cents(payAmounts[f.id]||'0')*Math.sign(total)})).filter(p=>p.amount!==0):[{familyId:payer,amount:foreign?typed:total}];
+  const converted=foreign?convertParts(contributions.map(p=>p.amount),entryRate,total):contributions.map(p=>p.amount);
+  const payers=contributions.map((p,i)=>({familyId:p.familyId,amount:converted[i]}));
   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError('Amounts paid must add up to the expense total.');return;}
-  await submit({id:uid(),title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0});
+  await submit({id:uid(),title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
+   ...(foreign?{entryCurrency,entryTotal,entryRate}:{})});
  };
  return <Sheet title="Add an expense" eyebrow="Spend" onClose={onClose}>
   <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
-   <label className="amount-field">Amount in {trip.currency??'EUR'}<span className="amount-input"><i aria-hidden="true">{currencySymbol[trip.currency??'EUR']}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00" autoFocus required/></span></label>
+   <label className="amount-field">Amount in {entryCurrency}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00" autoFocus required/></span></label>
+   <label>Paid in<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{CURRENCIES.map(c=><option key={c} value={c}>{c===tripCurrency?`${c} · the trip currency`:c}</option>)}</select></label>
+   {foreign&&<><label>One {other} is worth, in {tripCurrency}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
+    <p className="helper">{rateOk?(Number.isSafeInteger(typed)&&typed?<>This expense counts as <strong>{formatCurrency(total,tripCurrency)}</strong> in the trip's balances, converted once at {entryRate}. Everything is settled in {tripCurrency}.</>:<>Amounts are converted once at this rate and stored in {tripCurrency}; the balances stay in {tripCurrency}.</>):<>Enter how many {tripCurrency} one {other} is worth, for example 0.92.</>}</p></>}
    <label>What was it?<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Groceries for dinner" required/></label>
    <label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)} disabled={multiPay}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
    <div className="form-row"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label>
@@ -50,7 +70,7 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
    <details className="advanced"><summary>Several payers or a refund <ChevronDown size={16}/></summary>
     <label className="check-label"><input type="checkbox" checked={refund} onChange={e=>setRefund(e.target.checked)}/> This is a refund received by the payer</label>
     <label className="check-label"><input type="checkbox" checked={multiPay} onChange={e=>setMultiPay(e.target.checked)}/> More than one family paid</label>
-    {multiPay&&trip.families.map(f=><label key={f.id}>{f.name} paid in {trip.currency??'EUR'}<input inputMode="decimal" value={payAmounts[f.id]??''} onChange={e=>setPayAmounts({...payAmounts,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
+    {multiPay&&trip.families.map(f=><label key={f.id}>{f.name} paid in {entryCurrency}<input inputMode="decimal" value={payAmounts[f.id]??''} onChange={e=>setPayAmounts({...payAmounts,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
    </details>
    {(error||failure)&&<p className="form-error" role="alert">{error||failure}</p>}
    <Button type="submit" disabled={saving||busy||!trip.families.length||!trip.people.length}><Plus size={17}/> Save expense</Button>
@@ -111,7 +131,7 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
       return <button type="button" className={`list-row row-button ${e.status==='void'?'voided':''}`} key={e.id} onClick={()=>setOpenExpense(e.id)} aria-label={`Open ${e.title}`}>
        <span className={`list-icon cat-${e.category}`} title={label}><Icon size={19}/></span>
        <div><strong>{e.title}</strong><small>{payerName(e)} paid · {describeSplit(trip,e)}{e.status==='void'?' · voided':''}</small></div>
-       <b className={e.total<0?'row-amount refund':'row-amount'}>{e.total<0?`Refund ${formatCurrency(-e.total,trip.currency)}`:formatCurrency(e.total,trip.currency)}</b><ArrowRight size={16} aria-hidden="true"/></button>;})}
+       <b className={e.total<0?'row-amount refund':'row-amount'}>{e.total<0?`Refund ${formatCurrency(-e.total,trip.currency)}`:formatCurrency(e.total,trip.currency)}{e.entryCurrency&&e.entryTotal!==undefined&&<small>{formatCurrency(Math.abs(e.entryTotal),e.entryCurrency)} paid</small>}</b><ArrowRight size={16} aria-hidden="true"/></button>;})}
     </div>;})}
    {!shown.length&&(trip.expenses.length?<p className="helper">Nothing in this category yet.</p>:<Empty icon={<ReceiptText/>} heading="The slate is clean" body="Add a first purchase or scan a receipt to get going." action={writable&&<Button kind="secondary" onClick={()=>setAdding({})} disabled={!trip.people.length}><Plus size={17}/> Add expense</Button>}/>)}
    {voided.length>0&&<button type="button" className="text-button" onClick={()=>setShowVoid(v=>!v)}>{showVoid?'Hide voided expenses':`Show voided expenses (${voided.length})`}</button>}

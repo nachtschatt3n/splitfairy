@@ -4,6 +4,8 @@ The server validates integer cents, matches payer and split totals to each expen
 
 Each trip uses EUR or USD, selected at creation and fixed for the life of the trip. Existing trips with no saved currency use EUR. Reports, receipts and repayments use the trip’s currency. See [decision 002](decisions/002-integer-cents.md).
 
+An expense can be entered in the trip’s other currency. It is converted once when it is saved, and the expense records what was paid (`entryCurrency`, `entryTotal`) together with the rate used (`entryRate`); the server refuses the record unless the converted amount equals the stored total. Balances, settlement, statements and repayments stay in the trip currency, and each expense keeps the rate it was entered with, so changing the trip’s default rate never moves a settled balance. Contributions to one foreign expense convert together so payers still add up to the total. Receipt scanning reads amounts as the trip currency. See [decision 011](decisions/011-foreign-currency-entry.md).
+
 Historical family amounts come from allocations persisted on the expense. Metadata and payer-only edits preserve existing allocations. Changes to a split or total are validated against the new allocation and previewed in the browser. The prior expense version is saved in `expense_revisions` and available from the expense detail view to members with access to the trip.
 
 A missing posted allocation blocks statements, repayment and archiving. An organizer can save unchanged amounts, payers and split to recover missing shares from the immediately preceding matching posted revision. Inspect the history and retain a backup first. If verification fails, stop and compare a known-good backup. Never reconstruct old shares from current family membership.

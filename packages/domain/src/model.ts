@@ -1,6 +1,8 @@
 import {z} from 'zod';
 export const id=z.string().min(1).max(100);
 export const money=z.number().int().min(-100000000).max(100000000);
+/** A calendar date, exported so callers can validate one without reaching into a schema's shape. */
+export const isoDate=z.iso.date();
 const version=z.number().int().nonnegative().default(0);
 export const weight=z.number().finite().min(0).max(100).multipleOf(.001);
 /** solo: a wallet for one person who travels on their own (shown as a person, not a family). */
@@ -19,13 +21,66 @@ export const gearSchema=z.object({id,text:z.string().trim().min(1).max(200),fami
 /** buyerId: the family that buys it; null means anyone can. */
 /** `boughtBy`: the family that ticked it off, so others see whose cart it is in. */
 export const shoppingSchema=z.object({id,text:z.string().trim().min(1).max(200),eventId:id.nullable(),buyerId:id.nullable().default(null),done:z.boolean(),boughtBy:id.nullable().default(null),version});
+/** The ledger currency of a trip. Fixed when the trip is created. */
+export const CURRENCIES=['EUR','USD'] as const;
+export type Currency=typeof CURRENCIES[number];
+/**
+ * How many trip-currency units one unit of a foreign entry currency is worth, e.g. 0.92 when a
+ * trip settles in EUR and the expense was paid in USD. Six decimal places is finer than any
+ * published EUR/USD rate and keeps the product exactly representable for our cent range.
+ */
+export const RATE_PLACES=6;
+export const rate=z.number().finite().gt(0).max(1000)
+ .refine(r=>Number(r.toFixed(RATE_PLACES))===r,{message:`Use at most ${RATE_PLACES} decimal places`});
+/**
+ * Convert cents into the trip currency. Rounds the magnitude, so a refund converts to the exact
+ * negative of the matching charge instead of drifting a cent (Math.round(-0.5) rounds towards zero).
+ */
+export function convertCents(cents:number,factor:number){
+ if(!Number.isSafeInteger(cents))throw new Error('Invalid cents');
+ if(!Number.isFinite(factor)||factor<=0)throw new Error('Invalid rate');
+ return Math.sign(cents)*Math.round(Math.abs(cents)*factor);
+}
+
+/**
+ * Convert several contributions that must still add up to an already-converted total, e.g. what each
+ * family paid towards one foreign-currency expense. Converting each part independently can drift by a
+ * cent per part, so the remainder is absorbed on the largest part — the same largest-first idea the
+ * weighted split uses, and the only part where a cent is invisible.
+ */
+export function convertParts(parts:number[],factor:number,total:number):number[]{
+ const converted=parts.map(part=>convertCents(part,factor));
+ if(!converted.length)return converted;
+ const drift=total-converted.reduce((sum,value)=>sum+value,0);
+ if(drift){
+  let largest=0;
+  for(let i=1;i<converted.length;i++)if(Math.abs(converted[i])>Math.abs(converted[largest]))largest=i;
+  converted[largest]+=drift;
+ }
+ return converted;
+}
+
 /** How a split was entered, so it can be edited the same way. All modes are stored as weights and fixed amounts. */
 export const SPLIT_MODES=['equal','exact','percent','shares','adjust','families'] as const;
 export type SplitMode=typeof SPLIT_MODES[number];
 export const splitSchema=z.object({amount:money,eventId:id.nullable().default(null),eventVersion:z.number().int().optional(),weights:z.array(weightedSchema).max(100),fixed:z.array(z.object({familyId:id,amount:money})).default([]),
  personFixed:z.array(z.object({personId:id,amount:money})).max(100).default([]),mode:z.enum(SPLIT_MODES).optional()});
 export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:z.array(splitSchema).max(100)});
-export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:z.array(z.object({familyId:id,amount:money})).min(1).max(100),lines:z.array(lineSchema).min(1).max(500),notes:z.string().max(2000).default(''),receiptIds:z.array(id).max(10).default([]),status:z.enum(['draft','posted','void']),version});
+/**
+ * `total`, `payers`, `lines` and the derived allocations are ALWAYS trip-currency cents: the ledger
+ * never holds mixed currencies, so balances and settle-up stay exact. `entryCurrency` records what
+ * was actually typed in, with `entryTotal` in that currency and the `entryRate` used to convert it.
+ * An expense saved in the trip's own currency carries none of the three, so legacy rows are unchanged.
+ */
+export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:z.array(z.object({familyId:id,amount:money})).min(1).max(100),lines:z.array(lineSchema).min(1).max(500),notes:z.string().max(2000).default(''),receiptIds:z.array(id).max(10).default([]),status:z.enum(['draft','posted','void']),
+ entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),version})
+ .superRefine((expense,ctx)=>{
+  const present=[expense.entryCurrency,expense.entryTotal,expense.entryRate].filter(v=>v!==undefined).length;
+  if(present!==0&&present!==3)ctx.addIssue({code:'custom',message:'A foreign amount needs its currency, amount and rate'});
+  if(expense.entryTotal===undefined||expense.entryRate===undefined)return;
+  if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:'The foreign amount must have the same sign as the total'});
+  if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:'The converted amount does not match the total'});
+ });
 // Trips saved before these fields existed simply lack them.
 export type Family=Omit<z.infer<typeof familySchema>,'solo'>&{solo?:boolean};
 export type Person=Omit<z.infer<typeof personSchema>,'email'>&{email?:string};
@@ -60,9 +115,8 @@ export type StayFile={id:string;stayId:string;name:string;mime:string;size:numbe
 export type Photo={id:string;stayId?:string;eventId?:string;authorId:string;author:string;at:string};
 export const TRIP_THEMES=['classic','coast','alpine','city','countryside'] as const;
 export type TripTheme=typeof TRIP_THEMES[number];
-export const CURRENCIES=['EUR','USD'] as const;
-export type Currency=typeof CURRENCIES[number];
-export type Trip={currency?:Currency;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
+/** `foreignRate`: the organizer's default rate for the other currency, prefilled on each foreign expense and overridable per expense. */
+export type Trip={currency?:Currency;foreignRate?:number;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
 export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
 export type Command=z.infer<typeof commandSchema>;
 export type User={id:string;email:string;name:string;admin:boolean};

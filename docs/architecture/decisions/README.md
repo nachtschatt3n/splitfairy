@@ -14,3 +14,4 @@ Each decision records the direction and the work it implies. See the [current st
 | [008](008-independent-reviews.md) | Independent release reviews |
 | [009](009-agent-documentation-ownership.md) | Agent documentation ownership |
 | [010](010-measurement.md) | Delivery measurement |
+| [011](011-foreign-currency-entry.md) | Foreign-currency entry on a single-currency ledger |

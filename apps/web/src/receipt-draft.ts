@@ -1,4 +1,4 @@
-import {expenseSchema,money as validCents,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
+import {isoDate,money as validCents,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
@@ -15,7 +15,7 @@ export function parseCents(value:string):number|null{
 export const formatCents=(n:number)=>(n/100).toFixed(2);
 export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
 const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?formatCents(value):'';
-export const receiptDate=(date:string)=>expenseSchema.shape.date.safeParse(date).success?date:'';
+export const receiptDate=(date:string)=>isoDate.safeParse(date).success?date:'';
 export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,makeKey:()=>string):ReceiptDraft{
  const date=receiptDate(receipt.date);
  const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));

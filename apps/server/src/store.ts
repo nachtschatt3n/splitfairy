@@ -5,7 +5,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {sameExpenseSplit,ROLES,CURRENCIES,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
@@ -377,6 +377,9 @@ export class Store{
   if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
   if(old&&old.status!=='draft'&&e.status==='draft')throw new InputError('Posted and void expenses cannot return to draft');
   if(e.status==='void'&&!old)throw new InputError('Cannot void a new expense');
+  // One representation only: an expense in the trip's own currency carries no entry fields, so
+  // revisions and change detection never see two spellings of the same amount.
+  if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
@@ -448,6 +451,13 @@ export class Store{
     if(command.expectedVersion!==trip.version)throw new ConflictError();
     const v=command.value as Partial<Trip>;
     if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('Trip currency cannot change');
+    // The ledger currency is fixed, but the rate used to convert foreign entries is not: an
+    // organizer sets it for the trip and it is prefilled on each foreign expense. Clearing it
+    // (null) turns foreign entry off again; already-saved expenses keep their own recorded rate.
+    if(v.foreignRate!==undefined){
+     if(v.foreignRate===null)delete trip.foreignRate;
+     else{const parsed=rateSchema.safeParse(v.foreignRate);if(!parsed.success)throw new InputError('Invalid exchange rate');trip.foreignRate=parsed.data;}
+    }
     if(typeof v.name==='string'&&v.name.trim())trip.name=v.name.trim().slice(0,160);
     if(v.archived===true&&!trip.archived){
      // A trip is archived once it is done, and it is only done when everyone is square.

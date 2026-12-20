@@ -4,7 +4,7 @@ import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
-import type {Command,Family,Member,Person,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,rate,type Command,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
 import {DeviceSettings} from './access.js';
 import {localDb,pendingFor,trusted} from './offline.js';
@@ -96,18 +96,37 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
 function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;onDeleted:()=>void;onMessage:(m:string)=>void}){
  const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
  const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
+ const tripCurrency=trip.currency??'EUR';
+ const otherCurrency=CURRENCIES.find(c=>c!==tripCurrency)!;
+ const [foreignRate,setForeignRate]=useState(trip.foreignRate?String(trip.foreignRate):''),[rateError,setRateError]=useState('');
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
  return <Sheet title="Trip settings" eyebrow={trip.name} onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}if(!await save('trip',{name:name.trim()||trip.name,start,end,theme},trip))return;onClose();}}>
    <label>Trip name<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>First day<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Last day<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
-   <p className="helper">Trip currency is {trip.currency??'EUR'}.</p>
+   <p className="helper">Everything is settled in {tripCurrency}, fixed when the trip was created.</p>
    <ThemePicker value={theme} onChange={setTheme} name="trip-theme"/>
    {outside>0&&<p className="helper">{outside} plan{outside===1?' falls':'s fall'} outside these dates. {outside===1?'It stays':'They stay'} on the trip; move {outside===1?'it':'them'} in the plan if needed.</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>Save trip <ArrowRight size={17}/></Button>
   </form>
+  <div className="settings-block">
+   <h3>Paying in {otherCurrency}</h3>
+   <p>Expenses can be entered in {otherCurrency} and are converted into {tripCurrency} once, when they are saved. Set the rate the group agrees on; it is prefilled on each {otherCurrency} expense and can be adjusted there. Changing it here never touches expenses that are already saved — each one keeps the rate it was entered with.</p>
+   <form className="inline-form" onSubmit={async e=>{
+    e.preventDefault();setRateError('');
+    const value=foreignRate.trim().replace(',','.');
+    if(!value){if(!await save('trip',{foreignRate:null},trip))return;return;}
+    const parsed=Number(value);
+    if(!rate.safeParse(parsed).success){setRateError(`Enter how many ${tripCurrency} one ${otherCurrency} is worth, for example 0.92.`);return;}
+    if(!await save('trip',{foreignRate:parsed},trip))return;
+   }}>
+    <label>One {otherCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={foreignRate} onChange={e=>setForeignRate(e.target.value)} placeholder="0.92"/></label>
+    {rateError&&<p className="form-error" role="alert">{rateError}</p>}
+    <Button kind="secondary" type="submit" disabled={busy}>{foreignRate.trim()?'Save rate':'Turn off'}</Button>
+   </form>
+  </div>
   <div className="settings-block">
    <h3>{trip.archived?'Archived':'Archive'}</h3>
    <p>{trip.archived?'This trip is read-only. Unarchive it to make changes again.':'When the trip is over and settled, archive it. It becomes read-only and stays in everyone’s history.'}</p>
