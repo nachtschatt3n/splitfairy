@@ -90,3 +90,16 @@ before handing over; every round, an independent reviewer found guards the autho
 had missed. Not because the technique failed, but because the author chooses which lines to
 mutate and chooses the ones already in mind. That is an argument for independent review as a
 standing practice, not a one-off gate.
+
+## Round 5 — 510186e — Antigravity gemini-4-neon-high — approved-with-nits, 0 blocking
+
+**Safe to release.** No runtime bug, money-corruption defect, sign or conservation violation,
+deadlock, authorisation regression or broken gate.
+
+This round was run specifically because round 3's blocking finding had been caused by a test-only
+commit, so the delta since round 4 was not assumed safe. It was not: the reviewer's own 55-mutation
+pass found seven more surviving display lines in `split.tsx`, in the split modes other than
+"equally". Covered now, and each breaks the suite when reverted.
+
+For the first time across five rounds, an independent reviewer checked this release's acceptance
+claims line by line and found every one of them true.

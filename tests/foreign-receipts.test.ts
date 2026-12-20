@@ -462,15 +462,21 @@ describe('guards that only show themselves when something is wrong',()=>{
 });
 
 describe('what a person actually sees',()=>{
- it('previews a foreign item in the currency it was typed in',()=>{
+ it.each(['equal','exact','percent','shares','adjust','families'] as const)('previews a foreign %s split in the currency it was typed in',mode=>{
+  const trip=tripWith({foreignRate:RATE});
+  const value={mode,people:['p1','p2'],families:['f1','f2'],exact:{p1:'3.00',p2:'7.00'},
+   percent:{p1:'50',p2:'50'},shares:{p1:'1',p2:'1'},adjust:{p1:'1.00',p2:'1.00'}};
+  const dollars=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value,onChange:()=>{},currency:'USD' as const}));
+  // Not one euro sign anywhere on a screen whose every amount was typed in dollars. Percent and
+  // share modes show money only in their preview, so the euro check is the one that always bites.
+  expect(dollars).not.toContain('€');
+ });
+ it('still follows the trip currency when it is given none',()=>{
   const trip=tripWith({foreignRate:RATE});
   const value={mode:'equal' as const,people:['p1','p2'],families:[],exact:{},percent:{},shares:{},adjust:{}};
-  const dollars=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value,onChange:()=>{},currency:'USD' as const}));
-  expect(dollars).toContain('$5.00');
-  expect(dollars).not.toContain('€5.00');
-  // Left to itself it still follows the trip, so nothing changes for an ordinary expense.
   const euros=renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value,onChange:()=>{}}));
   expect(euros).toContain('€5.00');
+  expect(euros).not.toContain('$');
  });
  it('keeps a restored draft usable when its stored currency makes no sense',()=>{
   const trip=tripWith({foreignRate:RATE});
@@ -533,7 +539,7 @@ describe('small guards that only matter when something is odd',()=>{
   const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
   expect(restoreDraft({...fresh,rate:42} as any,fresh).rate).toBe('0.9375');
  });
- it('refuses a posted expense whose shares cancel inside one line',()=>{
+ it('accepts a posted expense whose shares cancel inside one line',()=>{
   const store=new Store(new DatabaseSync(':memory:'));
   store.addUser(owner);
   const trip=store.createTrip(owner,'Trip','2026-12-18','2026-12-28','classic',false,'EUR');

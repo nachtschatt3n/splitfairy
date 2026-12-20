@@ -63,3 +63,13 @@ leak or regression from v0.17.0. Every runtime security and money-safety fix cla
 1 to 3 was executed and verified true.
 
 No real personal data, merchant, address or itinerary appears in anything this release adds.
+
+## Round 5 — 510186e — Antigravity gemini-4-neon-high — approved-with-nits, 0 blocking
+
+**Safe to release.** No security vulnerability, money-corruption bug, sign or conservation error,
+deadlock, authorisation bypass, untrusted-input escape, privacy leak or regression from v0.17.0.
+
+Non-blocking items noted and dispositioned: the client skips its pre-submit bounds check when a
+foreign receipt totals zero with offsetting lines — the server fails closed on both shapes, with a
+400 and no ledger row written; and the extraction format's `currency` field is not asserted in a
+unit test, which cannot affect stored data.

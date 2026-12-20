@@ -61,4 +61,25 @@ Verified on the current candidate, each command run: `npm run typecheck` exit 0;
 exit 0; `npm run docs:check` 136 documents across 8 releases; full suite **339 pass** with the same
 3 pre-existing macOS-only failures, each confirmed against the clean base commit.
 
+**Round 5 (final confirmation) — both reviewers approved-with-nits, 0 blocking, and both stated
+plainly that the candidate is safe to release.** Both independently re-ran every command and
+checked this file line by line against what they observed; every claim in it was verified TRUE,
+including the 17-of-18 mutation disposition and the stated reason the review screen is not
+statically rendered.
+
+Round 5's own mutation passes (55 and 65 mutations) found seven further surviving display lines in
+`split.tsx`, in the split modes other than "equally". Those are now covered: every split mode is
+rendered in a foreign currency and asserted to show no euro sign, and all three display lines break
+the suite when reverted.
+
+Final state on the released candidate, each command run: `npm run typecheck` exit 0; `npm run
+build` exit 0; `npm run docs:check` 136 documents across 8 releases; full suite **345 pass** with
+the same 3 pre-existing macOS-only failures.
+
+One further observation worth recording rather than hiding: on one full-suite run,
+`tests/engineering-review.test.ts > stops stalled providers` also failed. It passes in isolation,
+passed on the next full run, and this release touches nothing under `scripts/engineering/`. It is a
+pre-existing timing flake under parallel load, and it is named here so the next person does not
+rediscover it as a mystery.
+
 No tag is authorized by this file.
