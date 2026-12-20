@@ -13,6 +13,18 @@ export const CATEGORIES:[Expense['category'],string,typeof Coins][]=[['food','Fo
 const categoryOf=(c:Expense['category'])=>CATEGORIES.find(x=>x[0]===c)??CATEGORIES[4];
 
 /** A new expense: amount first, then what it was, who paid, and how it is split. */
+/** The per-family amounts typed for a multi-payer expense, read in the currency the amount itself was
+ *  typed in and checked against it. They MUST be checked before any conversion: converting hands out
+ *  exactly the total's cents, so an unchecked set is made to add up and silently moves what each
+ *  family is owed — a short set quietly credits someone, a long one can push a payer negative. */
+export function readContributions(fields:Record<string,string>,families:{id:string}[],typedTotal:number):{familyId:string;amount:number}[]|'invalid'|'mismatch'{
+ const sign=Math.sign(typedTotal)||1;
+ const rows=families.map(f=>({familyId:f.id,amount:cents(fields[f.id]?.trim()||'0')*sign})).filter(p=>p.amount!==0);
+ if(rows.some(p=>!Number.isSafeInteger(p.amount)))return 'invalid';
+ if(rows.reduce((n,p)=>n+p.amount,0)!==typedTotal)return 'mismatch';
+ return rows;
+}
+
 function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;forEvent?:string}){
  // Started from a plan (e.g. a restaurant's bill): linked to it, named and dated after it.
  const {submit,saving,failure}=useExpenseSave(save,onClose);
@@ -43,8 +55,13 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
   const compiled=ev?{weights:ev.participants,fixed:[],personFixed:[],mode:undefined}:compileSplit(split,trip.people,total,trip);
   if('error' in compiled){setError(compiled.error);return;}
   // With several payers the contributions are typed in the same currency as the amount, so for a
-  // foreign expense they are converted together and still add up to the stored total exactly.
-  const contributions=multiPay?trip.families.map(f=>({familyId:f.id,amount:cents(payAmounts[f.id]||'0')*Math.sign(total)})).filter(p=>p.amount!==0):[{familyId:payer,amount:foreign?typed:total}];
+  // foreign expense they are converted together and still add up to the stored total exactly. They
+  // have to be checked BEFORE converting: the conversion hands out exactly the total's cents, so it
+  // would make any set of contributions add up and quietly change what each family is owed.
+  const typedTotal=foreign?typed:total;
+  const contributions=multiPay?readContributions(payAmounts,trip.families,typedTotal):[{familyId:payer,amount:typedTotal}];
+  if(contributions==='invalid'){setError('Enter each amount paid with at most two decimal places.');return;}
+  if(contributions==='mismatch'){setError(`Amounts paid must add up to ${formatCurrency(Math.abs(typedTotal),entryCurrency)}.`);return;}
   const converted=foreign?convertParts(contributions.map(p=>p.amount),entryRate,total):contributions.map(p=>p.amount);
   const payers=contributions.map((p,i)=>({familyId:p.familyId,amount:converted[i]}));
   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError('Amounts paid must add up to the expense total.');return;}

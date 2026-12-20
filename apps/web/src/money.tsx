@@ -43,6 +43,14 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  const foreign=reading!==null;
  const entry=reading==='invalid'?null:reading;
  const initialContributions=()=>Object.fromEntries(trip.families.map(f=>[f.id,money(sign*paidBy(expense,f.id))]));
+ // The payer contributions below are in the TRIP currency, so seeding them from the amount box means
+ // converting first — a foreign figure dropped in as-is would label dollars as euros. Null when there
+ // is nothing trustworthy to seed with (unreadable amount, or a foreign currency with no usable rate).
+ const editedTotal=()=>{
+  if(reading==='invalid')return null;
+  const parsed=expenseCents(amount);
+  return parsed===null?null:entry?convertCents(sign*parsed,entry.rate):sign*parsed;
+ };
  const [contributions,setContributions]=useState(initialContributions);
  const startEdit=()=>{
   setNotes(expense.notes??'');setTitle(expense.title);setDate(expense.date);setCategory(expense.category);
@@ -139,7 +147,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
    {editPayers?<fieldset className="split-editor"><legend>Payer contributions</legend>
     {trip.families.map(f=><label key={f.id}>{f.name} paid in {currency}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
    </fieldset>:<><label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-    {trip.families.length>1&&<Button kind="ghost" onClick={()=>{setContributions({...initialContributions(),[expense.payers[0].familyId]:'',[payer]:amount});setEditPayers(true);}}>Edit payer contributions</Button>}</>}
+    {trip.families.length>1&&<Button kind="ghost" onClick={()=>{const seed=editedTotal();setContributions({...initialContributions(),[expense.payers[0].familyId]:'',[payer]:seed===null?'':money(Math.abs(seed))});setEditPayers(true);}}>Edit payer contributions</Button>}</>}
    {split&&<><label>For<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">General expense</option>{trip.events.map(x=><option key={x.id} value={x.id} disabled={!x.participants.length}>{x.title} · {fmt(x.date)}</option>)}</select></label>
     {eventId?<Button kind="ghost" onClick={()=>setEditSplit(true)}>Use current plan participants</Button>:<>
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
@@ -171,8 +179,9 @@ function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
   {open&&(failed?<p role="alert">History unavailable. Check your connection and trip access.</p>:
    !rows?<p role="status">Loading history…</p>:!rows.length?<p>No earlier versions saved.</p>:
    rows.map(({expense:e,changedAt,changedBy})=><details key={e.version}>
-    <summary>Version {e.version} · {e.status} · {formatCurrency(e.total,trip.currency)}</summary>
+    <summary>Version {e.version} · {e.status} · {formatCurrency(e.total,trip.currency)}{e.entryCurrency?` · paid in ${e.entryCurrency}`:''}</summary>
     <p>{e.title} · {fmt(e.date)} · {e.category}</p>
+    {e.entryCurrency&&e.entryRate&&e.entryTotal!==undefined&&<p>Paid in {e.entryCurrency} · {formatCurrency(e.entryTotal,e.entryCurrency)} <small>at {e.entryRate}</small></p>}
     {e.notes&&<p>{e.notes}</p>}
     <p className="helper">Replaced by {changedBy} on {new Date(changedAt).toLocaleString()}</p>
     {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{familyName(trip,p.familyId)} paid</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}

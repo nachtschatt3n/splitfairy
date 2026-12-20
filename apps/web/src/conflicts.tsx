@@ -56,7 +56,7 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
    const before=share(current?.allocations??[]),after=share(allocations);
    return before===after?null:<p key={person.id}>{person.name} share · {money(before)} → {money(after)}</p>;
   })}
-  {current&&(['date','category','notes','receiptIds','payers','lines','status'] as const).map(field=>{
+  {current&&(['date','category','notes','receiptIds','payers','lines','status','entryCurrency','entryTotal','entryRate'] as const).map(field=>{
    const before=JSON.stringify(current[field],null,2),after=JSON.stringify(next[field],null,2);
    return before===after?null:<details key={field}><summary>Changed {field}</summary>
     <p>On server</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{before}</pre>

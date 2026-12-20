@@ -5,7 +5,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {sameExpenseSplit,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,sameExpenseEntry,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
@@ -380,14 +380,24 @@ export class Store{
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
   if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
+  // Only an expense whose amount can still be edited may carry a foreign reading (decision 011). A
+  // receipt or several items keeps its split, so no screen can correct or clear the reading once it
+  // is stored: every member would see a claim about what was paid that nobody can edit or undo.
+  if(e.entryCurrency!==undefined&&(e.lines.length!==1||e.lines[0].splits.length!==1||e.receiptIds.length))
+   throw new InputError('Only a single-item expense without a receipt can record a foreign amount');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
   const unchanged=old&&sameExpenseSplit(old,e);
+  // What the expense claims was handed over is checked separately from the split: re-stating it is an
+  // ordinary edit that goes through the conversion rules above, but void, restore and recovering a
+  // missing split must leave it exactly as it was. Both guards would otherwise pass on a rewrite,
+  // because two readings can convert to the same trip-currency total.
+  const sameEntry=old&&sameExpenseEntry(old,e);
   if(old?.status==='posted'&&!old.allocations?.length&&
-    (role!=='organizer'||!unchanged||e.status!=='posted'||JSON.stringify(e.payers)!==JSON.stringify(old.payers)))
+    (role!=='organizer'||!unchanged||!sameEntry||e.status!=='posted'||JSON.stringify(e.payers)!==JSON.stringify(old.payers)))
    throw new InputError('Verify historical allocations with an organizer before changing this expense');
-  if((e.status==='void'||old?.status==='void')&&(!unchanged||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
+  if((e.status==='void'||old?.status==='void')&&(!unchanged||!sameEntry||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
    throw new InputError('Void or restore without changing the amount, payers or split');
   }
   // Only a new split needs today's participants. Historic assignments can outlive an event edit.

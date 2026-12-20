@@ -51,7 +51,9 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const attempt=useRef<{payload:string;mutationId:string}|null>(null);
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
- const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1);
+ // So is one paid in the other currency: this form only knows the trip-currency cost, so rebuilding
+ // the expense from it would drop the foreign reading and leave the amount looking like a euro price.
+ const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!linked.entryCurrency);
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
  const [cost,setCost]=useState(linked?(linked.total/100).toFixed(2):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
@@ -126,7 +128,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
      <label>Paid by (optional)<select value={payer} onChange={e=>setPayer(e.target.value)}><option value="">Not paid yet</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
     {total>0&&guestPeople.length>0?<SplitEditor trip={trip} people={guestPeople} total={total} value={split} onChange={setSplit} legend="How is the booking split?"/>
      :<p className="helper">{linked?'Clear the cost to remove it from Spend (it is voided and can be restored).':'Add the cost and who paid to put it in Spend, split among the people staying.'}</p>}
-   </>:linked&&<p className="helper">Booking cost: <strong>{formatCurrency(linked.total,trip.currency)}</strong>, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
+   </>:linked&&<p className="helper">Booking cost: <strong>{formatCurrency(linked.total,trip.currency)}</strong>{linked.entryCurrency&&linked.entryTotal!==undefined?<> (paid in {linked.entryCurrency}: {formatCurrency(linked.entryTotal,linked.entryCurrency)})</>:null}, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{stay?'Save changes':'Add stay'} <ArrowRight size={17}/></Button>
    {stay&&<Button kind="delete" disabled={busy} onClick={()=>void del()}>Remove stay</Button>}
