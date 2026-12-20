@@ -55,9 +55,9 @@ describe('MCP',()=>{
  it('records the other currency once the organizer has set a trip rate',async()=>{
   const client=await connect();
   try{
-   const trip=await call(client,'create_trip',{name:'XMAS in the USA',currency:'EUR',start:'2026-12-18',end:'2027-01-07'});
-   for(const name of ['Uhl','Moncrief'])await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name}});
-   const expense={trip_id:trip.id,title:'Hotel DFW',paid_by:'Uhl'};
+   const trip=await call(client,'create_trip',{name:'Winter road trip',currency:'EUR',start:'2026-03-02',end:'2026-03-09'});
+   for(const name of ['Avery','Baxter'])await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name}});
+   const expense={trip_id:trip.id,title:'Airport hotel',paid_by:'Avery'};
    // Without a trip rate there is nothing to convert with, so the other currency is refused outright.
    await expect(call(client,'add_expense',{...expense,amount_usd:79.5})).rejects.toThrow(/rate/i);
    await call(client,'update_trip',{trip_id:trip.id,foreign_rate:.92});
@@ -66,7 +66,7 @@ describe('MCP',()=>{
    expect(saved.rate).toBe(.92);
    expect(saved.total_eur).toBe(73.14);
    // The ledger and every balance stay in the trip currency.
-   expect((await call(client,'get_balances',{trip_id:trip.id})).balances_eur).toEqual({Uhl:36.57,Moncrief:-36.57});
+   expect((await call(client,'get_balances',{trip_id:trip.id})).balances_eur).toEqual({Avery:36.57,Baxter:-36.57});
    await expect(call(client,'add_expense',{...expense,amount_usd:10,amount_eur:10})).rejects.toThrow(/one currency/i);
   }finally{await client.close();}
  });

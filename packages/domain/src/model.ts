@@ -32,32 +32,57 @@ export type Currency=typeof CURRENCIES[number];
 export const RATE_PLACES=6;
 export const rate=z.number().finite().gt(0).max(1000)
  .refine(r=>Number(r.toFixed(RATE_PLACES))===r,{message:`Use at most ${RATE_PLACES} decimal places`});
+const RATE_SCALE=10n**BigInt(RATE_PLACES);
+/**
+ * A rate carries at most RATE_PLACES decimals, so `digits / RATE_SCALE` is its exact decimal value.
+ * Reading the digits off the fixed-point text keeps money out of binary floating point: `50 * 1.15`
+ * evaluates to 57.49999999999999 in binary64 and would round down to 57 cents instead of 58.
+ */
+function rateDigits(factor:number):bigint{
+ if(!Number.isFinite(factor)||factor<=0)throw new Error('Invalid rate');
+ const [whole,fraction='']=factor.toFixed(RATE_PLACES).split('.');
+ const digits=BigInt(whole+fraction);
+ if(digits<=0n)throw new Error('Invalid rate');
+ return digits;
+}
+/** Round an exact scaled magnitude half away from zero. */
+const roundScaled=(product:bigint)=>{const whole=product/RATE_SCALE;return product%RATE_SCALE*2n>=RATE_SCALE?whole+1n:whole;};
+
 /**
  * Convert cents into the trip currency. Rounds the magnitude, so a refund converts to the exact
  * negative of the matching charge instead of drifting a cent (Math.round(-0.5) rounds towards zero).
  */
 export function convertCents(cents:number,factor:number){
  if(!Number.isSafeInteger(cents))throw new Error('Invalid cents');
- if(!Number.isFinite(factor)||factor<=0)throw new Error('Invalid rate');
- return Math.sign(cents)*Math.round(Math.abs(cents)*factor);
+ return Math.sign(cents)*Number(roundScaled(BigInt(Math.abs(cents))*rateDigits(factor)));
 }
 
 /**
  * Convert several contributions that must still add up to an already-converted total, e.g. what each
- * family paid towards one foreign-currency expense. Converting each part independently can drift by a
- * cent per part, so the remainder is absorbed on the largest part — the same largest-first idea the
- * weighted split uses, and the only part where a cent is invisible.
+ * family paid towards one foreign-currency expense. Converting each part on its own drifts by up to a
+ * cent per part, so the cents are handed out from the exact scaled products by largest remainder —
+ * the same rule the weighted split uses. A part keeps its own sign and never absorbs another's cent:
+ * dumping the whole remainder on one part could turn a family that paid into a family that was repaid.
+ * The parts must already add up to what `total` was converted from; a caller that cannot promise that
+ * has to check the typed amounts first, because the sum is the only thing proving the total is real.
  */
 export function convertParts(parts:number[],factor:number,total:number):number[]{
- const converted=parts.map(part=>convertCents(part,factor));
- if(!converted.length)return converted;
- const drift=total-converted.reduce((sum,value)=>sum+value,0);
- if(drift){
-  let largest=0;
-  for(let i=1;i<converted.length;i++)if(Math.abs(converted[i])>Math.abs(converted[largest]))largest=i;
-  converted[largest]+=drift;
- }
- return converted;
+ if(!parts.length)return [];
+ if(parts.some(part=>!Number.isSafeInteger(part)))throw new Error('Invalid cents');
+ const entryTotal=parts.reduce((sum,part)=>sum+part,0);
+ const entrySign=Math.sign(entryTotal);
+ if(parts.some(part=>part&&Math.sign(part)!==entrySign))throw new Error('Contributions must all run the same way');
+ if(convertCents(entryTotal,factor)!==total)throw new Error('Contributions do not add up to the converted total');
+ const digits=rateDigits(factor);
+ const rows=parts.map((part,index)=>{
+  const product=BigInt(Math.abs(part))*digits;
+  return {index,amount:Number(product/RATE_SCALE),remainder:product%RATE_SCALE};
+ });
+ let remaining=Math.abs(total)-rows.reduce((sum,row)=>sum+row.amount,0);
+ const ranked=[...rows].sort((a,b)=>a.remainder===b.remainder?a.index-b.index:(a.remainder>b.remainder?-1:1));
+ for(const row of ranked){if(remaining<=0)break;row.amount++;remaining--;}
+ const sign=Math.sign(total)||1;
+ return rows.map(row=>sign*row.amount);
 }
 
 /** How a split was entered, so it can be edited the same way. All modes are stored as weights and fixed amounts. */
@@ -129,11 +154,13 @@ export type TripView={trip:Trip;role:Role;cursor:number;members?:Member[]};
 /** Payer corrections and display labels do not change who incurred a cost.
  * Keep array order because it breaks ties in cent allocation. */
 export function sameExpenseSplit(a:ExpenseInput,b:ExpenseInput):boolean{
+ // The foreign reading is part of what an expense claims, so void and restore may not rewrite it.
+ const entry=(e:ExpenseInput)=>[e.entryCurrency??null,e.entryTotal??null,e.entryRate??null];
  const shares=(e:ExpenseInput)=>e.lines.map(line=>[line.amount,line.splits.map(split=>[
   split.amount,split.eventId??null,split.eventVersion??null,
   split.weights.map(p=>[p.id,p.weight]),
   (split.fixed??[]).map(f=>[f.familyId,f.amount]),
   (split.personFixed??[]).map(p=>[p.personId,p.amount]),
  ])]);
- return a.total===b.total&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
+ return a.total===b.total&&JSON.stringify(entry(a))===JSON.stringify(entry(b))&&JSON.stringify(shares(a))===JSON.stringify(shares(b));
 }
