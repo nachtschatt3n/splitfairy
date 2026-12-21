@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
@@ -143,3 +144,33 @@ it('does not turn a very long page whose levelled canvas would be enormous',asyn
  const [image]=(await sent([long])).images,after=await sharp(image).metadata();
  expect([after.width,after.height]).toEqual([1100,20_000]);
 },30_000);
+
+/** Slanted lines of letter-sized boxes, painted straight into pixels: SVG cannot draw a page this tall. */
+function tall(width:number,height:number,degrees:number){
+ const next=random(4),pixels=Buffer.alloc(width*height,240),slope=Math.tan(degrees*Math.PI/180),unit=width/1100;
+ for(let y=-width*slope;y<height;y+=52*unit)for(let x=60*unit;x<width-60*unit;x+=22*unit)if(next()>.3){
+  const letter=(8+next()*10)*unit;
+  for(let j=0;j<24*unit;j++)for(let i=0;i<letter;i++){const at=Math.floor(x+i),line=Math.round(y+j+at*slope);if(line>=0&&line<height)pixels[line*width+at]=20;}
+ }
+ return sharp(pixels,{raw:{width,height,channels:1}}).toColourspace('srgb').jpeg({quality:80}).toBuffer();
+}
+/** Peak memory in MB of a fresh process, because a peak never goes down. The lowest of three: noise only adds. */
+async function peaks(page:Buffer,modes:string[]){
+ const dir=await mkdtemp(join(tmpdir(),'splitfairy-tall-')),file=join(dir,'page.jpg');
+ try{
+  await writeFile(file,page);
+  return modes.map(mode=>Math.min(...[1,2,3].map(()=>Number(execFileSync(process.execPath,['--import','tsx','tests/support/receipt-memory.ts',mode,file],{encoding:'utf8'})))));
+ }finally{await rm(dir,{recursive:true,force:true});}
+}
+it('turning a very long page needs about as much memory as sending it as it is',async()=>{
+ const page=await tall(1800,12_000,14.5),[image]=(await sent([page])).images;
+ expect((await sharp(image).metadata()).width).toBeGreaterThan(4000);
+ expect(Math.abs(await estimateTilt(image))).toBeLessThanOrEqual(.3);
+ const [plain,deskewed]=await peaks(page,['plain','worker']);
+ expect(plain).toBeGreaterThan(100);
+ expect(deskewed,`${deskewed} MB, against ${plain} MB without deskewing`).toBeLessThan(plain*1.4);
+},60_000);
+it('measures the tallest possible page without holding all of it in memory',async()=>{
+ const [idle,measuring]=await peaks(await tall(455,65_000,6),['idle','measure']);
+ expect(measuring-idle,'MB for measuring').toBeLessThan(80);
+},60_000);

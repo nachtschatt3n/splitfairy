@@ -114,12 +114,13 @@ export const MAX_RECEIPT_PAGES=8;
 async function forModel(image:Buffer){
  try{
   const grey=sharp(image,{limitInputPixels:MAX_PIXELS}).rotate().grayscale().normalize();
-  const tilt=await estimateTilt(image);
-  if(tilt){
+  const {autoOrient:{width,height}}=await sharp(image).metadata(),tilt=await estimateTilt(image);
+  if(tilt&&canTurn(width,height,tilt)){
    // Two passes, so the white corners added by turning do not count towards the contrast stretch.
+   // `optimiseCoding` off: same pixels in a slightly larger file, without a second copy of the page to encode from.
    const {data,info}=await grey.clone().raw().toBuffer({resolveWithObject:true});
-   if(canTurn(info.width,info.height,tilt))return await sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}})
-    .rotate(-tilt,{background:'#fff'}).grayscale().sharpen({sigma:1}).jpeg({quality:90}).toBuffer();
+   return await sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}})
+    .rotate(-tilt,{background:'#fff'}).grayscale().sharpen({sigma:1}).jpeg({quality:90,optimiseCoding:false}).toBuffer();
   }
   return await grey.sharpen({sigma:1}).jpeg({quality:90}).toBuffer();
  }catch{return image;}

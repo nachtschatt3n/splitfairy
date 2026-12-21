@@ -385,6 +385,184 @@ test('trip settings still open on a refused edit wait for review',async({page,wo
  expect(get().name).toBe('Lake fortnight');
  expect(state.sent).toHaveLength(1);
 });
+/** The trip settings, opened before the other organizer saves theirs. */
+async function openSettings(page:Page,world:World,theirs:Record<string,unknown>,before?:Record<string,unknown>){
+ if(before){world.other('trip',before,world.get().version);await world.online();await expect.poll(()=>savedVersion(page,world)).toBe(world.get().version);}
+ await page.getByRole('button',{name:'Edit trip'}).click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByLabel('Trip name')).toHaveValue(world.get().name);
+ const arrive=async()=>{world.other('trip',theirs,world.get().version);await world.online();await expect.poll(()=>savedVersion(page,world)).toBe(world.get().version);await page.waitForTimeout(100);};
+ return {dialog,arrive,save:()=>dialog.getByRole('button',{name:'Save trip'}).click(),
+  rate:dialog.getByLabel('One USD is worth, in EUR'),look:(name:string)=>dialog.locator('.theme-option',{hasText:name}).click()};
+}
+const savedVersion=(page:Page,world:World)=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return (await client.cachedTrip(id))?.trip.version;},world.id);
+const settled=async(page:Page,world:World)=>{await expect.poll(()=>world.outbox()).toEqual([]);await expect(page.getByText('All synced')).toBeVisible();};
+
+test('saving trip settings keeps what another organizer changed meanwhile',async({page,world})=>{
+ const {get,state}=world,{dialog,arrive,save}=await openSettings(page,world,{name:'Lake fortnight',end:'2026-05-14',theme:'alpine',foreignRate:.5},{foreignRate:.9});
+ await dialog.getByLabel('First day').fill('2026-04-30');
+ await arrive();
+ await save();
+ await expect.poll(()=>get().start).toBe('2026-04-30');
+ await settled(page,world);
+ expect(get()).toMatchObject({name:'Lake fortnight',start:'2026-04-30',end:'2026-05-14',theme:'alpine',foreignRate:.5});
+ expect(state.sent.map(c=>c.value)).toEqual([{start:'2026-04-30'}]);
+});
+test('a changed look is saved without the rest of the form',async({page,world})=>{
+ const {get,state}=world,{arrive,look,save}=await openSettings(page,world,{name:'Lake fortnight'});
+ await look('Alpine');
+ await arrive();
+ await save();
+ await expect.poll(()=>get().theme).toBe('alpine');
+ await settled(page,world);
+ expect(get().name).toBe('Lake fortnight');
+ expect(state.sent.map(c=>c.value)).toEqual([{theme:'alpine'}]);
+});
+for(const [what,theirs,edit,row] of [
+ ['name',{name:'Lake fortnight'},(f:any)=>f.dialog.getByLabel('Trip name').fill('Lake month'),/^Name.*On server · Lake fortnight.*Yours · Lake month/s],
+ ['last day',{end:'2026-05-14'},(f:any)=>f.dialog.getByLabel('Last day').fill('2026-05-31'),/^Last day.*On server · .*14.*Yours · .*31/s],
+ ['look',{theme:'coast'},(f:any)=>f.look('Alpine'),/^Look.*On server · Coast.*Yours · Alpine/s],
+] as const)test(`the same trip setting changed twice is compared, not overwritten: ${what}`,async({page,world})=>{
+ const {get,outbox,parked}=world,form=await openSettings(page,world,theirs);
+ await edit(form);
+ await form.arrive();
+ await form.save();
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict']);
+ expect(get()).toMatchObject(theirs);
+ await parked.getByText('Compare with the server').click();
+ await expect(parked.locator('dl > div')).toHaveText([row]);
+ answer(page,true);
+ await parked.getByRole('button',{name:'Save my version'}).click();
+ await expect(parked).toHaveCount(0);
+ expect(get()).not.toMatchObject(theirs);
+});
+test('trip settings saved without a change send nothing',async({page,world})=>{
+ const {get,state}=world,{dialog,arrive,save}=await openSettings(page,world,{name:'Lake fortnight'});
+ await arrive();
+ const version=get().version;
+ await save();
+ await expect(dialog).toBeHidden();
+ await settled(page,world);
+ expect(state.sent).toEqual([]);
+ expect(get()).toMatchObject({name:'Lake fortnight',version});
+});
+test('dates that no longer fit the other person’s are not sent',async({page,world})=>{
+ const {state}=world,{dialog,arrive,save}=await openSettings(page,world,{start:'2026-05-06'});
+ await dialog.getByLabel('Last day').fill('2026-05-04');
+ await arrive();
+ await save();
+ await expect(dialog.getByRole('alert')).toContainText('The first day is now');
+ expect(state.sent).toEqual([]);
+});
+test('an exchange rate nobody typed is never written',async({page,world})=>{
+ const {get,state}=world,{dialog,arrive,rate}=await openSettings(page,world,{foreignRate:.5},{foreignRate:.9});
+ await expect(rate).toHaveValue('0.9');
+ await arrive();
+ await expect(rate).toHaveValue('0.5');
+ await rate.press('Enter');
+ await dialog.getByRole('button',{name:'Save rate'}).click();
+ // Typed over and put back is no change either.
+ await rate.fill('0.8');await rate.fill('0.50');
+ await dialog.getByRole('button',{name:'Save rate'}).click();
+ await page.waitForTimeout(300);
+ expect(state.sent).toEqual([]);
+ expect(get().foreignRate).toBe(.5);
+});
+test('an exchange rate two people changed is compared, and each later one is an ordinary edit',async({page,world})=>{
+ const {get,outbox,parked}=world,{dialog,arrive,rate}=await openSettings(page,world,{foreignRate:.5},{foreignRate:.9});
+ await rate.fill('0.8');
+ await arrive();
+ // Their edit does not touch what is being typed.
+ await expect(rate).toHaveValue('0.8');
+ await rate.press('End');await rate.pressSequentially('5');
+ await rate.press('Enter');
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict']);
+ expect(get().foreignRate).toBe(.5);
+ await expect(rate).toHaveValue('0.5');
+ for(const next of [.7,.6]){
+  await rate.fill(String(next));await rate.press('Enter');
+  await expect.poll(()=>get().foreignRate).toBe(next);
+  await expect.poll(async()=>(await outbox()).length).toBe(1);
+  await expect.poll(()=>savedVersion(page,world)).toBe(get().version);
+ }
+ await dialog.getByRole('button',{name:'Close'}).click();
+ await parked.getByText('Compare with the server').click();
+ await expect(parked.locator('dl > div')).toHaveText([/Exchange rate.*On server · 0\.6.*Yours · 0\.85/s]);
+});
+test('changing the rate keeps the other organizer’s name, and the name keeps their rate',async({page,world})=>{
+ const {get}=world,{dialog,arrive,rate,save}=await openSettings(page,world,{name:'Lake fortnight'});
+ await rate.fill('0.8');
+ await arrive();
+ await rate.press('Enter');
+ await expect.poll(()=>get().foreignRate).toBe(.8);
+ await settled(page,world);
+ world.other('trip',{foreignRate:.7},get().version);await world.online();
+ await expect(rate).toHaveValue('0.7');
+ await dialog.getByLabel('Last day').fill('2026-05-20');
+ await save();
+ await expect.poll(()=>get().end).toBe('2026-05-20');
+ await settled(page,world);
+ expect(get()).toMatchObject({name:'Lake fortnight',foreignRate:.7});
+});
+test('on a shared device the same setting changed twice is refused in the form',async({page,world})=>{
+ const {get,state}=world,form=await openSettings(page,world,{name:'Lake fortnight'});
+ await form.dialog.getByLabel('Trip name').fill('Lake month');
+ await page.evaluate(()=>localStorage.removeItem('splitfairy-personal-device'));
+ world.other('trip',{name:'Lake fortnight'},get().version);await world.online();
+ await expect(page.locator('.sidebar')).toContainText('Lake fortnight');
+ await form.save();
+ await expect(page.getByText('This item changed on another device')).toBeVisible();
+ await expect(form.dialog.getByLabel('Trip name')).toHaveValue('Lake month');
+ expect(get().name).toBe('Lake fortnight');
+ expect(state.sent).toHaveLength(1);
+});
+
+/** Sam travels alone, so Sam's wallet carries the same name. */
+async function editSam(page:Page,world:World){
+ world.other('family',{id:'sam',name:'Sam',solo:true});world.other('person',{id:'samp',name:'Sam',familyId:'sam',weight:1});
+ await world.online();
+ await page.getByRole('button',{name:'Edit Sam'}).click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Sam');
+ world.other('family',{id:'sam',name:'Samuel',solo:true},1);await world.online();
+ await expect.poll(()=>savedVersion(page,world)).toBe(world.get().version);await page.waitForTimeout(100);
+ return {dialog,save:()=>dialog.getByRole('button',{name:'Save changes'}).click(),sam:()=>[world.get().families.find(f=>f.id==='sam'),world.get().people.find(p=>p.id==='samp')]};
+}
+test('saving someone’s email does not undo a new name of their wallet',async({page,world})=>{
+ const {dialog,save,sam}=await editSam(page,world);
+ await dialog.getByLabel('Email (optional)').fill('sam@example.invalid');
+ await save();
+ await expect.poll(()=>sam()[1]).toMatchObject({name:'Sam',email:'sam@example.invalid'});
+ await settled(page,world);
+ expect(sam()[0]).toMatchObject({name:'Samuel',version:2});
+ expect(world.state.sent.map(c=>c.entity)).toEqual(['person']);
+ // Nor when the two names differed from the start.
+ await page.getByRole('button',{name:'Edit Sam'}).click();
+ await dialog.getByLabel('Email (optional)').fill('sam@example.test');
+ await save();
+ await expect.poll(()=>sam()[1]).toMatchObject({email:'sam@example.test'});
+ await settled(page,world);
+ expect(sam()[0]).toMatchObject({name:'Samuel',version:2});
+});
+test('a new name for someone travelling alone is compared with a newer name of their wallet',async({page,world})=>{
+ const {dialog,save,sam}=await editSam(page,world);
+ await dialog.getByLabel('Name',{exact:true}).fill('Sammy');
+ await save();
+ await expect.poll(()=>sam()[1]).toMatchObject({name:'Sammy'});
+ await expect.poll(async()=>(await world.outbox()).map(e=>[e.command.entity,e.state])).toEqual([['family','conflict']]);
+ expect(sam()[0]).toMatchObject({name:'Samuel',version:2});
+ await world.parked.getByText('Compare with the server').click();
+ await expect(world.parked.locator('dl > div')).toHaveText([/Name.*On server · Samuel.*Yours · Sammy/s]);
+});
+test('renaming someone travelling alone renames their wallet',async({page,world})=>{
+ world.other('family',{id:'sam',name:'Sam',solo:true});world.other('person',{id:'samp',name:'Sam',familyId:'sam',weight:1});
+ await world.online();
+ await page.getByRole('button',{name:'Edit Sam'}).click();
+ await page.getByRole('dialog').getByLabel('Name',{exact:true}).fill('Sammy');
+ await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).click();
+ await expect.poll(()=>world.get().families.at(-1)).toMatchObject({name:'Sammy',solo:true,version:2});
+ await expect.poll(()=>world.get().people.at(-1)).toMatchObject({name:'Sammy',version:2});
+});
 test('a stay still open on a refused change of its booking cost waits for review',async({page,world})=>{
  const {other,get,outbox,state,id}=world,guests=[{id:'alex',weight:1},{id:'jordan',weight:1}];
  const cost=(total:number,version:number)=>({id:'cost',title:'Stay: Cabin',date:'2026-05-01',category:'stay',total,payers:[{familyId:'cedar',amount:total}],status:'posted',version,receiptIds:[],notes:'',lines:[{id:'l',label:'Cabin',amount:total,splits:[{amount:total,eventId:null,weights:guests,fixed:[]}]}]});

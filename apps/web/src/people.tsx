@@ -7,7 +7,7 @@ import {api} from './api.js';
 import {CURRENCIES,rate,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
 import {DeviceSettings} from './access.js';
-import {builtLike} from './overlay.js';
+import {builtBy,builtLike} from './overlay.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
@@ -27,7 +27,9 @@ function PersonRow({person,members,canEdit,onEdit}:{person:Person;members:Member
 }
 
 function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:PersonDraft;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
- const editing=draft.person,oldFamily=trip.families.find(f=>f.id===editing?.familyId);
+ const editing=draft.person;
+ // As it was when the form opened, like the person.
+ const [oldFamily]=useState(()=>trip.families.find(f=>f.id===editing?.familyId));
  const [name,setName]=useState(editing?.name??''),[weight,setWeight]=useState(String(editing?.weight??1)),[email,setEmail]=useState(editing?.email??'');
  const [target,setTarget]=useState(oldFamily?.solo?ON_OWN:draft.familyId||(trip.families.some(f=>!f.solo)?trip.families.find(f=>!f.solo)!.id:NEW_FAMILY));
  const [familyName,setFamilyName]=useState(''),[error,setError]=useState('');
@@ -39,7 +41,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   // Commands replay in order, so the new wallet exists before the person who joins it.
   if(target===NEW_FAMILY){if(!familyName.trim()){setError('Name the new family.');return;}familyId=uid();if(!await save('family',{id:familyId,name:familyName.trim(),solo:false,version:0}))return;}
   else if(target===ON_OWN){
-   if(oldFamily?.solo){familyId=oldFamily.id;if(oldFamily.name!==clean)if(!await save('family',{...oldFamily,name:clean},oldFamily))return;}
+   if(oldFamily?.solo){familyId=oldFamily.id;if(clean!==editing?.name&&clean!==oldFamily.name)if(!await save('family',{...oldFamily,name:clean},oldFamily))return;}
    else{familyId=uid();if(!await save('family',{id:familyId,name:clean,solo:true,version:0}))return;}
   }
   if(!await save('person',{id:editing?.id??uid(),name:clean,familyId,weight:Number(weight),email:email.trim(),version:editing?.version??0},editing))return;
@@ -94,19 +96,53 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
  </Sheet>;
 }
 
+type TripSettings={name:string;start:string;end:string;theme:string;foreignRate:number|null};
+const settingsOf=(trip:Trip):TripSettings=>({name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null});
+/**
+ * What saving a trip form sends: only the settings changed in it, so the others stay as they are by now.
+ * If someone else changed one of the same settings since the form opened, the edit goes out against the
+ * version it was made on. The server refuses that, and the two are compared instead of one being lost.
+ */
+function tripEdit(opened:Trip,trip:Trip,form:Partial<TripSettings>){
+ const was=settingsOf(opened),now=settingsOf(trip),keys=Object.keys(form) as (keyof TripSettings)[];
+ const differing=keys.filter(key=>form[key]!==now[key]);let changed=differing.filter(key=>form[key]!==was[key]);
+ // The form opened on a change of this device that was still waiting. If that was refused, saving the form asks for it again.
+ if(!changed.length&&builtBy(opened))changed=differing;
+ const clash=changed.some(key=>now[key]!==was[key]);
+ return {value:Object.fromEntries(changed.map(key=>[key,form[key]])),base:builtLike({version:(clash?opened:trip).version},opened),any:changed.length>0};
+}
+
 function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;onDeleted:()=>void;onMessage:(m:string)=>void}){
  const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
  const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
  const tripCurrency=trip.currency??'EUR';
  // Every currency but the trip's own, by name: the one trip rate applies to whatever is not settled in.
  const otherCurrency=CURRENCIES.filter(c=>c!==tripCurrency).join(' or ');
- const [foreignRate,setForeignRate]=useState(trip.foreignRate?String(trip.foreignRate):''),[rateError,setRateError]=useState('');
- // The form keeps what it showed when it opened; if that was a change the server refused, saving waits for review.
- const [opened]=useState(trip),shown=()=>builtLike({version:trip.version},opened);
+ // Until someone types here, the field shows the trip's rate as it is now, and saving it does nothing.
+ const [typedRate,setTypedRate]=useState<{text:string;opened:Trip}|null>(null),[rateError,setRateError]=useState('');
+ const foreignRate=typedRate?.text??(trip.foreignRate?String(trip.foreignRate):'');
+ const [opened]=useState(trip);
+ const submit=async(e:FormEvent)=>{
+  e.preventDefault();setError('');
+  if(end<start){setError('The last day must be on or after the first day.');return;}
+  const edit=tripEdit(opened,trip,{name:name.trim()||opened.name,start,end,theme}),dates={start:trip.start,end:trip.end,...edit.value};
+  if(dates.end<dates.start){setError(`Someone changed the dates meanwhile. The ${'end' in edit.value?`first day is now ${fmt(trip.start)}`:`last day is now ${fmt(trip.end)}`}, so these dates do not fit together. Close this and open it again.`);return;}
+  if(edit.any&&!await save('trip',edit.value,edit.base))return;
+  onClose();
+ };
+ const submitRate=async(e:FormEvent)=>{
+  e.preventDefault();setRateError('');
+  if(!typedRate)return;
+  const text=foreignRate.trim().replace(',','.'),value=text?Number(text):null;
+  if(value!==null&&!rate.safeParse(value).success){setRateError(`Enter how many ${tripCurrency} one ${otherCurrency} is worth, for example 0.92.`);return;}
+  const edit=tripEdit(typedRate.opened,trip,{foreignRate:value});
+  if(edit.any&&!await save('trip',edit.value,edit.base))return;
+  setTypedRate(null);
+ };
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
  return <Sheet title="Trip settings" eyebrow={trip.name} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}if(!await save('trip',{name:name.trim()||trip.name,start,end,theme},shown()))return;onClose();}}>
+  <form className="form-stack" onSubmit={submit}>
    <label>Trip name<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>First day<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Last day<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
    <p className="helper">Everything is settled in {tripCurrency}, fixed when the trip was created.</p>
@@ -118,15 +154,8 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
   <div className="settings-block">
    <h3>Paying in {otherCurrency}</h3>
    <p>Expenses can be entered in {otherCurrency} and are converted into {tripCurrency} once, when they are saved. Set the rate the group agrees on; it is prefilled on each {otherCurrency} expense and can be adjusted there. Changing it here never touches expenses that are already saved — each one keeps the rate it was entered with. Without a rate, new expenses can only be entered in {tripCurrency}.</p>
-   <form className="inline-form" onSubmit={async e=>{
-    e.preventDefault();setRateError('');
-    const value=foreignRate.trim().replace(',','.');
-    if(!value){if(!await save('trip',{foreignRate:null},shown()))return;return;}
-    const parsed=Number(value);
-    if(!rate.safeParse(parsed).success){setRateError(`Enter how many ${tripCurrency} one ${otherCurrency} is worth, for example 0.92.`);return;}
-    if(!await save('trip',{foreignRate:parsed},shown()))return;
-   }}>
-    <label>One {otherCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={foreignRate} onChange={e=>setForeignRate(e.target.value)} placeholder="0.92"/></label>
+   <form className="inline-form" onSubmit={submitRate}>
+    <label>One {otherCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={foreignRate} onChange={e=>setTypedRate({text:e.target.value,opened:typedRate?.opened??trip})} placeholder="0.92"/></label>
     {rateError&&<p className="form-error" role="alert">{rateError}</p>}
     <Button kind="secondary" type="submit" disabled={busy}>{foreignRate.trim()?'Save rate':'Turn off'}</Button>
    </form>

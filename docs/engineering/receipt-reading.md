@@ -106,6 +106,10 @@ and from 12/25 to 22/25 at 10°. The -8° run also lists three more price-less m
 - Each page of a receipt is measured separately, one page at a time. Stored photos are not changed.
 - The measurement runs on a copy of at most 1.5 megapixels. Pages over 30 megapixels are not decoded
   (uploads have the same limit), and a page whose turned canvas would pass 60 megapixels is not turned.
+- It needs about as much memory as sending the page unturned. Peak of a fresh process, median of five
+  runs on macOS, for v0.18.0, the first version of deskewing and now: 340, 632 and 322 MB for an
+  1800x12000 page turned 14.5°, and 613, 779 and 596 MB for a level 455x65000 one. The second varies
+  by 200 MB between runs, in v0.18.0 as well. Not measured on Linux.
 
 It corrects rotation only. A page photographed at an angle to the paper (perspective), a curled
 receipt, or one lying sideways is not straightened. All of this was measured on synthetic receipts;

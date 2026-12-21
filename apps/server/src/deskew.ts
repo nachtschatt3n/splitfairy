@@ -83,6 +83,14 @@ export function textTilt(pixels:Uint8Array,width:number,height:number):number{
  for(let i=-COARSE/FINE;i<=COARSE/FINE;i++){const angle=around+i*FINE,score=sharpness(angle);if(score>peak){peak=score;best=angle;}}
  return Math.abs(best)<LEVEL?0:Math.round(best*10)/10;
 }
+/** Stretches the contrast in place. sharp's own `normalize` holds the whole decoded photo in memory for it. */
+function stretch(pixels:Uint8Array){
+ const counts=new Uint32Array(256);for(const p of pixels)counts[p]++;
+ const level=(share:number)=>{let seen=0,at=0;while(at<255&&(seen+=counts[at])<=pixels.length*share)at++;return at;};
+ const low=level(.01),high=level(.99);
+ if(high>low)for(let i=0;i<pixels.length;i++)pixels[i]=Math.max(0,Math.min(255,Math.round((pixels[i]-low)*255/(high-low))));
+ return pixels;
+}
 /** The clockwise turn of a stored photo's text, after applying its orientation tag. Never throws:
  *  a picture that cannot be measured is simply left as it is. */
 export async function estimateTilt(image:Buffer):Promise<number>{
@@ -91,8 +99,8 @@ export async function estimateTilt(image:Buffer):Promise<number>{
   const scale=Math.min(1,Math.sqrt(WORK_PIXELS/(width*height)));
   const {data,info}=await sharp(image,{limitInputPixels:MAX_PIXELS}).rotate()
    .resize(Math.max(1,Math.floor(width*scale)),Math.max(1,Math.floor(height*scale)),{fit:'fill'})
-   .flatten({background:'#fff'}).grayscale().normalize().extractChannel(0).raw().toBuffer({resolveWithObject:true});
-  return textTilt(data,info.width,info.height);
+   .flatten({background:'#fff'}).grayscale().extractChannel(0).raw().toBuffer({resolveWithObject:true});
+  return textTilt(stretch(data),info.width,info.height);
  }catch{return 0;}
 }
 /** Whether turning a page of this size back by this angle stays within the canvas limit. */
