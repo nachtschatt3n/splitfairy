@@ -9,8 +9,20 @@ async function latest(){
  try{const html=await (await fetch(`/?version-check=${Date.now()}`,{cache:'no-store'})).text();return html.match(/\/assets\/index-[\w-]+\.js/)?.[0]??null;}catch{return null;}
 }
 
+/**
+ * Reloading does not always bring the new version: the offline copy can keep serving the old one. Each
+ * bundle therefore gets one automatic reload per app start, remembered across the reload; after that only
+ * the button reloads. All tried bundles are kept, not just the last, so two servers that disagree about
+ * the current version cannot bounce the app between them, and a session stops after MAX_RELOADS even if the
+ * server names a new bundle every time. Without storage there is no automatic reload.
+ */
+const TRIED='splitfairy-update-tried',MAX_RELOADS=3;
+const triedBundles=()=>(sessionStorage.getItem(TRIED)??'').split(' ').filter(Boolean);
+function alreadyTried(bundle:string){try{const tried=triedBundles();return tried.length>=MAX_RELOADS||tried.includes(bundle);}catch{return true;}}
+function rememberTry(bundle:string){try{sessionStorage.setItem(TRIED,[...triedBundles(),bundle].join(' '));return true;}catch{return false;}}
+
 /** Fetches the new offline copy first, so the reload really starts the new version. */
-async function applyUpdate(){
+async function fetchUpdate(){
  try{
   const registration=await navigator.serviceWorker?.getRegistration();
   if(registration){
@@ -19,30 +31,44 @@ async function applyUpdate(){
    if(worker)await new Promise<void>(resolve=>{const done=()=>{if(worker.state==='activated'||worker.state==='redundant')resolve();};worker.addEventListener('statechange',done);done();setTimeout(resolve,8000);});
   }
  }catch{/* reload anyway */}
- location.reload();
 }
 
 /**
- * A home-screen app can stay open for days on an old version. Check when it comes back to the
- * front (and every half hour); update right away if nothing is open, otherwise offer a button.
+ * A home-screen app can stay open for days on an old version, or start from an old offline copy. Check at
+ * the start, when it comes back to the front and every half hour; update right away if nothing is open,
+ * otherwise offer a button.
  */
-export function useAppUpdate(busy:boolean){
+export function useAppUpdate(busy:boolean,beforeReload:()=>void){
  const [ready,setReady]=useState(false);
  const busyRef=useRef(busy);busyRef.current=busy;
+ const beforeRef=useRef(beforeReload);beforeRef.current=beforeReload;
+ // A sign-in link is read once and then cleared from the address, so reloading this start would lose it.
+ const [fromLink]=useState(()=>location.pathname==='/login'&&location.hash.length>1);
  useEffect(()=>{
   const current=running();if(!current)return;
-  let stale=false;
-  const check=async()=>{
+  let newer:string|null=null,applying=false;
+  // Never reload under someone's fingers: an open sheet or a half-typed field waits for the button.
+  const inUse=()=>busyRef.current||!!document.querySelector('[role=dialog]')||document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
+  const check=async(atStart=false)=>{
    if(document.visibilityState!=='visible')return;
-   if(!stale){const next=await latest();stale=!!next&&next!==current;}
-   if(!stale)return;
-   // Never reload under someone's fingers: an open sheet or a half-typed field waits for the button.
-   const typing=document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
-   if(!busyRef.current&&!document.querySelector('[role=dialog]')&&!typing)void applyUpdate();else setReady(true);
+   if(!newer){const next=await latest();if(next&&next!==current)newer=next;}
+   if(!newer||applying)return;
+   if(inUse()||(atStart&&fromLink)||alreadyTried(newer)){setReady(true);return;}
+   applying=true;
+   // The download can take seconds; someone may have started something meanwhile, and may already have
+   // left the field they typed in.
+   let typed=false;const onInput=()=>{typed=true;};
+   document.addEventListener('input',onInput,true);
+   await fetchUpdate();
+   document.removeEventListener('input',onInput,true);
+   if(typed||inUse()||!rememberTry(newer)){applying=false;setReady(true);return;}
+   beforeRef.current();
+   location.reload();
   };
   const onVisible=()=>void check();
   document.addEventListener('visibilitychange',onVisible);
-  const timer=setInterval(check,30*60_000);
+  const timer=setInterval(onVisible,30*60_000);
+  void check(true);
   return()=>{document.removeEventListener('visibilitychange',onVisible);clearInterval(timer);};
  },[]);
  return ready;
@@ -50,5 +76,5 @@ export function useAppUpdate(busy:boolean){
 
 export function UpdateBanner(){
  const [busy,setBusy]=useState(false);
- return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>A new version of Splitfairy is ready.</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void applyUpdate();}}>{busy?'Updating…':'Update now'}</button></div>;
+ return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>A new version of Splitfairy is ready.</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void fetchUpdate().then(()=>location.reload());}}>{busy?'Updating…':'Update now'}</button></div>;
 }

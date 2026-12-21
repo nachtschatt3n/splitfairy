@@ -71,15 +71,15 @@ export function SignIn({onSignedIn,initialNotice}:{onSignedIn:(user:User&{isNew?
  </main>;
 }
 
-/** Asked once after the first sign-in, so the group sees a real name instead of an email address. */
-export function NameSheet({user,onSaved,onClose}:{user:User;onSaved:(user:User)=>void;onClose:()=>void}){
+/** Asked once after the first sign-in, so the group sees a real name instead of an email address; later opened to change it. */
+export function NameSheet({user,first,onSaved,onClose}:{user:User;first:boolean;onSaved:(user:User)=>void;onClose:()=>void}){
  const [name,setName]=useState(user.name),[error,setError]=useState('');
- return <Sheet title="What should we call you?" eyebrow="Welcome to Splitfairy" onClose={onClose}>
+ return <Sheet title={first?'What should we call you?':'Your name'} eyebrow={first?'Welcome to Splitfairy':user.email} onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;try{onSaved(await api.rename(name.trim()));}catch(err){setError(err instanceof Error?err.message:'Could not save');}}}>
    <label>Your name<input value={name} onChange={e=>setName(e.target.value)} autoFocus required/></label>
-   <p className="helper">The group sees this name next to what you add. You can change it later under People.</p>
+   <p className="helper">The group sees this name next to what you add.{first&&' You can change it later from your list of trips.'}</p>
    {error&&<p className="form-error" role="alert">{error}</p>}
-   <Button type="submit">Continue <ArrowRight size={17}/></Button>
+   <Button type="submit">{first?<>Continue <ArrowRight size={17}/></>:'Save name'}</Button>
   </form>
  </Sheet>;
 }

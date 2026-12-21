@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createTrip,openSection,signInAsAdmin,unique,iso} from './helpers.js';
+import {createTrip,invite,openSection,operatorCode,signInAsAdmin,tripList,unique,iso} from './helpers.js';
 
 test('clean URLs follow the trip, section and day, and back and forward restore them',async({page},testInfo)=>{
  test.setTimeout(120_000);
@@ -46,4 +46,46 @@ test('every section opens straight from its URL after a reload',async({page},tes
   await page.goto(`${base}/${slug}`);await expect(page.getByRole('heading',{name:heading})).toBeVisible();
   await expect(page.getByText('Something went wrong')).toHaveCount(0);
  }
+});
+
+test('C15 "/" reopens the last trip on a personal device, and a waiting invitation comes first',async({page,browser},testInfo)=>{
+ test.setTimeout(120_000);
+ await signInAsAdmin(page);
+ const email=`traveler-${crypto.randomUUID()}@splitfairy.test`,first=unique(testInfo,'Reopen'),second=unique(testInfo,'Waiting');
+ await createTrip(page,first,iso(0),iso(3));await openSection(page,'People');await invite(page,email);
+ const context=await browser.newContext({...testInfo.project.use});
+ try{
+  const traveler=await context.newPage();
+  await expect(await traveler.request.post('/api/v1/auth/verify',{data:{email,code:operatorCode(email),name:'Alex'}})).toBeOK();
+  const opened=traveler.getByText(`Here's what's happening in ${first}.`);
+  await traveler.goto('/');await traveler.getByRole('button',{name:'Accept invitation'}).click();
+  await traveler.getByRole('button',{name:new RegExp(first)}).click();await expect(opened).toBeVisible();
+  // A shared device starts at the list.
+  await traveler.goto('/');await expect(tripList(traveler)).toBeVisible();
+  await traveler.getByRole('button',{name:new RegExp(first)}).click();await openSection(traveler,'People');
+  await traveler.getByRole('checkbox',{name:/Allow offline access/}).click();
+  await expect(traveler.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
+  await traveler.goto('/');await expect(opened).toBeVisible();await expect(traveler).toHaveURL(/\/trips\/[^/]+$/);
+  // /trips is an explicit choice and survives a reload.
+  await traveler.goto('/trips');await expect(tripList(traveler)).toBeVisible();
+  await traveler.reload();await expect(tripList(traveler)).toBeVisible();await expect(traveler).toHaveURL(/\/trips$/);
+
+  await page.getByRole('button',{name:/Switch trip/}).first().click();
+  await createTrip(page,second,iso(1),iso(4));await openSection(page,'People');await invite(page,email);
+  await traveler.goto('/');
+  await expect(traveler.getByRole('button',{name:'Decline'})).toBeVisible();await expect(traveler).toHaveURL(/\/trips$/);
+  await traveler.getByRole('button',{name:'Decline'}).click();await expect(traveler.getByRole('button',{name:'Decline'})).toHaveCount(0);
+  await traveler.goto('/');await expect(opened).toBeVisible();
+ }finally{await context.close();}
+});
+
+test('M01 the trip list shows who is signed in and opens the name sheet',async({page})=>{
+ await signInAsAdmin(page);
+ const account=page.getByRole('banner').getByRole('button',{name:/change your name$/});
+ await expect(account).toContainText('organizer@splitfairy.test');
+ const box=(await account.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
+ await account.focus();await page.keyboard.press('Enter');
+ const sheet=page.getByRole('dialog',{name:'Your name'});
+ await expect(sheet.getByLabel('Your name')).toBeFocused();
+ await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);await expect(account).toBeFocused();
 });

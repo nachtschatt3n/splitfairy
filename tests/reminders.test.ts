@@ -36,8 +36,8 @@ it('emails families that still owe, weekly after the trip, in the daytime, until
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-09-28T03:00:00Z'))).toEqual([]);// night
  const first=await sendSettleReminders(store,send,'https://trips.example',at('2026-09-28T08:00:00Z'));
  expect(first).toEqual([{tripId:id,familyId:'M',to:['will@example.com']}]);
- expect(mails[0].subject).toMatch(/^Reminder: Moncrief still owes 50,00\s€ for Algarve$/);
- expect(mails[0].text).toMatch(/50,00\s€ to Uhl/);expect(mails[0].text).toContain(`https://trips.example/trips/${id}/settle`);expect(mails[0].text).toContain('ended 1 day ago');
+ expect(mails[0].subject).toBe('Reminder: Moncrief still owes €50.00 for Algarve');
+ expect(mails[0].text).toContain('€50.00 to Uhl');expect(mails[0].text).toContain(`https://trips.example/trips/${id}/settle`);expect(mails[0].text).toContain('ended 1 day ago');
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-10-02T08:00:00Z'))).toEqual([]);// within the week
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-10-05T07:30:00Z'))).toHaveLength(1);// a week later
  expect(mails.at(-1)!.text).toContain('ended 8 days ago');

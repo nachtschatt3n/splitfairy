@@ -8,6 +8,8 @@ Transient errors leave work queued. Conflicts and permanent rejections stay in P
 
 A missing list entry hides the snapshot while the browser checks the individual trip. Only an authenticated trip read with HTTP 403 and the server code `TRIP_ACCESS_DENIED` confirms revocation. A generic denial or gateway HTML cannot authorize a purge. Overlapping refreshes stop together on expiry or revocation.
 
-When the browser learns that access was revoked, it clears the affected trip’s snapshot, outbox, uploads and receipt drafts. It also clears receipt drafts when their server version changes or the receipt is no longer editable. A network-disconnected personal device can still display its last authorized copy until it receives an access update. Late responses are checked against the selected trip and current account before they update the UI.
+When the browser learns that access was revoked, it clears the affected trip’s snapshot, outbox, uploads, receipt drafts and its place as the last trip. It also clears receipt drafts when their server version changes or the receipt is no longer editable. A network-disconnected personal device can still display its last authorized copy until it receives an access update. Late responses are checked against the selected trip and current account before they update the UI.
 
 See the [offline client](../../apps/web/src/offline.ts) and [account isolation browser tests](../../tests/browser/account-isolation.spec.ts).
+
+A personal device reopens the last trip when the app starts at `/`, online as well as offline. `/trips`, deep links and sign-in links keep their own destination, and a waiting invitation shows the trip list first. If the reopened trip is no longer listed, or reading it returns 403 or 404, the app forgets it and shows the list. Only `TRIP_ACCESS_DENIED` deletes local work.

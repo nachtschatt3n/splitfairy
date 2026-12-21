@@ -1,5 +1,5 @@
-import {test,expect} from '@playwright/test';
-import {createTrip,signInAsAdmin,unique} from './helpers.js';
+import {test,expect,type Page} from '@playwright/test';
+import {createTrip,openSection,signInAsAdmin,unique} from './helpers.js';
 
 // The fake "newer version" answer is set up with page.route, which cannot see requests a service worker makes.
 test.use({serviceWorkers:'block'});
@@ -21,4 +21,142 @@ test('an app left open on an old version updates when it comes back to the front
  await page.locator('body').click({position:{x:5,y:5}});
  await back();
  await reloaded;
+});
+
+/** Counted at the request: a page can reload before its own load event, which would hide that start. */
+const onStart=(page:Page,count:()=>void)=>page.on('request',request=>{if(request.isNavigationRequest()&&request.frame()===page.mainFrame())count();});
+/** Counts every page start, against a server that always reports a newer bundle than the one this page runs. */
+async function alwaysStale(page:Page,bundle:(check:number)=>string=()=>'NEWER'){
+ const seen={loads:0,checks:0};
+ onStart(page,()=>{seen.loads++;});
+ await page.route(/\/\?version-check=/,route=>route.fulfill({contentType:'text/html',body:`<script type="module" src="/assets/index-${bundle(seen.checks++)}.js"></script>`}));
+ return seen;
+}
+const banner=(page:Page)=>page.getByText('A new version of Splitfairy is ready.');
+/** Long enough for several more reloads if anything were still looping. */
+const settle=(page:Page)=>page.waitForTimeout(2_000);
+
+test('a cold start on an old version updates by itself, once, and then offers the button',async({page})=>{
+ await signInAsAdmin(page);
+ const seen=await alwaysStale(page);
+ await page.goto('/');
+ // The reload did not bring the new version, so the next one is left to the person.
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen).toEqual({loads:2,checks:2});
+ // Coming back to the front does not restart it either.
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await settle(page);
+ expect(seen.loads).toBe(2);
+});
+
+test('servers that disagree about the current version cannot keep the app reloading',async({page})=>{
+ await signInAsAdmin(page);
+ const seen=await alwaysStale(page,check=>check%2?'OTHER':'NEWER');
+ await page.goto('/');
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen.loads).toBe(3);
+});
+
+test('a server that names a new version every time stops reloading the app after three tries',async({page})=>{
+ await signInAsAdmin(page);
+ const seen=await alwaysStale(page,check=>`N${check}`);
+ await page.goto('/');
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen.loads).toBe(4);
+});
+
+test('without session storage a cold start only offers the update',async({page})=>{
+ await signInAsAdmin(page);
+ await page.addInitScript(()=>Object.defineProperty(window,'sessionStorage',{get(){throw new DOMException('denied','SecurityError');}}));
+ const seen=await alwaysStale(page);
+ await page.goto('/');
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen.loads).toBe(1);
+});
+
+test('a cold start from a sign-in link keeps the link instead of reloading',async({page})=>{
+ const seen=await alwaysStale(page);
+ await page.goto(`/login#${'x'.repeat(43)}`);
+ await expect(page.getByRole('alert')).toContainText('expired or was already used');
+ await expect.poll(()=>seen.checks).toBe(1);
+ await settle(page);
+ await expect(page.getByRole('alert')).toContainText('expired or was already used');
+ expect(seen.loads).toBe(1);
+ // Switching to the mail app and back runs the check again; it must not take the link away either.
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await settle(page);
+ await expect(page.getByRole('alert')).toContainText('expired or was already used');
+ expect(seen.loads).toBe(1);
+});
+
+test('a dialog opened while the new version downloads is not reloaded away',async({page})=>{
+ await signInAsAdmin(page);
+ // Hold the download open until the test lets it finish.
+ await page.addInitScript(()=>Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>undefined,getRegistration:()=>new Promise<void>(resolve=>{(window as any).finishDownload=resolve;})}}));
+ const seen=await alwaysStale(page);
+ await page.goto('/');
+ await page.waitForFunction(()=>!!(window as any).finishDownload);
+ await page.getByRole('button',{name:'Create a vacation'}).click();await expect(page.getByRole('dialog')).toBeVisible();
+ await page.evaluate(()=>(window as any).finishDownload());
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ await expect(page.getByRole('dialog')).toBeVisible();
+ expect(seen.loads).toBe(1);
+});
+
+test('text typed while the new version downloads is kept, even after leaving the field',async({page},testInfo)=>{
+ await signInAsAdmin(page);
+ await createTrip(page,unique(testInfo,'Typing'));
+ await page.addInitScript(()=>Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>undefined,getRegistration:()=>new Promise<void>(resolve=>{(window as any).finishDownload=resolve;})}}));
+ const seen=await alwaysStale(page);
+ await page.reload();
+ await page.waitForFunction(()=>!!(window as any).finishDownload);
+ // Any inline field will do: the check only cares that someone typed, then moved on.
+ await page.evaluate(()=>{const field=document.createElement('input');field.id='inline';document.body.append(field);});
+ await page.locator('#inline').fill('12.50');await page.locator('#inline').blur();
+ await page.evaluate(()=>(window as any).finishDownload());
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ await expect(page.locator('#inline')).toHaveValue('12.50');
+ expect(seen.loads).toBe(1);
+});
+
+test('an update that interrupts the start still reopens the last trip',async({page},testInfo)=>{
+ const name=unique(testInfo,'Interrupted');
+ await signInAsAdmin(page);
+ await createTrip(page,name);
+ // The address follows the new trip a moment after its page shows, noticeably so in WebKit.
+ await page.waitForURL(/\/trips\/[^/]+/);
+ const trip=new URL(page.url()).pathname.split('/')[2]!;
+ // Only a personal device reopens its last trip.
+ await openSection(page,'People');await page.getByRole('checkbox',{name:/Allow offline access/}).click();
+ await expect(page.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
+ // The first start is still waiting for the trip list when the update reloads it.
+ let first=true;
+ await page.route('**/api/v1/trips',async route=>{if(first){first=false;await new Promise(resolve=>setTimeout(resolve,3_000));}await route.continue().catch(()=>{});});
+ const seen=await alwaysStale(page);
+ await page.goto('/');
+ await expect(page).toHaveURL(new RegExp(`/trips/${trip}`));
+ expect(seen.loads).toBe(2);
+});
+
+test.describe('with the real offline copy',()=>{
+ test.use({serviceWorkers:'allow'});
+ test('a service worker that keeps serving the old shell cannot cause a reload loop',async({page})=>{
+  await signInAsAdmin(page);
+  await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+  // Answered inside the page, because page.route is not reliable next to a service worker.
+  await page.addInitScript(()=>{const real=window.fetch;window.fetch=async(input,init)=>String(input).startsWith('/?version-check=')?new Response('<script src="/assets/index-NEWER.js"></script>'):real(input,init);});
+  let loads=0;onStart(page,()=>{loads++;});
+  await page.goto('/');
+  await expect(banner(page)).toBeVisible({timeout:20_000});
+  await settle(page);
+  expect(loads).toBe(2);
+  // The shell really came from the worker, on the last load too.
+  expect(await page.evaluate(()=>({controlled:!!navigator.serviceWorker.controller,fromWorker:(performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).workerStart>0}))).toEqual({controlled:true,fromWorker:true});
+ });
 });

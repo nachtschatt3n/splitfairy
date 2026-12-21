@@ -34,8 +34,8 @@ jobs:
           SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
       - run: npm run docs:check
       - run: npm run agents:check
-      # Its own step, not merely the baseline case of tests/record-check.test.ts: a stale blob binding
-      # reached CI once already, and it blocked as a test fixture's side effect rather than on its merits.
+      # The only check on the live release records: tests/record-check.test.ts judges the checker against
+      # a synthetic repository, never these files.
       - run: npm run record:check
       - run: npm run check
       - name: Cache Playwright browsers
