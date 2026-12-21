@@ -21,10 +21,22 @@ restore. No mixed-currency conversion is planned. Retain unresolved work through
 | **P01** | **The crash screen reports that it crashed.** Server-side usage counting exists and is tested; browser-side there is nothing — no page views, timings, Web Vitals, error or crash reporting. Change `apps/web/src/recovery.tsx` to also POST the error class and message — no stack, no route, no identifiers — to a rate-limited endpoint that logs one structured line. **It does need a privacy decision, and an earlier draft of this line wrongly said it did not.** The existing four counters are per-day integers with no free text; an error *message* is unbounded text and can contain a trip name, an e-mail or a path. So the endpoint must either truncate and allowlist, or store the error class alone — and whichever is chosen belongs in the privacy documentation before the first report is sent. | v0.21.0 |
 | **B23** | **Remove the two-currency hard-wire. Prerequisite for B24, not a cleanup.** Four sites pick "the other currency" positionally and so assume exactly two. They do not share one spelling: two bind `currency` (`apps/web/src/money.tsx:39`, `apps/server/src/mcp.ts:158`) and two bind `tripCurrency` (`apps/web/src/people.tsx:100`, `apps/web/src/expenses.tsx:39`), so a grep for either form finds only half of them.
 
-Two of the four touch money rather than labels, and the damage is worse than "the wrong amount":
+Two of the four touch money rather than labels, and with a third currency **both branches of
+`add_expense` break, differently**. `apps/server/src/mcp.ts:159` reads
+`own = currency==='USD' ? amount_usd : amount_eur`, so for a GBP trip `own` is fed from `amount_eur`:
 
-- `apps/server/src/mcp.ts:159` reads `own = currency==='USD' ? amount_usd : amount_eur`, so for **any** trip currency that is not USD, `own` comes from `amount_eur` — a GBP trip would accept `amount_eur:50` as 50 GBP.
-- `apps/server/src/mcp.ts:172` then **persists** `entryCurrency: other`, where `other` is the positional result from `:158`. With a third currency, a GBP trip given `amount_usd:50` records the reading as EUR. The stored foreign amount carries a currency code that was never typed.
+- **The `own` branch (`:167`) silently erases the foreign-ness.** `amount_eur:50` is taken as 5000 GBP
+  cents, with no `entryCurrency`/`entryTotal`/`entryRate` recorded at all. The rate gate at `:169` lives
+  inside the `else`, so this path never reaches it — which also means **B21's "Turn off" control would
+  not gate it**. The two items are the same code path and should be worked together.
+- **The `abroad` branch (`:173`) records a currency nobody sent.** It persists
+  `entry={entryCurrency:other,…}` where `other` is the positional `find` from `:158`, so a GBP trip given
+  `amount_usd:50` stores the reading as **EUR**. It passes `expenseSchema` because the validator checks
+  presence and arithmetic (`packages/domain/src/model.ts:132`, `:139`) and never the label.
+
+Neither is caught by the compiler: adding a third currency to `CURRENCIES` produces no `tsc` error in
+`mcp.ts`. (By contrast the `currencySymbol` sites in B24 **are** caught by `npm run typecheck`, which is
+why they are the lesser problem despite looking alarming.)
 
 Wrong money with a wrong label, written to the ledger. Fix **before** the currency list grows, never after. | v1.2.0 |
 | **B24** | **Currencies beyond EUR and USD.** `Trip.foreignRate` is a single scalar and must become a per-currency map — the one persisted shape change, and therefore the migration. Also two different failures that an earlier draft wrongly described as one: `formatCurrency` indexes `formatters[currency??'EUR']` and **throws** on an unknown code, while `currencySymbol` is a bare object literal that returns `undefined` and **renders it** — `apps/web/src/split.tsx:154` would show the literal text `+ undefined` beside an amount. The silent one is the more dangerous in a money app, and it is the one that looks harmless; the mail formatter's `'EUR'|'USD'` union and locale ternary; `readReceiptCurrency`, whose do-not-confuse list (`CA$`, `A$`, `NZ$`, `HK$`, `S$`, `MX$`, `R$`) becomes **ambiguous** the moment CAD or AUD is supported; and the MCP `amount_eur`/`amount_usd` parameter names. | v1.2.0 |
