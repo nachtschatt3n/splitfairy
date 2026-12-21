@@ -13,12 +13,13 @@ async function latest(){
  * Reloading does not always bring the new version: the offline copy can keep serving the old one. Each
  * bundle therefore gets one automatic reload per app start, remembered across the reload; after that only
  * the button reloads. All tried bundles are kept, not just the last, so two servers that disagree about
- * the current version cannot bounce the app between them. Without storage there is no automatic reload.
+ * the current version cannot bounce the app between them, and a session stops after MAX_RELOADS even if the
+ * server names a new bundle every time. Without storage there is no automatic reload.
  */
-const TRIED='splitfairy-update-tried';
-const triedBundles=()=>(sessionStorage.getItem(TRIED)??'').split(' ');
-function alreadyTried(bundle:string){try{return triedBundles().includes(bundle);}catch{return true;}}
-function rememberTry(bundle:string){try{sessionStorage.setItem(TRIED,[...triedBundles(),bundle].join(' ').trim());return true;}catch{return false;}}
+const TRIED='splitfairy-update-tried',MAX_RELOADS=3;
+const triedBundles=()=>(sessionStorage.getItem(TRIED)??'').split(' ').filter(Boolean);
+function alreadyTried(bundle:string){try{const tried=triedBundles();return tried.length>=MAX_RELOADS||tried.includes(bundle);}catch{return true;}}
+function rememberTry(bundle:string){try{sessionStorage.setItem(TRIED,[...triedBundles(),bundle].join(' '));return true;}catch{return false;}}
 
 /** Fetches the new offline copy first, so the reload really starts the new version. */
 async function fetchUpdate(){
@@ -37,9 +38,10 @@ async function fetchUpdate(){
  * the start, when it comes back to the front and every half hour; update right away if nothing is open,
  * otherwise offer a button.
  */
-export function useAppUpdate(busy:boolean){
+export function useAppUpdate(busy:boolean,beforeReload:()=>void){
  const [ready,setReady]=useState(false);
  const busyRef=useRef(busy);busyRef.current=busy;
+ const beforeRef=useRef(beforeReload);beforeRef.current=beforeReload;
  // A sign-in link is read once and then cleared from the address, so reloading this start would lose it.
  const [fromLink]=useState(()=>location.pathname==='/login'&&location.hash.length>1);
  useEffect(()=>{
@@ -53,9 +55,14 @@ export function useAppUpdate(busy:boolean){
    if(!newer||applying)return;
    if(inUse()||(atStart&&fromLink)||alreadyTried(newer)){setReady(true);return;}
    applying=true;
+   // The download can take seconds; someone may have started something meanwhile, and may already have
+   // left the field they typed in.
+   let typed=false;const onInput=()=>{typed=true;};
+   document.addEventListener('input',onInput,true);
    await fetchUpdate();
-   // The download can take seconds; someone may have started something meanwhile.
-   if(inUse()||!rememberTry(newer)){applying=false;setReady(true);return;}
+   document.removeEventListener('input',onInput,true);
+   if(typed||inUse()||!rememberTry(newer)){applying=false;setReady(true);return;}
+   beforeRef.current();
    location.reload();
   };
   const onVisible=()=>void check();
