@@ -44,6 +44,10 @@ export function App(){
   if(location.pathname!==path){const replace=firstRoute.current||fromHistory.current;whenHistorySettled(()=>{if(location.pathname===path)return;if(replace)history.replaceState(history.state,'',path);else history.pushState({route:true},'',path);});}
   firstRoute.current=false;fromHistory.current=false;
  },[selected,tab,planDay]);
+ // Set only when the app starts at "/": an explicit /trips, a deep link and a sign-in link keep their own destination.
+ const coldStart=useRef(firstRoute.current&&location.pathname==='/');
+ // The trip the app reopened by itself, until its first good read.
+ const reopening=useRef<string|null>(null);
  const revision=useRef(0);
  // A different tab can sign in or out while this one is still displaying a private trip.
  useEffect(()=>{
@@ -54,7 +58,7 @@ export function App(){
   return()=>window.removeEventListener('storage',onStorage);
  },[]);
  const switchTo=(id:string|null)=>{
-  revision.current++;selectedRef.current=id;setSelected(id);setView(null);setModal(null);
+  revision.current++;reopening.current=null;selectedRef.current=id;setSelected(id);setView(null);setModal(null);
   setNotices([]);setAddExpense(null);setPlanIntent(null);setPending(0);setConflicts(0);
   if(id&&trusted())localStorage.setItem(lastTripKey(),id);
   else if(localDb)localStorage.removeItem(lastTripKey());
@@ -66,7 +70,7 @@ export function App(){
   try{
    const next=await syncTrip(id);
    if(!current())return;
-   setView(next);setOffline(false);
+   reopening.current=null;setView(next);setOffline(false);
    if(next.role==='viewer'||next.trip.archived)setModal(m=>m==='scan'||m==='add-choice'?null:m);
    if(takeRejectedPhotos())setMessage('A receipt needs attention. Open People to review or retry it.');
   }catch(error){
@@ -78,6 +82,10 @@ export function App(){
    if(error instanceof ApiError&&error.tripDenied){
     switchTo(null);setTrips(prev=>prev.filter(t=>t.id!==id));setMessage('You no longer have access to this trip.');
     await forgetTrip(id);return;
+   }
+   // Not proof of revocation, so local work stays. But a trip nobody asked for must not trap the user.
+   if(reopening.current===id&&error instanceof ApiError&&(error.status===403||error.status===404)){
+    switchTo(null);setMessage('Your last trip is unavailable.');return;
    }
    const cached=await cachedTrip(id);
    if(cached){
@@ -94,11 +102,20 @@ export function App(){
   const previous=localStorage.getItem(trustedKey);
   if(previous&&previous!==u.id)await lockDevice(previous);
   openAccount(u.id);
-  setView(null);setTrips([]);setUser(u);setSignedOut(false);
+  const last=coldStart.current&&trusted()?localStorage.getItem(lastTripKey()):null;
+  coldStart.current=false;
+  setView(null);setTrips([]);setSignedOut(false);
+  // With a trip to reopen, the start screen stays until it is clear where to land.
+  if(!last)setUser(u);
   const db=localDb;
-  const rows=await api.trips();
+  // Invitation emails link to "/", so a waiting invitation comes before the last trip.
+  const [rows,invites]=await Promise.all([api.trips(),last?api.invitations().catch(()=>[]):[]]);
   if(db!==localDb)return;
-  setTrips(rows);
+  if(last&&!selectedRef.current){
+   if(!rows.some(t=>t.id===last))localStorage.removeItem(lastTripKey());
+   else if(!invites.length){reopening.current=last;selectedRef.current=last;setSelected(last);}
+  }
+  setUser(u);setTrips(rows);
   if(trusted()){
    for(const id of await db.snapshots.toCollection().primaryKeys()){
     if(localDb!==db||!trusted())return;
@@ -153,8 +170,9 @@ export function App(){
   source.onmessage=()=>{clearTimeout(wait);wait=setTimeout(()=>{if(navigator.onLine)void refresh(selected);},250);};
   return()=>{clearTimeout(wait);source.close();};
  },[selected,refresh,user?.id]);
+ const loadTrips=async()=>{const db=localDb;try{const rows=await api.trips();if(db===localDb)setTrips(rows);}catch{}};
  /** Back to the trip list; the trip menu only makes sense inside a trip. */
- const showTrips=async()=>{switchTo(null);const db=localDb;try{const rows=await api.trips();if(db===localDb)setTrips(rows);}catch{}};
+ const showTrips=async()=>{switchTo(null);await loadTrips();};
  // The open trip's theme colours the whole app, sheets included; lists and sign-in stay Classic.
  useEffect(()=>{const theme=selected&&view?.trip?.id===selected?view.trip.theme??'classic':'classic';document.documentElement.dataset.tripTheme=theme;const color=getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();document.querySelector('meta[name=theme-color]')?.setAttribute('content',color||'#153f40');},[selected,view?.trip?.id,view?.trip?.theme]);
  const selectTrip=async(id:string)=>{if(!id){await showTrips();return;}switchTo(id);setTab('today');await refresh(id);};
@@ -261,8 +279,8 @@ export function App(){
  if(selected&&view?.trip.id!==selected)return <Loading label="Loading the trip…"/>;
  const incomplete=offline||pending>0||trip.receipts.some(r=>['queued','processing','review','failed'].includes(r.status))||trip.expenses.some(e=>e.status==='draft');
  const viewer=view?.role==='viewer';
- return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={selected?`Switch trip, current: ${trip.name}`:"All trips"}><span className="eyebrow">{selected?"Your vacation":"Trips"}</span><strong>{selected?trip.name:"All trips"}</strong><small>{selected?"Switch trip":"Choose a trip"}</small></button>{selected&&<nav className="nav">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'The plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Expenses'],['balances',Wallet,'Balances'],['people',Users,'People & settings']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={label} title={label} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>Little details, fairly shared.</span></div><span className="small-user">{user?.name??'Offline guest'}</span><button className="text-button" onClick={logout}>Sign out</button></div></aside><div className="main-wrap"><header className={`topbar${selected?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{selected&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={`Switch trip, current: ${trip.name}`}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{selected?trip.name:'Your vacations'} <span>/</span> {tab==='today'?'Overview':tab==='plan'?'Plan':tab==='packing'?'Packing':tab==='shopping'?'Shopping':tab==='expenses'?'Expenses':tab==='balances'?'Balances':'People'}</div><div className="top-actions">{selected&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending?<CloudUpload size={16}/>:<Wifi size={16}/>}<span>{offline?'Offline':conflicts?`${conflicts} conflicts`:pending?`${pending} pending`:'All synced'}</span></span>{!viewer&&!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> Add new</Button>}</>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}<TickProvider>
- {!selected?<><Invitations key={user?.id} reload={showTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
+ return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={selected?`Switch trip, current: ${trip.name}`:"All trips"}><span className="eyebrow">{selected?"Your vacation":"Trips"}</span><strong>{selected?trip.name:"All trips"}</strong><small>{selected?"Switch trip":"Choose a trip"}</small></button>{selected&&<nav className="nav">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'The plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Expenses'],['balances',Wallet,'Balances'],['people',Users,'People & settings']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={label} title={label} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>Little details, fairly shared.</span></div><span className="small-user">{user?.name??'Offline guest'}</span><button className="text-button" onClick={logout}>Sign out</button></div></aside><div className="main-wrap"><header className={`topbar${selected?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{selected&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={`Switch trip, current: ${trip.name}`}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{selected?trip.name:'Your vacations'} <span>/</span> {tab==='today'?'Overview':tab==='plan'?'Plan':tab==='packing'?'Packing':tab==='shopping'?'Shopping':tab==='expenses'?'Expenses':tab==='balances'?'Balances':'People'}</div><div className="top-actions">{selected&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending?<CloudUpload size={16}/>:<Wifi size={16}/>}<span>{offline?'Offline':conflicts?`${conflicts} conflicts`:pending?`${pending} pending`:'All synced'}</span></span>{!viewer&&!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> Add new</Button>}</>}{!selected&&user&&<button type="button" className="account-chip" aria-haspopup="dialog" aria-label={`${user.name}, ${user.email}: change your name`} onClick={()=>setNaming(true)}><span><strong>{user.name}</strong><small>{user.email}</small></span><Settings2 size={18} aria-hidden="true"/></button>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}<TickProvider>
+ {!selected?<><Invitations key={user?.id} reload={loadTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
  <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:'A trip together'}</div><h1>{tab==='today'?<>Hello, <em>{user?.name?.split(' ')[0]??'traveler'}.</em></>:tab==='plan'?'The plan':tab==='packing'?'Who brings what':tab==='shopping'?'What we need':tab==='expenses'?'Every little thing':tab==='balances'?'Settle up together':'Your people'}</h1><p>{tab==='today'?`Here's what's happening in ${trip.name}.`:tab==='plan'?'Meals, moments, and everything in between.':tab==='packing'?'Shared things to pack, so nothing is forgotten and nothing comes twice.':tab==='shopping'?'One list for the supermarket, the market and every meal.':tab==='expenses'?'Track what everyone paid and how it was shared.':tab==='balances'?'A clear picture of where everyone stands.':'The families and friends making this trip.'}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>This trip is archived and read-only.{view?.role==='organizer'?' Unarchive it in People → Trip settings to make changes.':''}</Notice>}{conflicts>0&&<Notice>Some offline changes could not be applied. Open People & settings to review them.</Notice>}
  {tab==='balances'&&<p className="helper">Check that everyone has synced. Entries on other offline devices may be missing.</p>}{viewer&&<Notice>You have read-only access to this trip.</Notice>}{projected.error&&<Notice>Balances can’t be calculated right now ({projected.error}). Nothing is lost; ask the organizer to check the latest changes.</Notice>}{tab==='today'&&<Today incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={user} role={view?.role??'member'} save={save} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.error&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.error&&!incomplete&&<Statements key={trip.id} trip={trip}/>}{tab==='people'&&!view&&<p className="helper" role="status">Loading the trip…</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} trip={trip} view={view} user={user} onRename={()=>setNaming(true)} onLogout={logout} save={save} remove={remove} describeActivity={describeActivity} onTripDeleted={()=>{setMessage('Trip deleted.');void showTrips();}} onMessage={setMessage} onInvite={()=>setModal('invite')} pending={pending} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
  </TickProvider></main><LiveNotices notices={notices} onDismiss={id=>setNotices(n=>n.filter(x=>x.id!==id))}/>{selected&&<nav className="mobile-nav" aria-label="Trip sections">{([['today',LayoutDashboard,'Today'],['plan',CalendarDays,'Plan'],['packing',ListChecks,'Lists'],['expenses',ReceiptText,'Spend'],['balances',Wallet,'Settle'],['people',Users,'People']] as const).map(([key,Icon,label])=><button key={key} className={onList(key)?'active':''} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{label}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}</div>

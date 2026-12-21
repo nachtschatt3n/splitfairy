@@ -41,6 +41,7 @@ function clearPreferences(owner:string){
 export async function forgetTrip(id:string){
  localStorage.removeItem(preferenceKey('pack',id));
  localStorage.removeItem(preferenceKey('shop',id));
+ if(localStorage.getItem(lastTripKey())===id)localStorage.removeItem(lastTripKey());
  const db=localDb;
  await db.transaction('rw',db.snapshots,db.outbox,db.photos,db.receiptDrafts,async()=>{
   await db.snapshots.delete(id);

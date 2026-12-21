@@ -92,6 +92,12 @@ input:not([type=checkbox]):not([type=radio]),select,textarea,.receipt-item input
  .content{padding-bottom:calc(96px + var(--safe-bottom))}
 }
 @media(prefers-color-scheme:dark){.trip-chip{background:var(--surface-2);border-color:var(--line);color:#e6efe8}}
+/* The signed-in person, on the trip list: the sidebar that names them is hidden on phones. */
+.account-chip{display:inline-flex;align-items:center;gap:10px;min-height:44px;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:22px;background:var(--surface-2);color:var(--ink);padding:3px 14px;text-align:left}
+.account-chip span{min-width:0}.account-chip svg{flex:none}
+.account-chip strong,.account-chip small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-chip strong{font-size:14px;line-height:1.25}.account-chip small{font-size:12px;line-height:1.25;color:var(--muted)}
+.topbar.no-trip .mobile-logo{flex:none}.topbar.no-trip .top-actions{min-width:0}
 /* ---- Accessible palette (WCAG AA, measured against every surface) ---- */
 .eyebrow,.event-type{color:var(--accent-ink)}
 .page-heading p,.landing p,.auth-content p,.hero-banner p,.balance-banner p,.list-row small,.balance-row small,.transfer-row small,.receipt-row small,.stat small,.stat span,.row-tail,.empty p,.helper,.inline-form p,.choice-grid span,.trip-card small,.settings-block p,.activity-row,.activity-row small,.family-title small,.person-row>span:last-child,.shop-row small,.event-card p,.event-card small,.upload-zone p,.scan-callout p,.assignment-row small,.receipt-photo small,.loading-help small,.auth-foot,.breadcrumb,.nav-link,.side-note,.sync-indicator,.mobile-nav button{color:var(--muted)}
