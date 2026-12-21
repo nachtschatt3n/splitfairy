@@ -5,8 +5,21 @@ network, no cluster access and no push.
 
 Round labels below name the branch commit each round actually reviewed. Those commits were squashed
 away when PRs #96 and #97 merged, so they are **pre-squash** and no longer resolvable from `main`; the
-durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces that
-distinction so a later reader is never sent to check something unreachable.
+durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
+
+**What `record:check` does and does not guarantee**, stated here rather than in a commit message, because
+an earlier claim that this paragraph existed was itself false — it had been written only into the commit
+text. It checks five mechanical things: that a cited commit is an ancestor of HEAD or marked pre-squash;
+that a `| path | hash |` binding matches `git rev-parse HEAD:path`; that a per-review table sums to the
+total the prose claims; that a scope table lists exactly the PRs merged since the previous tag; and that
+the retrospective accounts for every review round the summaries record.
+
+It does **not** verify any measured number, any prose claim, any line number, or the substance of any
+narrative. It cannot see a citation that resolves to the wrong line, and it silently ignores a hash it
+cannot resolve locally rather than reporting it. Round 6 found three things it could not see — including
+a second unreachable check inside the tool itself. `tests/record-check.test.ts` now tampers with one
+input per check and asserts the specific message it should produce, because two of these checks shipped
+unable to fail.
 
 ## Round 1 — pre-squash branch commit `f7ab93c`, code `b65b07e` — changes-required, 2 blocking
 

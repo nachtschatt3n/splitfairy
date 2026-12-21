@@ -26,7 +26,7 @@ not yet run says so rather than being left to read as a pass.
 |---|---|---|
 | Types | `npm run typecheck` | **exit 0** |
 | Build | `npm run build` | **exit 0** |
-| Unit and integration | `npx vitest run` | **346 passed, 1 skipped, 0 failed** (347 across 27 files) |
+| Unit and integration | `npx vitest run` | **352 passed, 1 skipped, 0 failed** (353 across 28 files) |
 | Documentation | `npm run docs:check`, `npm run agents:check` | **exit 0**, 151 documents across 10 releases |
 | Backup and restore | `npx vitest run tests/backup-consistency tests/restore tests/backup-schedule` | **13 passed** |
 

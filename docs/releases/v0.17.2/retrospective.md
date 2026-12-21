@@ -20,12 +20,13 @@ do not have a general one.
 
 ## What the reviews cost, and what they were worth
 
-Seven reviews across three rounds plus a supply-chain pass: **25 blocking findings as counted per
-review**, though round 3's ten are largely the same six record defects seen independently by two
-reviewers, so the number of distinct defects is smaller than the sum. The per-review counts are in the
+Eleven reviews: three rounds of paired code and security review, a supply-chain pass, and three
+records-only rounds after the code was declared clean. **36 blocking findings as counted per review** —
+though many are the same defect seen independently by two reviewers, so the number of distinct defects
+is smaller than the sum. The per-review counts are in the
 table; the sum is not a defect count and is not presented as one.
 
-The split matters, and an earlier draft of this paragraph got it wrong twice — first by claiming none of
+The split matters, and earlier drafts of this paragraph got it wrong three times — first by claiming none of
 the findings touched runtime code, contradicted four lines below by its own table, and then by writing a
 total that did not add up. Both are the same failure as everything else on this list: a number written
 rather than counted.
@@ -50,6 +51,9 @@ rather than counted.
 | supply chain | changes-required, 3 | A dependency count missing three production packages; a false claim about `overrides`; an override that silently did not apply |
 | 3 code | **runtime clean, 0** / records 6 | Stale test count; mutation table run against a superseded blob; both review files still "pending"; a false claim about runtime defects; a missing PR; a rollback asserted without its evidence |
 | 3 security | **runtime clean, 0** / records 4 | No vulnerability, proved live: no trip-existence oracle through the `id` alias, and a two-family test showing `summary.counts.gear` inherits the per-family filter. The same record defects, found independently |
+| 4 records | changes-required, 4 | Two auditors separately, three findings shared: "eight mutations" after the table grew to eleven, a round 2 row listing round 2 *security's* findings, a lane citation wrong on both halves, and a `progress.md` still describing a pre-squash commit |
+| 5 records | changes-required, 4 | `record:check` failing on this branch because the fix landed on another one; the commit that fixed the record making it wrong again; round 4 absent from the trail; and a check inside the checker that could not fail |
+| 6 records | changes-required, 3 | A **second** unreachable check in the same file; a guarantee-boundary statement that existed only in a commit message; and this table, still missing rounds 4 and 5 |
 
 **The single most valuable finding:** the ordering regression test could not fail. It searched the whole
 response body, so `indexOf('"expenses"')` matched `summary.expenses` and `indexOf('"events"')` matched

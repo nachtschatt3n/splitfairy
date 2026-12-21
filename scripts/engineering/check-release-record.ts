@@ -83,14 +83,50 @@ function checkFindingTotals(file: string, text: string) {
   if (sum !== Number(claimed[1])) note(file, `claims ${claimed[1]} blocking findings but its own table sums to ${sum} (rows: ${counts.join('+')})`)
 }
 
-/** PRs named in a scope table must be exactly those merged since the previous tag. */
-function checkPullRequests(file: string, text: string, version: string) {
+/**
+ * PRs named in a scope table must be exactly those merged since the previous tag.
+ *
+ * This was unreachable dead code in its first version — the SECOND check-that-cannot-fail in this file,
+ * which is the defect the file exists to prevent. Two causes, both now fixed: the caller gated it on the
+ * release being tagged while the release list excludes every tagged release, so the condition was never
+ * true; and it derived the previous tag from `<version>^`, which is not a ref for a release that has not
+ * been tagged yet. The previous tag of an in-flight release is the newest tag reachable from HEAD.
+ */
+function checkPullRequests(file: string, text: string) {
   if (!/What this release actually contains/.test(text)) return
-  const previous = git('describe', '--tags', '--abbrev=0', `${version}^`).trim()
+  let previous = ''
+  try { previous = git('describe', '--tags', '--abbrev=0', 'HEAD') }
+  catch { note(file, 'has a scope table but no reachable tag to measure it against'); return }
   const merged = new Set([...git('log', '--oneline', `${previous}..HEAD`).matchAll(/\(#(\d+)\)/g)].map(m => m[1]))
   const listed = new Set([...text.matchAll(/^\|\s*#(\d+)\b/gm)].map(m => m[1]))
+  if (!merged.size) { note(file, `has a scope table but no PRs were found in ${previous}..HEAD to check it against`); return }
   for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
   for (const pr of listed) if (!merged.has(pr)) note(file, `lists PR #${pr}, which is not in ${previous}..HEAD`)
+}
+
+/**
+ * The review rounds a retrospective counts must match the rounds the review summaries record.
+ *
+ * Sibling-file drift is the single most repeated defect in this release: the summaries were updated and
+ * the retrospective was not, four rounds running. Counting the round headings in each file is crude, but
+ * it is mechanical, and a crude check that fires beats a careful reader who forgets.
+ */
+function checkRoundsAgree(version: string) {
+  const read = (name: string) => { try { return readFileSync(join('docs/releases', version, name), 'utf8') } catch { return '' } }
+  const rounds = (text: string) => new Set([...text.matchAll(/^##\s*Round\s*(\d+)\b/gm)].map(m => m[1]))
+  const review = rounds(read('review-summary.md'))
+  const security = rounds(read('security-summary.md'))
+  const retro = rounds(read('retrospective.md'))
+  // Any word after the number: rounds are labelled "3 code", "3 security" and "5 records".
+  const retroRows = new Set([...read('retrospective.md').matchAll(/^\|\s*(\d+)\s+\w+\s*\|/gm)].map(m => m[1]))
+  const recorded = new Set([...review, ...security])
+  if (!recorded.size) return
+  for (const round of recorded) {
+    if (!retro.has(round) && !retroRows.has(round)) {
+      note(join('docs/releases', version, 'retrospective.md'),
+        `does not account for review round ${round}, which review-summary.md or security-summary.md records`)
+    }
+  }
 }
 
 /**
@@ -115,7 +151,6 @@ if (wanted.length && !selected.length) { console.error('No such release: ' + wan
 
 let checked = 0
 for (const version of selected) {
-  const tagged = (() => { try { git('rev-parse', version); return true } catch { return false } })()
   for (const name of readdirSync(join('docs/releases', version))) {
     const file = join('docs/releases', version, name)
     const text = readFileSync(file, 'utf8')
@@ -123,8 +158,9 @@ for (const version of selected) {
     checkCommits(file, text)
     checkBlobs(file, text)
     checkFindingTotals(file, text)
-    if (tagged) checkPullRequests(file, text, version)
+    checkPullRequests(file, text)
   }
+  checkRoundsAgree(version)
 }
 
 if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1 }
