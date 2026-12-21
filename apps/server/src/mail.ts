@@ -1,3 +1,5 @@
+import {formatCurrency} from '../../../packages/domain/src/currency.js';
+
 // Email templates: table layout and inline styles so Gmail, GMX, Outlook and Apple Mail render them alike.
 // The logo is attached inline (Content-ID) by the transport, so it shows without loading remote images.
 export const LOGO_CID='logo@splitfairy';
@@ -55,7 +57,7 @@ export function inviteEmail({inviter,tripName,url,name}:{inviter:string;tripName
 
 /** Weekly nudge to a family that still owes money after a trip ended. Amounts in cents. */
 export function settleReminderEmail({currency='EUR',name,tripName,family,owes,overdueDays,url}:{currency?:'EUR'|'USD';name?:string;tripName:string;family:string;owes:{to:string;amount:number}[];overdueDays:number;url:string}):MailMessage{
- const amount=(c:number)=>new Intl.NumberFormat(currency==='USD'?'en-US':'de-DE',{style:'currency',currency}).format(c/100);
+ const amount=(c:number)=>formatCurrency(c,currency);
  const total=owes.reduce((n,o)=>n+o.amount,0),days=`${overdueDays} day${overdueDays===1?'':'s'}`;
  const lines=owes.map(o=>`${amount(o.amount)} to ${o.to}`);
  return {
