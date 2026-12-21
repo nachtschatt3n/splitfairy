@@ -138,10 +138,54 @@ describe.skipIf(noFlock)('check-release-record', () => {
       execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
       edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
       const output = run().output;
-      expect(output).toContain('scope table NOT measured for omissions');
+      expect(output).toContain('scope table NOT measured');
       expect(output).not.toContain('omits PR #98');
     } finally {
       restore('plan.md');
+      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
+      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
+    }
+  });
+
+  it('announces a skipped check even on a run that fails', () => {
+    // The case above only ever runs a PASSING invocation, so deleting the print is caught but MOVING it
+    // into the success branch is not — and a run that reports errors while silently not running another
+    // check is the worst of the two. This covers the failing half: both lines must appear together.
+    const ref = 'refs/remotes/origin/main';
+    let before = '';
+    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+    catch { /* absent, as in CI */ }
+    try {
+      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
+      edit('acceptance.md', text => text.replace(/\| `apps\/server\/src\/mcp\.ts` \| `[0-9a-f]{40}` \|/, '| `apps/server/src/mcp.ts` | `' + '0'.repeat(40) + '` |'));
+      const output = runExpectingFailure();
+      expect(output, 'the skip must still be announced when the run fails').toContain('scope table NOT measured');
+      expect(output, 'and the failure itself must still be reported').toContain('binds apps/server/src/mcp.ts');
+    } finally {
+      restore('acceptance.md');
+      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
+      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
+    }
+  });
+
+  it('stands down on main even when the range holds no PR numbers', () => {
+    // A release delivered as a merge commit puts `Merge pull request #N from ...` in HEAD's subject, not
+    // `(#N)`, so nothing in range matches and the empty-set guard would report "no PRs were found" on a
+    // record that is correct — and print no skip while doing it. The freeze therefore has to come before
+    // that guard. Simulated by tagging HEAD, which makes `<previous tag>..HEAD` empty.
+    const ref = 'refs/remotes/origin/main';
+    const tag = 'v9.9.9-fixture';
+    let before = '';
+    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+    catch { /* absent, as in CI */ }
+    try {
+      execFileSync('git', ['-C', work, 'tag', tag, 'HEAD']);
+      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
+      const output = run().output;
+      expect(output).toContain('scope table NOT measured');
+      expect(output, 'the empty-set guard must not pre-empt the freeze').not.toContain('no PRs were found');
+    } finally {
+      execFileSync('git', ['-C', work, 'tag', '-d', tag], { stdio: ['ignore', 'pipe', 'ignore'] });
       if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
       else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
     }

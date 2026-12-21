@@ -6,17 +6,19 @@ network, no cluster access and no push.
 Round labels below name the commit each round actually reviewed. **Rounds 1, 2 and 4 to 7 name branch
 commits and are therefore pre-squash**: 1 and 2 were squashed away when PRs #96 and #97 merged, and 4 to
 7 go the same way when this release's own PR squash-merges, after which none of them resolves from
-`main`. **Round 3 is not one of them** — `e5f9b464` is a main commit, the squash merge of PR #97, and it
-stays resolvable; it carries no pre-squash label for that reason. An earlier version of this paragraph
-claimed every anchor was a branch commit, which was false of exactly that one. The durable binding for
-all of them is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
+`main`. **Two of the anchors are not branch commits at all** — round 3's `e5f9b464` and the second commit
+round 1 names, `b65b07e`, are squash merges on `main`, of PR #97 and PR #96, and both stay resolvable,
+which is why neither carries a pre-squash label. Round 8 claimed every anchor was a branch commit; round
+9 corrected that to all-but-one; round 10 found the second. One sentence corrected twice, too broadly
+each time, is the argument for binding evidence to the blob hashes in [acceptance](acceptance.md) rather
+than to prose about commits. `npm run record:check` enforces part of that.
 
 **What `record:check` does and does not guarantee**, stated here rather than in a commit message, because
 an earlier claim that this paragraph existed was itself false — it had been written only into the commit
 text. It checks five mechanical things: that a cited commit is an ancestor of HEAD or marked pre-squash;
 that a `| path | hash |` binding matches `git rev-parse HEAD:path`; that a per-review table sums to the
-total the prose claims; that a scope table names no PR outside the range since the previous tag, and —
-while the release is still in flight — lists every PR inside it; and that the retrospective and the two
+total the prose claims; that a scope table, while the release is still in
+flight, names exactly the PRs merged since the previous tag; and that the retrospective and the two
 summaries account for the same review rounds — **in both directions**, since round 7 found a round
 recorded in the retrospective and missing from both summaries, which the original one-directional check
 could not see.
@@ -40,6 +42,14 @@ cannot resolve locally rather than reporting it. Round 6 found three things it c
 a second unreachable check inside the tool itself. `tests/record-check.test.ts` now tampers with one
 input per check and asserts the specific message it should produce, because two of these checks shipped
 unable to fail.
+
+**What "mutation-verified" means here, exactly**, because the commit messages of this release say it
+loosely: each of the five check *calls* was commented out in turn and at least one case failed, and the
+named behaviours added during review — the main freeze, both of its ref arms, the skip announced on a
+failing run, the freeze preceding the empty-range guard, and comparing every claimed total rather than
+the first — were each disabled in turn and each failed its own case. It does **not** mean every branch
+inside those five functions is covered; round 10 showed two error paths that can be deleted with the
+suite green. The claim is about the calls and the named behaviours, and nothing wider.
 
 ## Round 1 — pre-squash branch commit `f7ab93c`, code `b65b07e` — changes-required, 3 blocking
 

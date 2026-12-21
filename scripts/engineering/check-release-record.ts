@@ -133,12 +133,15 @@ function checkPullRequests(file: string, text: string) {
   catch { note(file, 'has a scope table but no reachable tag to measure it against'); return }
   const merged = new Set([...git('log', '--oneline', `${previous}..HEAD`).matchAll(/\(#(\d+)\)/g)].map(m => m[1]))
   const listed = new Set([...text.matchAll(/^\|\s*#(\d+)\b/gm)].map(m => m[1]))
+  // The freeze comes FIRST, before any guard that can report. On main the range is no longer this
+  // release's scope in either direction: it holds whatever merged after it, and when the release arrived
+  // as a merge commit — whose subject is `Merge pull request #N from ...`, not `(#N)` — it may hold no PR
+  // numbers at all, so the empty-set guard below would report "no PRs were found" on a correct record and
+  // print no skip while doing it. An earlier version ran this check second and kept the listed-direction
+  // live on main; both were wrong for the same reason.
+  if (onMain()) { skipped.push(`${file}: scope table NOT measured — HEAD is on main, where ${previous}..HEAD is no longer this release's scope`); return }
   if (!merged.size) { note(file, `has a scope table but no PRs were found in ${previous}..HEAD to check it against`); return }
-  // Every PR in range must be listed — but only while the release can still be edited. See onMain.
-  if (onMain()) skipped.push(`${file}: scope table NOT measured for omissions — HEAD is on main, where ${previous}..HEAD also contains merges made after this release`)
-  else for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
-  // The other direction stays live everywhere: a PR listed in the table merged before the release, so it
-  // is in range on main too, and a row naming something outside the range is wrong wherever it is read.
+  for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
   for (const pr of listed) if (!merged.has(pr)) note(file, `lists PR #${pr}, which is not in ${previous}..HEAD`)
 }
 
