@@ -34,9 +34,17 @@ foreign-currency entry did not exist at all. It does; it shipped in v0.17.0. The
 the candidate, and its adversarial verifiers then refuted **41 of 180 claims**, including a proposed fix
 that `style.css` would have hidden on the one device that has the problem.
 
-Two rules came out of that and are in the [work queue](backlog.md): check `git rev-parse HEAD` before
-trusting any file:line, and treat a claim of absence as the expensive one, because a plan gets written
-on it.
+The roadmap written from that audit was then verified in turn, and **ten of its own claims did not
+survive** — including two that inverted a meaning: it said the update check does not use the
+service-worker API when the apply path does, and it said `currencySymbol` crashes on an unknown currency
+when it silently renders `undefined`. Both are corrected in the [work queue](backlog.md), which also
+records that it paired two different amounts (`€30.10` and `50,00 €`) as if they were one, taken from
+two different tests.
+
+Three rules came out of that, and they are in the work queue: check `git rev-parse HEAD` before trusting
+any file:line; treat a claim of absence as the expensive one, because a plan gets written on it; and do
+not restate a finding you have not opened the file for yourself — a summary of a summary is where the
+inversions came from.
 
 ## Open, and where it is tracked
 
