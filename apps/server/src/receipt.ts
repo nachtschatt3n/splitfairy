@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {z} from 'zod';
 import {money,type Currency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
+import {canTurn,estimateTilt,MAX_PIXELS} from './deskew.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
  const cents=Math.round(n*100);
@@ -108,8 +109,21 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
 export const receiptPage=(dataDir:string,tripId:string,receiptId:string,n:number)=>join(dataDir,'receipts',tripId,n<=1?`${receiptId}.jpg`:`${receiptId}.p${n}.jpg`);
 export const MAX_RECEIPT_PAGES=8;
 
-/** Greyscale, stretched contrast and a little sharpening help the model read phone photos; the stored photo is untouched. */
-async function forModel(image:Buffer){try{return await sharp(image).rotate().grayscale().normalize().sharpen({sigma:1}).jpeg({quality:90}).toBuffer();}catch{return image;}}
+/** Greyscale, stretched contrast and a little sharpening help the model read phone photos, and turning
+ *  the print level keeps each price on its label's line. The stored photo is untouched. */
+async function forModel(image:Buffer){
+ try{
+  const grey=sharp(image,{limitInputPixels:MAX_PIXELS}).rotate().grayscale().normalize();
+  const tilt=await estimateTilt(image);
+  if(tilt){
+   // Two passes, so the white corners added by turning do not count towards the contrast stretch.
+   const {data,info}=await grey.clone().raw().toBuffer({resolveWithObject:true});
+   if(canTurn(info.width,info.height,tilt))return await sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}})
+    .rotate(-tilt,{background:'#fff'}).grayscale().sharpen({sigma:1}).jpeg({quality:90}).toBuffer();
+  }
+  return await grey.sharpen({sigma:1}).jpeg({quality:90}).toBuffer();
+ }catch{return image;}
+}
 
 export async function processReceipt(store:Store,dataDir:string,url:string,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
  const load=()=>{
@@ -125,7 +139,9 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
  };
  try{
   const pages=start.receipt.pages??1;
-  const image=await Promise.all(Array.from({length:pages},async(_,i)=>forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,i+1)))));
+  // One page at a time: eight decoded photos at once is memory a small server may not have.
+  const image:Buffer[]=[];
+  for(let page=1;page<=pages;page++)image.push(await forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,page))));
   let parsed=await ask(url,model,image,fetcher);
   // Items that do not add up to the total usually mean a misread line: one self-check, kept only if it is closer.
   if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}
