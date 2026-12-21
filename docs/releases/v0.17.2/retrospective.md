@@ -120,10 +120,17 @@ Two things follow, both fixed here rather than noted:
   ancestry and scope checks something real to measure, and the fixture now sets its own identity and
   says plainly what is missing instead of failing with `fatal: Needed a single revision`.
 
-This is the fifth and sixth macOS/CI divergence this release, after `flock`, `sha256sum`, `/bin/bash`
-3.2 and `/private/var` — four, so these are five and six. An earlier version of this sentence said
-"fourth and fifth", contradicting the four antecedents it names in the same breath. That is the fourth
-miscounted tally in this record. The lesson is not "check the environment" — it is that **a local green is
+The record no longer numbers these. Six have been found in this release — `flock`, `sha256sum`,
+`/bin/bash` 3.2, `/private/var`, the fixture's git identity and its tags — and a seventh came after this
+section was first written: the fixture assumed `refs/remotes/origin/main` existed, which is true of a
+developer's clone and false of a clone of CI's branchless checkout. An earlier version of this sentence
+numbered them and got the arithmetic wrong, which is the only reason the numbering is gone.
+
+The three fixture divergences share one cause worth naming, since the environment list keeps growing and
+the lesson does not: **a test that drives git inherits the developer's git**, and every assumption it
+makes about identity, refs or history is invisible until a machine that lacks them runs it. The
+reproductions are in the commit messages, each done by removing the thing locally rather than by reading
+CI's log and guessing. The lesson is not "check the environment" — it is that **a local green is
 evidence about one machine**, and every gate quoted in a record has to name which machine produced it.
 
 ## What was decided rather than discovered

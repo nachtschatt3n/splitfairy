@@ -112,7 +112,7 @@ describe.skipIf(noFlock)('check-release-record', () => {
     expect(output).toContain('omits PR #98');
   });
 
-  it('does not measure the scope table for omissions on main, and says that it did not', () => {
+  it.each(['refs/remotes/origin/main', 'refs/heads/main'])('does not measure the scope table for omissions on main (%s), and says that it did not', ref => {
     // The pair of the case above: the SAME omission, on main, must not be reported — and the skip must be
     // announced, because a check that goes quiet is indistinguishable from one that passed.
     //
@@ -122,8 +122,18 @@ describe.skipIf(noFlock)('check-release-record', () => {
     // match; review showed that anchor was wrong three ways — it deleted from the set both directions
     // read, emptied it for a single-PR release, and lapsed one commit after the merge — so the fix and
     // its test were replaced rather than patched.
-    const ref = 'refs/remotes/origin/main';
-    const before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8' }).trim();
+    //
+    // The ref has to be CREATED, not assumed: a clone copies refs/heads/*, and CI's checkout is a
+    // detached HEAD with no local branches, so the clone has no origin/main at all. Assuming it was
+    // there passed locally and failed in CI — the third time this fixture has assumed a developer's
+    // machine, after the git identity and the tags.
+    //
+    // Both arms of onMain are exercised, because a checkout of main has refs/heads/main where CI's
+    // workspace has refs/remotes/origin/main, and a one-armed check would have shipped covering only
+    // whichever environment the author happened to run in.
+    let before = '';
+    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+    catch { /* absent, as in CI; removed again below instead of restored */ }
     try {
       execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
       edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
@@ -132,7 +142,8 @@ describe.skipIf(noFlock)('check-release-record', () => {
       expect(output).not.toContain('omits PR #98');
     } finally {
       restore('plan.md');
-      execFileSync('git', ['-C', work, 'update-ref', ref, before]);
+      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
+      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
     }
   });
 

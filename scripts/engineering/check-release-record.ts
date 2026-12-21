@@ -35,7 +35,10 @@ const skipped: string[] = []
  * Unresolvable `origin/main` reads as in-flight, so the check runs. Failing closed is the right default
  * for a gate: a missing ref must not be a way to switch it off.
  */
-const onMain = () => { try { git('merge-base', '--is-ancestor', 'HEAD', 'origin/main'); return true } catch { return false } }
+const onMain = () => ['refs/remotes/origin/main', 'refs/heads/main'].some(ref => {
+  try { git('rev-parse', '--verify', ref) } catch { return false }
+  try { git('merge-base', '--is-ancestor', 'HEAD', ref); return true } catch { return false }
+})
 
 /**
  * Hex that is plausibly a git commit reference. Deliberately narrow, because the first version of this
