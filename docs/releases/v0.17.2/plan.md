@@ -9,26 +9,42 @@ report an error — it reported a falsehood about money.
 
 Two causes, both ours, measured on that trip at version 53:
 
-| | bytes | the `trip.expenses` array begins at |
-|---|---|---|
-| before — pretty-printed, every section | 37,528 | byte 18,834 — **50.2%** |
-| after — compact, activity omitted | 18,353 (−51%) | byte 1,845 — 10.1% |
-| after — `sections:["expenses","families","people"]` | 6,802 (−82%) | byte 766 — 11.3% |
+| what is measured | result |
+|---|---|
+| pretty-printed, every section — what v0.17.1 serves | **37,528 bytes**, the `trip.expenses` array at byte **18,834 (50.2%)** |
+| the same content, compact | 23,669 bytes, array at byte 12,348 — **compactness alone −37%** |
+| the activity log inside that | 5,688 bytes, **24%** of the compact payload, now omitted unless asked for |
 
-Measured on trip version 53 with a fixed-length placeholder for the host, so the three rows are
-comparable. The offset is of the **`"expenses": [` array inside `"trip"`**, found with a
-whitespace-tolerant match: a literal `indexOf('"expenses":[')` finds nothing in pretty-printed output
-(which writes `"expenses": [`) and returns −1, and an earlier draft of both this table and the
-regression test reported a plausible small offset from exactly that mistake. The honest headline is
-that the array moves from byte 18,834 to byte 1,845 — a tenth of the way in, in a payload less than
-half the size — not that it moves to the front; `summary` (373 bytes), `role` and `url` are what
-occupy the front.
+Those three involve no re-implementation of anything: they serialise one real object two ways and
+measure a slice of it. The ordering half cannot be measured that way without re-implementing
+`tripView`, and a re-implementation is exactly what produced a wrong number in the first draft of this
+table — it replicated the pre-fix section selection, reporting the filtered call's array at byte 766
+when the shipped code puts it *later*, not earlier. So ordering is measured through the **real server**
+on a fixture trip instead:
+
+| real `get_trip`, fixture trip | bytes | `trip.expenses` array at |
+|---|---|---|
+| default | 7,341 | byte 896 — 12.2% |
+| `sections:["expenses","families","people"]` | 2,375 (−68%) | byte 1,041 — 43.8% |
+| every section including the activity log | 10,115 | byte 1,042 — 10.3% |
+
+The filtered row is the counter-intuitive one and worth stating plainly: asking for fewer sections
+makes the payload much smaller but puts `expenses` slightly **later** in it, because `summary` grows by
+`sectionsIncluded` and a longer `omitted` list. Smaller still wins for a truncating client; "earlier"
+is not what the filter buys.
+
+Production rows are trip version 53, with a fixed-length placeholder for the host. Offsets are of the
+`"expenses": [` array **inside** `"trip"`, matched tolerant of whitespace — a literal
+`indexOf('"expenses":[')` finds nothing in pretty-printed output and returns −1, which an earlier draft
+turned into a plausible-looking small number. `summary` is 365–373 bytes depending on the trip, and it,
+`role` and `url` are what occupy the front.
 
 1. **Key order.** A truncating client loses the end of a result, so key order decides what reaches the
    model. `expenses` sat behind events, shopping, gear, transport and stays — 7.5 KB after `events`.
    Money now comes first; the itinerary is what gets cut.
-2. **Pretty-printing.** `JSON.stringify(value,null,2)` spent 59% on indentation no one reads, out of
-   the budget that decides whether the caller reaches the end of the answer.
+2. **Pretty-printing.** `JSON.stringify(value,null,2)` added 59% on top of the compact size — 37% of what
+   was actually sent — in indentation no one reads, out of the budget that decides whether the caller
+   reaches the end of the answer.
 
 Added with them: a 373-byte `summary` leading every result (per-section counts, posted expense total,
 `omitted`); an optional `sections` argument; the activity log omitted unless asked for; `id` accepted
@@ -47,8 +63,8 @@ widened deliberately and reviewed as widened, rather than described as narrow.
 
 ```
 git diff --stat v0.17.1..v0.17.2 -- apps/ packages/
- apps/server/src/mcp.ts | 58 ++++++++++++++++++---------
- 1 file changed, 52 insertions(+), 6 deletions(-)
+ apps/server/src/mcp.ts | 71 +++++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 65 insertions(+), 6 deletions(-)
 ```
 
 The rest is tests, release records, developer tooling and the assistant skill. The Dockerfile's runtime
@@ -57,8 +73,9 @@ the compiled `/flock` and `/data`. `dist/server/scripts/` holds just `backup.js`
 `signin-code.js` — all unchanged — and `scripts/engineering/*` never ships.
 
 `package.json` is in the image and PR #93 did change it, so "one file" needed qualifying: the change is
-four `release:*` entries removed and `receipts:score` added under `"scripts"`, with `dependencies`,
-`overrides` and `"type"` untouched. The distroless runtime has no `npm`, so nothing reads those
+**five** `"scripts"` entries removed — the four `release:*` ones in PR #93 and `metrics:collect` in
+the review fixes, which had pointed at a file PR #93 deleted — and `receipts:score` added.
+`dependencies` and `"type"` are untouched; `overrides` changed only by the glob bump below. The distroless runtime has no `npm`, so nothing reads those
 entries; it is a real file in the image with no reachable effect.
 
 | PR | Lands in the image? |
@@ -68,16 +85,22 @@ entries; it is a real file in the image with no reachable effect.
 | #94 local suite matches CI, Playwright worker cap | no — tests and tooling |
 | #95 v0.17.3 iPhone Duo plan | no — docs |
 | #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` |
-| #91 non-major dependency batch | **yes** — 75 packages changed version, **16 of them production** |
+| #91 non-major dependency batch | **yes** — 78 package instances changed version, **19 reaching runtime**, and `package.json`'s `overrides` |
+| review fixes, this branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
 
-The dependency half is the larger surface by far. The production packages that move are `fastify`,
+The dependency half is the larger surface by far, and the count above is a correction: an earlier
+draft said 75 and 16, having compared only keys present in both lockfiles and so missed `glob`,
+`minimatch` and `path-scurry`, which hoisted out of `@fastify/static`'s subtree and appear as removals
+plus additions. The production packages that move are `fastify`,
 `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/send`, `@fastify/static`,
 `@modelcontextprotocol/sdk`, `react`, `react-dom`, `dexie`, `nodemailer`, `lucide-react`,
 `@fontsource/dm-sans`, `@fontsource/outfit`, `@isaacs/nonrecursive-glob-match`, `fastify/semver` and
-`@types/react`, all patch or minor. Three of them matter more than their version numbers suggest:
+`@types/react`, plus the three hoisted ones, all patch or minor. Three of them matter more than their version numbers suggest:
 `@fastify/cookie` and `@fastify/rate-limit` sit on the session and abuse-control paths, and
 `@modelcontextprotocol/sdk` is the library the change in this release runs on. They are reviewed as a
-supply-chain change, not waved through as "a lockfile bump".
+supply-chain change, not waved through as "a lockfile bump" — see [acceptance](acceptance.md), which
+also records one inconsistency this release ships knowingly and why fixing it here would have been
+worse than carrying it.
 
 No schema, no API routes, no authorization, no money path, no migration. The ledger, the split editor
 and every currency calculation are untouched. The one behaviour change visible to an existing caller

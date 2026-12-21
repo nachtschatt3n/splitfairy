@@ -9,8 +9,10 @@ It is bound instead to **git object hashes**, which anyone can verify with `git 
 
 | Object | `git rev-parse HEAD:<path>` |
 |---|---|
-| `apps/server/src/mcp.ts` | `545bb9b210445201d840bb18e979370fcb052716` |
-| `tests/mcp.test.ts` | `40d49a49ab6022debe3cbd6a667c1fc920269a1d` |
+| `apps/server/src/mcp.ts` | `8357d84ddf340a93db6b710dcbb05574723d5f0c` |
+| `tests/mcp.test.ts` | `2bf4e82101b0f81a5c389f09a91878395438511a` |
+| `package.json` | `237cc7215b1247c77d52e73dc87c0571f82b625f` |
+| `package-lock.json` | `e0257fab6bf4383e9365a2f06c9654d363d6e8f9` (identical to `main`) |
 
 The commit and image digest that actually shipped are recorded in [metrics](metrics.json) after the
 tag, which is the only point at which they are knowable.
@@ -43,15 +45,31 @@ necessarily runs on the shipped tree before promotion; this record does not clai
 
 ## The defect, reproduced and measured
 
-| | bytes | the `trip.expenses` array begins at |
-|---|---|---|
-| before | 37,528 | byte 18,834 — 50.2% |
-| after, default | 18,353 (−51%) | byte 1,845 — 10.1% |
-| after, `sections:["expenses","families","people"]` | 6,802 (−82%) | byte 766 — 11.3% |
+| what is measured | result |
+|---|---|
+| pretty-printed, every section — what v0.17.1 serves | **37,528 bytes**, the `trip.expenses` array at byte **18,834 (50.2%)** |
+| the same content, compact | 23,669 bytes, array at byte 12,348 — **compactness alone −37%** |
+| the activity log inside that | 5,688 bytes, **24%** of the compact payload, now omitted unless asked for |
 
-Offsets are of the `"expenses": [` array **inside** `"trip"`, matched tolerant of whitespace: a literal
-`indexOf('"expenses":[')` finds nothing in pretty-printed output and returns −1, which an earlier draft
-of both this table and the regression test turned into a plausible-looking small number.
+Those three involve no re-implementation of anything: they serialise one real object two ways and
+measure a slice of it. The ordering half cannot be measured that way without re-implementing
+`tripView`, and a re-implementation is exactly what produced a wrong number in the first draft of this
+table — it replicated the pre-fix section selection, reporting the filtered call's array at byte 766
+when the shipped code puts it *later*, not earlier. So ordering is measured through the **real server**
+on a fixture trip instead:
+
+| real `get_trip`, fixture trip | bytes | `trip.expenses` array at |
+|---|---|---|
+| default | 7,341 | byte 896 — 12.2% |
+| `sections:["expenses","families","people"]` | 2,375 (−68%) | byte 1,041 — 43.8% |
+| every section including the activity log | 10,115 | byte 1,042 — 10.3% |
+
+The filtered row is the counter-intuitive one and worth stating plainly: asking for fewer sections
+makes the payload much smaller but puts `expenses` slightly **later** in it, because `summary` grows by
+`sectionsIncluded` and a longer `omitted` list. Smaller still wins for a truncating client; "earlier"
+is not what the filter buys.
+
+
 
 ## Mutation evidence
 
@@ -79,17 +97,43 @@ something was the addition of `summary`, not the ordering it was meant to protec
 Two parts, and the second was not in the original plan for this release.
 
 **Runtime code.** `git diff --stat v0.17.1..HEAD -- apps/ packages/` is one file,
-`apps/server/src/mcp.ts`; 44 source files under `apps/` and `packages/` were compared and one differs.
+`apps/server/src/mcp.ts`; 44 TypeScript files under `apps/` and `packages/` were compared (45 including `style.css`) and one differs.
 `store.ts` and `model.ts` are byte-identical to v0.17.1. No schema, API route, authorization rule,
 money path or migration change.
 
 **Dependencies.** Renovate's non-major batch (PR #91) merged to `main` while this release was being
-prepared, so the shipped tree carries it. **75 packages changed version; 16 of them are production
-dependencies that reach `node_modules` in the image** — `fastify`, `@fastify/cookie`,
-`@fastify/rate-limit`, `@fastify/send`, `@fastify/static`, `@modelcontextprotocol/sdk`, `react`,
-`react-dom`, `dexie`, `nodemailer`, `lucide-react`, `@fontsource/dm-sans`, `@fontsource/outfit`,
-`@isaacs/nonrecursive-glob-match`, `fastify/semver` and `@types/react`. All are patch or minor. This is
-a supply-chain change and is reviewed as one; see [security summary](security-summary.md).
+prepared, so the shipped tree carries it. A release cut from `main` cannot exclude what is already on
+`main` without reverting it.
+
+**78 package instances changed version; 19 of them reach `node_modules` in the runtime image.** An
+earlier count said 75 and 16. It was wrong because it compared only keys present in *both* lockfiles,
+which made three production dependencies invisible: `glob` (15.0.3 → 15.0.8), `minimatch`
+(11.0.13 → 11.0.18) and `path-scurry` (4.1.1 → 4.1.4) **hoisted** out of
+`node_modules/@fastify/static/node_modules/` to the top level, so they appear as three removals plus
+three additions rather than in-place updates. All three sit on `@fastify/static`'s file-delivery path,
+and `glob` is the package the `overrides` block exists to pin.
+
+The 19: `fastify`, `@fastify/cookie`, `@fastify/rate-limit`, `@fastify/send`, `@fastify/static`,
+`@modelcontextprotocol/sdk`, `react`, `react-dom`, `dexie`, `nodemailer`, `lucide-react`,
+`@fontsource/dm-sans`, `@fontsource/outfit`, `@isaacs/nonrecursive-glob-match`, `fastify/semver`,
+`@types/react`, plus the three hoisted ones. All patch or minor. `csstype` also newly enters the
+runtime tree at an unchanged version, because `lucide-react` added an optional peer dependency on
+`@types/react` and `npm prune --omit=dev` keeps `devOptional` entries.
+
+`package.json`'s **`overrides` block did change** — `glob` 15.0.3 → 15.0.8 under both `@fastify/static`
+and `workbox-build`. An earlier draft of this record said `overrides` was untouched. It was not, and
+the override exists for a security reason, which makes the claim worse than a typo.
+
+**A known inconsistency is being shipped, deliberately.** The `workbox-build` half of that override did
+not take: `package-lock.json` still pins `glob@15.0.3` and `minimatch@11.0.13` beneath
+`workbox-build`, so `npm ls glob` exits non-zero with `invalid: glob@15.0.3`. Verified here, not taken
+on trust. It is **not** fixed in this release, and the reason is measured rather than asserted:
+regenerating the lockfile resolves the override correctly but also bumps **182 packages, 40 of them
+reaching runtime**, including three majors (`set-cookie-parser` 2.7.2 → 4.1.1, `semver` 6.3.1 → 7.8.6,
+`real-require` 0.2.0 → 1.0.0) and one **downgrade** (`fast-uri` 4.2.4 → 3.1.9). Trading a dev-only
+lockfile inconsistency for forty runtime package changes in a patch release is the worse deal.
+`workbox-build` is build-time only and pruned before the runtime stage, so nothing in the image is
+affected. Queued as its own change.
 
 **The image also contains `package.json`** (`Dockerfile:25`), alongside `/app/dist`,
 `/app/node_modules`, `/usr/local/bin/node`, the compiled `/flock` and `/data`. `dist/server/scripts/`

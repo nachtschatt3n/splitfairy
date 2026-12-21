@@ -6,6 +6,20 @@ original failing question can be re-asked.
 
 Record defects and automate a regression for each reproducible failure. Recheck at the next release.
 
+**New from this release, and queued:** the `workbox-build` half of the `glob` override in
+`package.json` does not take — `package-lock.json` still pins `glob@15.0.3` and `minimatch@11.0.13`
+beneath it, and `npm ls glob` exits non-zero. Dev-only and pruned from the image, so nothing shipped is
+affected, and deliberately not fixed here because regenerating the lockfile bumps 182 packages, 40 of
+them runtime, including three majors and a downgrade. It needs a targeted change: dedupe
+`workbox-build` onto the top-level `glob` without re-resolving everything else, then confirm
+`npm ls glob` is clean.
+
+**Also from this release:** three measurements in the first drafts of this record were produced by
+re-implementing production logic in a throwaway script, and all three were wrong — the byte offset
+(replicated the pre-fix section ordering), the dependency count (compared only keys present in both
+lockfiles, missing three hoisted packages), and the serialisation figure. Measure by calling the real
+code, or by serialising the real object, and say which of the two a number came from.
+
 Carried in and still open, not bundled here because this release is one file of runtime change:
 
 - **Gate the trip-settings "Turn off" control for foreign entry outside MCP `add_expense`.** The
