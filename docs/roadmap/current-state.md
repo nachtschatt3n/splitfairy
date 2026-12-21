@@ -1,9 +1,37 @@
 # Current state
 
-Current milestone [v0.16.9](../releases/v0.16.9/plan.md) is in progress. Start with its [evidence](../releases/v0.16.9/acceptance.md) and [scorecard](scorecard.md). Compare git status and HEAD before resuming. No candidate is approved by this document.
+**Three releases have shipped since this document last said otherwise.** It claimed v0.16.9 was in
+progress while v0.16.9, v0.17.0 and v0.17.1 had all been tagged, promoted and read back in production.
+Treat a stale current-state file as the most expensive kind of documentation defect: it is the one a
+fresh agent reads first.
 
-The original assessment used c57c2ac. At baf4b8f metadata editing already keeps multiple payers and reopening the form resets refund mode. Keep regressions. Recheck participant invitations, reminders, stale requests, offline recovery and invalid settlement states. The US trip adds B13, one EUR or USD ledger per trip. Never reinterpret legacy EUR balances as USD.
+| | State |
+|---|---|
+| Latest released | **v0.17.1**, commit `158622ce`, image `sha256:fd8b57b4…`, running in production |
+| In progress | **v0.17.2** — `get_trip` survives a truncating client ([plan](../releases/v0.17.2/plan.md)) |
+| Next | **v0.17.3** — iPhone Duo outer display ([plan](../releases/v0.17.3/plan.md)) |
 
-Parallel implementation is on delivery/trip-ready. See [integration results and remaining travel risks](../releases/integration.md) and [all release records](../releases/README.md). The foundation gate remains open. Do not infer approval from completed features, candidate tags or passing local tests.
+Registry read-back on 2026-12-21 confirms the deployed digests for v0.17.0 and v0.17.1 match their
+release records exactly. v0.16.9's record had never been closed out; its digest is recorded from the
+registry rather than attested at release time, and is labelled as such.
 
-The [review TODO](review-todo.md) tracks independent sign-off and operational checks. All eight first-delivery regressions have local fixes. Read the [verification record](../testing/review-regressions.md) before selecting further work.
+No candidate is approved by this document. Do not infer approval from completed features, candidate
+tags or passing local tests. Compare git status and HEAD before resuming.
+
+## What the last three releases changed about the ledger
+
+v0.17.0 introduced one EUR **or** USD ledger per trip with foreign entry recorded alongside it.
+`total`, `payers`, `lines` and `allocations` are always trip-currency cents; `entryCurrency`,
+`entryTotal` and `entryRate` record only what was typed, and conversion happens exactly once, at save.
+Never reinterpret legacy EUR balances as USD. v0.17.1 extended the same rule to receipts, which are
+now read in the currency printed on them.
+
+## Open, and where it is tracked
+
+The [work queue](backlog.md) carries the open items with their lane IDs. The two that touch money or
+the ledger are **B21** (the trip-settings "Turn off" control does not gate foreign entry outside MCP
+`add_expense` — a control that does not control) and **D12** (deskew receipt images; measured, not
+guessed, by the photo tier of `npm run receipts:score`).
+
+The [review TODO](review-todo.md) tracks independent sign-off and operational checks. Read the
+[verification record](../testing/review-regressions.md) before selecting further work.
