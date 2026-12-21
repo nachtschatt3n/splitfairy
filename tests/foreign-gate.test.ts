@@ -126,6 +126,8 @@ describe('a foreign expense already recorded when the rate is turned off',()=>{
   const before=await find();
   await refuse(command('expense',expense({...reading,entryTotal:10000,version:before.version},9200),before.version));
   await refuse(command('expense',expense({...reading,entryTotal:7314,entryRate:1,version:before.version}),before.version));
+  // The rate alone, still converting 7950 to 7314: only comparing the rate itself can catch this one.
+  await refuse(command('expense',expense({...reading,entryRate:.920001,version:before.version}),before.version));
   expect(await find()).toEqual(before);
  });
  it('can be put into the trip currency, but not back again',async()=>{
