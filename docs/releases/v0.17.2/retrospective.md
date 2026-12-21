@@ -94,14 +94,16 @@ is possible before deployment, defer the number and say so.
 ## The gate ran, then the file changed
 
 `npm run record:check` was reported clean for the pre-squash branch commit `886417a` — not in that
-commit's own message, which never mentions the checker, but to the operator in the session that made it.
-It was not clean. That commit also changed `apps/server/src/mcp.ts`, and `acceptance.md` still bound the
+commit's own message, which discusses the checker at length but never claims it passed, but to the
+operator in the session that made it. It was not clean. That commit also changed `apps/server/src/mcp.ts`, and `acceptance.md` still bound the
 file to its previous blob. The check had been run **before** the last edit and never re-run, so a
 verification was quoted for a tree that no longer existed. CI caught it, which is the only reason it is
 not in the shipped record.
 
 The first version of this section, and the commit message of the fix, both said the stale claim was made
-*in that commit's own message*. It was not; it was said in chat. That is already pushed and is not
+*in that commit's own message*. It was said in chat; the message names `tests/record-check.test.ts`,
+`checkCommits` and `checkRoundsAgree`, so a first correction saying it "never mentions the checker" was
+wrong in the other direction and is itself corrected here. That is already pushed and is not
 being rewritten, so it is corrected here instead: a section about quoting a verification of the wrong
 tree opened by misquoting where the claim was made.
 

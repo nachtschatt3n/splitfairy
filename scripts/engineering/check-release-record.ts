@@ -16,6 +16,26 @@ import { join } from 'node:path'
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 const errors: string[] = []
 const note = (file: string, message: string) => errors.push(`${file}: ${message}`)
+/** Checks that deliberately did not run. Printed with the summary: a skip nobody sees is a silent pass. */
+const skipped: string[] = []
+
+/**
+ * True when HEAD is already on `main`. A scope table answers "what does this release contain", which is
+ * only answerable while the release is still in flight: once it has merged, `<tag>..HEAD` grows with
+ * every unrelated merge, and the table would be told to list PRs that are not part of the release. That
+ * stays wrong until the tag lands and `shipped()` exempts the record — which is exactly the window the
+ * release job runs in.
+ *
+ * Anchoring on HEAD's own subject was tried first and was wrong three ways, all found by review: it
+ * deleted from the set BOTH directions read, so a record that correctly listed HEAD's PR was reported
+ * as listing one out of range; it emptied the set entirely for a single-PR release, which then reported
+ * "no PRs were found"; and it lapsed on the very next commit to main, so the deadlock it was written for
+ * came back for the rest of the merge window.
+ *
+ * Unresolvable `origin/main` reads as in-flight, so the check runs. Failing closed is the right default
+ * for a gate: a missing ref must not be a way to switch it off.
+ */
+const onMain = () => { try { git('merge-base', '--is-ancestor', 'HEAD', 'origin/main'); return true } catch { return false } }
 
 /**
  * Hex that is plausibly a git commit reference. Deliberately narrow, because the first version of this
@@ -74,17 +94,24 @@ function checkBlobs(file: string, text: string) {
 let totalsClaimed = 0
 
 function checkFindingTotals(file: string, text: string) {
-  const claimed = text.match(/\*\*(\d+) blocking findings[^*]*\*\*/)
-  if (!claimed) return
-  totalsClaimed++
+  // matchAll, not match: with first-match-only a second and contradictory claim in the same file was
+  // never compared at all, while the summary line reported that the totals added up.
+  const claims = [...text.matchAll(/\*\*(\d+) blocking findings[^*]*\*\*/g)]
+  if (!claims.length) return
+  totalsClaimed += claims.length
   const counts: number[] = []
   for (const row of text.matchAll(/^\|\s*[^|]+\|([^|]+)\|/gm)) {
     const numbers = [...row[1].matchAll(/\d+/g)].map(n => Number(n[0]))
     if (numbers.length) counts.push(numbers[numbers.length - 1])
   }
-  if (counts.length < 3) { note(file, `claims ${claimed[1]} blocking findings but no per-review table was found to check it against`); return }
+  if (counts.length < 3) {
+    for (const claimed of claims) note(file, `claims ${claimed[1]} blocking findings but no per-review table was found to check it against`)
+    return
+  }
   const sum = counts.reduce((total, n) => total + n, 0)
-  if (sum !== Number(claimed[1])) note(file, `claims ${claimed[1]} blocking findings but its own table sums to ${sum} (rows: ${counts.join('+')})`)
+  for (const claimed of claims) {
+    if (sum !== Number(claimed[1])) note(file, `claims ${claimed[1]} blocking findings but its own table sums to ${sum} (rows: ${counts.join('+')})`)
+  }
 }
 
 /**
@@ -102,16 +129,13 @@ function checkPullRequests(file: string, text: string) {
   try { previous = git('describe', '--tags', '--abbrev=0', 'HEAD') }
   catch { note(file, 'has a scope table but no reachable tag to measure it against'); return }
   const merged = new Set([...git('log', '--oneline', `${previous}..HEAD`).matchAll(/\(#(\d+)\)/g)].map(m => m[1]))
-  // The PR that delivers a record is not part of the scope that record describes — it IS the record.
-  // A squash merge puts its number in HEAD's own subject, and the table cannot name it: on the branch
-  // that PR has not merged, so listing it trips the opposite direction of this same check, and omitting
-  // it trips this one the moment the merge lands. Without this exemption every release would turn main
-  // red in the window between its merge and its tag, which is exactly when the release job runs.
-  const ownPr = git('log', '-1', '--format=%s', 'HEAD').match(/\(#(\d+)\)\s*$/)?.[1]
-  if (ownPr) merged.delete(ownPr)
   const listed = new Set([...text.matchAll(/^\|\s*#(\d+)\b/gm)].map(m => m[1]))
   if (!merged.size) { note(file, `has a scope table but no PRs were found in ${previous}..HEAD to check it against`); return }
-  for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
+  // Every PR in range must be listed — but only while the release can still be edited. See onMain.
+  if (onMain()) skipped.push(`${file}: scope table NOT measured for omissions — HEAD is on main, where ${previous}..HEAD also contains merges made after this release`)
+  else for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
+  // The other direction stays live everywhere: a PR listed in the table merged before the release, so it
+  // is in range on main too, and a row naming something outside the range is wrong wherever it is read.
   for (const pr of listed) if (!merged.has(pr)) note(file, `lists PR #${pr}, which is not in ${previous}..HEAD`)
 }
 
@@ -184,8 +208,10 @@ for (const version of selected) {
   checkRoundsAgree(version)
 }
 
+const totals = totalsClaimed === 0
+  ? 'no record claims a findings total (nothing for that check to compare)'
+  : totalsClaimed === 1 ? '1 claimed findings total adds up' : `${totalsClaimed} claimed findings totals add up`
+// Skips print whether the run passed or failed: the one thing a gate must never do is go quiet.
+if (skipped.length) console.log(skipped.join('\n'))
 if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1 }
-else console.log(`${checked} release-record files checked across ${selected.length} unshipped release${selected.length === 1 ? '' : 's'}; commits ancestral, blob bindings current, ${
-  totalsClaimed === 0
-    ? 'no record claims a findings total (nothing for that check to compare)'
-    : `${totalsClaimed} claimed findings total${totalsClaimed === 1 ? '' : 's'} add up`}`)
+else console.log(`${checked} release-record files checked across ${selected.length} unshipped release${selected.length === 1 ? '' : 's'}; commits ancestral, blob bindings current, ${totals}`)

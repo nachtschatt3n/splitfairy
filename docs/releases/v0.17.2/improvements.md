@@ -40,6 +40,15 @@ The underlying mistake was mine and simpler: the gate was run, then the file it 
 same commit, and the stale result was quoted as current. **Re-run the record checks after the last edit,
 not before it** — and prefer a gate that runs in CI over one that runs in a shell.
 
+**Open, deliberately not fixed in this release:** `apps/server/src/mcp.ts`'s `SECTIONS` docblock still
+states the retracted defect story as fact — "It reported the trip had no expenses when it had four". The
+records retracted that in favour of the path-dependent account, so the shipped tree and its record
+disagree. It is an internal source comment that no agent or user ever reads, and correcting it would move
+the bound source blob a second time and break the `sed '19,29d'` equivalence proof the mutation table
+rests on, since the docblock sits outside the `ENTITY_GUIDE` literal. Fix it in the next release that
+touches that file for its own reasons. Found by round 9, out of that round's delta, and recorded rather
+than carried silently.
+
 **Open, and not resolvable from here:** `acceptance.md` reports the v0.17.1 payload as 37,528 bytes in
 one table and 37,493 in another, 35 apart, from two separate measurement runs of the same payload. The
 record now says that the gap is unexplained and that no conclusion rests on it, which is accurate but is
@@ -52,8 +61,11 @@ one wrong figure in this record's drafts.
 and only its own test can make it fire. The checker now says so in its output rather than printing
 "totals add up", which stops a dormant check from reading as a passing one — but a check that cannot fire
 on real data is still only a test fixture's property. Either a record should claim a total the table
-proves, or the check should be retired. Decide it at the next release rather than carrying a fifth
-check-that-cannot-fail.
+proves, or the check should be retired. Decide it at the next release rather than carrying another
+check that cannot fail. This record deliberately does not number that series: three of its members are
+checks inside the checker and one is the round 1 ordering regression test, the count has been stated
+inconsistently in a commit message and this file, and four tallies in this record have already been
+wrong. Describing them is enough.
 
 Carried in and still open, not bundled here because this release is one file of runtime change:
 

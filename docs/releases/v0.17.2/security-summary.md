@@ -3,17 +3,29 @@
 Independent reviewer: Antigravity CLI 1.6.1, `gemini-4-neon-high`, in an isolated clone with no
 network, no cluster access and no push.
 
-Round labels below name the branch commit each round actually reviewed. **Every one of them is a branch
-commit, so every one is pre-squash**: rounds 1 and 2 were squashed away when PRs #96 and #97 merged, and
-rounds 4 to 7 go the same way when this release's own PR squash-merges. They are not resolvable from
-`main` afterwards; the durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
+Round labels below name the commit each round actually reviewed. **Rounds 1, 2 and 4 to 7 name branch
+commits and are therefore pre-squash**: 1 and 2 were squashed away when PRs #96 and #97 merged, and 4 to
+7 go the same way when this release's own PR squash-merges, after which none of them resolves from
+`main`. **Round 3 is not one of them** — `e5f9b464` is a main commit, the squash merge of PR #97, and it
+stays resolvable; it carries no pre-squash label for that reason. An earlier version of this paragraph
+claimed every anchor was a branch commit, which was false of exactly that one. The durable binding for
+all of them is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
 
 **What `record:check` does and does not guarantee**, stated here rather than in a commit message, because
 an earlier claim that this paragraph existed was itself false — it had been written only into the commit
 text. It checks five mechanical things: that a cited commit is an ancestor of HEAD or marked pre-squash;
 that a `| path | hash |` binding matches `git rev-parse HEAD:path`; that a per-review table sums to the
-total the prose claims; that a scope table lists exactly the PRs merged since the previous tag; and that
-the retrospective accounts for every review round the summaries record.
+total the prose claims; that a scope table names no PR outside the range since the previous tag, and —
+while the release is still in flight — lists every PR inside it; and that the retrospective and the two
+summaries account for the same review rounds, **in both directions**, since round 7 found a round
+recorded in the retrospective and missing from both summaries.
+
+Two of those five are **narrower than they look**. `checkFindingTotals` is dormant: no record in the tree
+claims a `**N blocking findings**` total any more, so it returns before comparing anything on all 56
+files, and the checker now says so in its output instead of reporting that totals add up. And the
+omissions half of the scope check does not run once the release is on `main`, because the range then also
+contains merges made after the release; the checker prints that it did not measure it. Round 9 proved
+both the need for that and the wrongness of the first attempt at it.
 
 It does **not** verify any measured number, any prose claim, any line number, or the substance of any
 narrative. It cannot see a citation that resolves to the wrong line, and it silently ignores a hash it

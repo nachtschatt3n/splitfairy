@@ -112,25 +112,39 @@ describe.skipIf(noFlock)('check-release-record', () => {
     expect(output).toContain('omits PR #98');
   });
 
-  it('does not demand the PR that delivers the record itself', () => {
-    // A squash merge puts the release PR's number in HEAD's own subject, so checkPullRequests sees it as
-    // merged-since-the-tag and would demand the scope table list it. The table cannot: on the branch that
-    // PR has not merged, and listing it trips the opposite direction of the same check. Simulated here by
-    // committing a subject in the shape a squash merge produces. Without the exemption this case reports
-    // `omits PR #101` and run() throws.
-    const before = execFileSync('git', ['-C', work, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  it('does not measure the scope table for omissions on main, and says that it did not', () => {
+    // The pair of the case above: the SAME omission, on main, must not be reported — and the skip must be
+    // announced, because a check that goes quiet is indistinguishable from one that passed.
+    //
+    // Being on main is simulated by pointing the clone's own origin/main at HEAD. No commit and no tree
+    // change, so nothing else the records are judged against can move underneath the case. The first
+    // version of this fix anchored on HEAD's subject and this case committed a squash-shaped subject to
+    // match; review showed that anchor was wrong three ways — it deleted from the set both directions
+    // read, emptied it for a single-PR release, and lapsed one commit after the merge — so the fix and
+    // its test were replaced rather than patched.
+    const ref = 'refs/remotes/origin/main';
+    const before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8' }).trim();
     try {
-      execFileSync('git', ['-C', work, 'commit', '--allow-empty', '--quiet', '-m',
-        'v0.17.2: get_trip survives a truncating client (#101)'], { stdio: ['ignore', 'pipe', 'ignore'] });
-      expect(run().output).toContain('commits ancestral');
+      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
+      edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
+      const output = run().output;
+      expect(output).toContain('scope table NOT measured for omissions');
+      expect(output).not.toContain('omits PR #98');
     } finally {
-      // reset --hard reverts the tracked records to the commit, undoing beforeAll's working-tree copies,
-      // so both have to go back in. Restoring only HEAD would leave every later case judging the
-      // committed records instead of the ones about to be committed.
-      execFileSync('git', ['-C', work, 'reset', '--hard', '--quiet', before], { stdio: ['ignore', 'pipe', 'ignore'] });
-      cpSync(join(repo, script), join(work, script));
-      cpSync(join(repo, release), join(work, release), { recursive: true });
+      restore('plan.md');
+      execFileSync('git', ['-C', work, 'update-ref', ref, before]);
     }
+  });
+
+  it('compares every findings total a record claims, not just the first', () => {
+    // `text.match` is first-match-only, so a second and contradictory claim in the same file was never
+    // compared while the summary line said the totals added up. Both claims must now be reported.
+    edit('retrospective.md', text => text.replace(/^## What the reviews cost[^\n]*$/m,
+      '## What the reviews cost\n\nThere were **999 blocking findings**, or possibly **998 blocking findings**.'));
+    const output = runExpectingFailure();
+    restore('retrospective.md');
+    expect(output).toContain('claims 999 blocking findings');
+    expect(output).toContain('claims 998 blocking findings');
   });
 
   it('reports a review round the retrospective does not account for', () => {
