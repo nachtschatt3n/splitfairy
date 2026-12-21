@@ -18,7 +18,7 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 | MCP tool | What it does |
 |---|---|
 | `list_trips` | Trips you belong to, with ids and links |
-| `get_trip` | Trip data visible to your account, including currency and your role. Read ids from here. |
+| `get_trip` | Trip data visible to your account, including currency and your role. Read ids from here. Leads with a `summary` (per-section counts, posted expense total, `omitted`). Pass `sections` to fetch only part of it. |
 | `create_trip` / `update_trip` / `delete_trip` | Trip name, dates, theme and archive status. Choose `EUR` or `USD` at creation. Deletion requires `confirm: true`. |
 | `save_item` | Create (no `id`) or partially update (with `id`) a family, person, event, shopping, gear, transport, stay, leg, expense or payment |
 | `delete_item` | Remove an item; expenses are voided instead (restorable) |
@@ -29,18 +29,20 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 ## Working rules
 
 1. Start with `list_trips`, pick the trip (ask if several match), then `get_trip` once to learn ids of families, people, plans and vehicles. Refer to people and families by name when talking to the user.
-2. Read the trip currency first. For `add_expense`, give the amount in exactly one of `amount_eur` or `amount_usd`. The trip's own currency always works. The other one works when the organizer has set a rate for the trip, and is converted once on save: the reply then reports what was paid and the rate used, while the ledger stays in the trip currency. Without a trip rate the other currency is refused, so ask the organizer to set one rather than converting the amount yourself. These fields and exact or adjustment split values use whole currency units and decimals. REST ledger amounts use integer cents. Refunds are negative.
-3. Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). A stay's `to` is the check-out day.
-4. Before deleting, voiding, archiving or changing someone else's expense, say what will happen and get a yes. Voided expenses can be restored by saving `status: "posted"`.
-5. Viewers have read-only access. Organizers manage trip settings, invitations and roles. Members can change their own expenses. On a 403, stop that operation and check the account’s trip access with the organizer.
-6. After changes, give the user the app link to check, e.g. `/trips/<id>/spend`.
-7. Respect family visibility for packing items. Before settling, ask the group to sync their devices and check outstanding receipts. Record repayments after families make them. An outstanding balance prevents archiving.
+2. **Trust `summary.counts`, never the absence of a key.** A whole trip runs to tens of kilobytes and some clients truncate long tool results. A section that is missing was not requested or did not survive the cut — it is **not** empty. If `summary.counts.expenses` is 4, the trip has four expenses whether or not you can see them, so say so and fetch them rather than reporting none. For a money question ask for only what you need: `get_trip {trip_id, sections:["expenses","families","people"]}`. `summary` itself is a few hundred bytes and always arrives first.
+3. Read the trip currency first. For `add_expense`, give the amount in exactly one of `amount_eur` or `amount_usd`. The trip's own currency always works. The other one works when the organizer has set a rate for the trip, and is converted once on save: the reply then reports what was paid and the rate used, while the ledger stays in the trip currency. Without a trip rate the other currency is refused, so ask the organizer to set one rather than converting the amount yourself. **Never convert currency yourself and never quote a rate from elsewhere** — the organizer's rate is the one their bank actually charged. An expense has **no `currency` field**: a foreign one carries `entryCurrency`, `entryTotal` and `entryRate` recording what was typed, while `total`, `payers`, `lines` and `allocations` are always trip currency. These fields and exact or adjustment split values use whole currency units and decimals. REST ledger amounts use integer cents. Refunds are negative.
+4. Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). A stay's `to` is the check-out day.
+5. Before deleting, voiding, archiving or changing someone else's expense, say what will happen and get a yes. Voided expenses can be restored by saving `status: "posted"`.
+6. Viewers have read-only access. Organizers manage trip settings, invitations and roles. Members can change their own expenses. On a 403, stop that operation and check the account’s trip access with the organizer.
+7. After changes, give the user the app link to check, e.g. `/trips/<id>/spend`.
+8. Respect family visibility for packing items. Before settling, ask the group to sync their devices and check outstanding receipts. Record repayments after families make them. An outstanding balance prevents archiving.
 
 ## Common tasks (MCP)
 
 - "Add dinner at Tasca do Chico on Friday for the Uhls": `save_item` entity `event` `{title, date, time, kind:"restaurant", address, participants:[{id, weight}]}`; later `add_expense` with `plan_id` for the bill.
 - "Mathias paid 84 € for the boat, split 50/30/20": `add_expense {title:"Boat", amount_eur:84, paid_by:"Uhl", split:{mode:"percent", values:{"Mathias":50,"Andrea":30,"Will":20}}}`.
 - "Put the travel cot in the Weber plane, then the Silva car": `save_item` entity `gear` `{id, route:[planeId, carId]}`.
+- "Who paid for the hotel?": read the **expenses** list. A stay's `expenseId` is an optional link and is usually `null`; `null` means no expense is linked to it, **not** that the stay is unpaid.
 - "The Moncriefs arrive at the house on Sunday at 18:00": `save_item` entity `stay` `{id, schedule:[…existing, {familyId, arriveDate, arriveTime}]}` (send the whole list; the booking link goes in `url`). Stay documents are uploaded in the app.
 - "Who owes whom?": `get_balances`.
 
@@ -56,4 +58,4 @@ curl -s -H "$AUTH" -H 'content-type: application/json' -X POST "$API/trips" -d '
 
 Every change to a trip is one command: `POST $API/trips/$TRIP/commands` with
 `{"mutationId":"<new uuid>","entity":"<entity>","action":"save"|"delete","expectedVersion":<current item version, 0 when new>,"value":{...full item, "version":<same>}}`.
-Entities include `family, person, event, shopping, gear, transport, stay, leg, expense, payment, trip`. Read the current item from `GET /trips/$TRIP` and send the full updated value. If the connection drops before you receive a reply, retry the same request with the same mutation ID. On a 409, re-read and review the current and proposed values before sending a new command. Expense payer and split totals must reconcile to `total` in cents. Prefer MCP `add_expense` or use the shape of an existing expense. Read prior versions at `GET /trips/$TRIP/expenses/$EXPENSE/revisions`.
+Entities include `family, person, event, shopping, gear, transport, stay, leg, expense, payment, trip`. Read the current item from `GET /trips/$TRIP` and send the full updated value. If the connection drops before you receive a reply, retry the same request with the same mutation ID. On a 409, re-read and review the current and proposed values before sending a new command. Expense payer and split totals must reconcile to `total` in cents. **Use MCP `add_expense` for expenses** — building the command body by hand means supplying `value.id`, a `category` from `food|activity|transport|stay|other`, `payers[].familyId`, and `lines[].splits[].weights[]` as objects with their own `id`, and getting any of them wrong returns one error at a time. `add_expense` takes a title, an amount and a split and does the rest. Read prior versions at `GET /trips/$TRIP/expenses/$EXPENSE/revisions`.

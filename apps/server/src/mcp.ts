@@ -23,13 +23,50 @@ const ENTITY_GUIDE=`Entities (fields; ids are strings, dates YYYY-MM-DD, times H
 - shopping {text, eventId|null, buyerId|null (the family that buys it; null = anyone), done:boolean}
 - gear {text, familyId|null, quantity, note?, packed:boolean, route:[transportId,…], visibility: everyone|family} (family = only that family sees it; only for your own family)
 - transport {name, kind: car|plane|train|bus|other, familyId|null, note?}
-- stay {name, address?, url? (booking link), from, to (check-out day), checkIn?, checkOut?, note?, guests:[{id:personId, weight}], schedule:[{id, familyId|null, personId|null, arriveDate?, arriveTime?, departDate?, departTime?}] (own arrival/departure per family or person; empty dates = the stay's), expenseId|null}
+- stay {name, address?, url? (booking link), from, to (check-out day), checkIn?, checkOut?, note?, guests:[{id:personId, weight}], schedule:[{id, familyId|null, personId|null, arriveDate?, arriveTime?, departDate?, departTime?}] (own arrival/departure per family or person; empty dates = the stay's), expenseId|null (an optional link to the expense that paid for it; null means no expense is linked, NOT that the stay is unpaid — the cost may be recorded as its own expense, so check the expenses list before saying anything about who paid)}
 - leg {transportId, from, to, departDate, departTime?, arriveDate, arriveTime?, people:[personId], note?, flightNo?}
-- expense: use add_expense to create; save_item for simple edits (title, date, category, notes, status: posted|void)
+- expense: use add_expense to create; save_item for simple edits (title, date, category, notes, status: posted|void). "total", "payers", "lines" and "allocations" are ALWAYS in the trip currency. There is no "currency" field on an expense: one paid in the other currency carries entryCurrency, entryTotal and entryRate, recording what was typed, and the trip converted it once on save. Never convert money yourself — set the trip's foreign_rate with update_trip and pass the foreign amount to add_expense.
 - payment {from:familyId, to:familyId, amount (cents), date} — a repayment between families`;
 
+/**
+ * Sections of a trip, money first.
+ *
+ * A caller that truncates a long tool result loses the END of it, so key order decides what survives.
+ * `expenses` used to sit behind events, shopping, gear, transport and stays — half way through the
+ * payload — and an agent reading a cut copy saw stays with `expenseId:null` and no `expenses` key at
+ * all. It reported the trip had no expenses when it had four, which is worse than an error: a missing
+ * key reads as an answer. Money now comes first, and the itinerary can be the part that gets cut.
+ */
+const SECTIONS=['families','people','expenses','payments','receipts','events','transport','stays','legs','shopping','gear','photos','files','activity'] as const;
+type Section=typeof SECTIONS[number];
+/** Audit trail, not trip data, and the second-largest section on a real trip. Ask for it explicitly. */
+const BY_DEFAULT=SECTIONS.filter(name=>name!=='activity');
+
+function tripView(trip:Trip,sections:readonly Section[]){
+ const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,...rest}=trip;
+ const all={families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity};
+ const posted=expenses.filter(expense=>expense.status==='posted');
+ return {
+  // Small enough to survive any truncation, so "are there expenses?" is answerable from the first line
+  // even when the rest of the result is lost.
+  summary:{
+   name:trip.name,currency:trip.currency??'EUR',start:trip.start,end:trip.end,version:trip.version,
+   expenses:{posted:posted.length,voided:expenses.length-posted.length,
+    total:posted.reduce((sum,expense)=>sum+expense.total,0),
+    inOtherCurrency:posted.filter(expense=>expense.entryCurrency!==undefined).length},
+   counts:Object.fromEntries(SECTIONS.map(name=>[name,all[name]?.length??0])),
+   ...(sections.length===BY_DEFAULT.length?{}:{sectionsIncluded:sections}),
+   omitted:SECTIONS.filter(name=>!sections.includes(name)),
+  },
+  trip:{...rest,...Object.fromEntries(sections.map(name=>[name,all[name]]).filter(([,value])=>value!==undefined))},
+ };
+}
+
 type Api=(method:'GET'|'POST'|'PUT'|'DELETE',url:string,body?:unknown)=>Promise<any>;
-const text=(value:unknown)=>({content:[{type:'text' as const,text:typeof value==='string'?value:JSON.stringify(value,null,2)}]});
+// Compact, not pretty-printed. A client reads this, not a person, and indentation cost 59% on top of
+// a real trip (37,491 bytes against 23,632) — paid in the one budget that decides whether the caller
+// sees the end of the answer at all.
+const text=(value:unknown)=>({content:[{type:'text' as const,text:typeof value==='string'?value:JSON.stringify(value)}]});
 const fail=(message:string)=>({isError:true,content:[{type:'text' as const,text:message}]});
 
 function exactCents(amount:number){
@@ -48,9 +85,18 @@ function tools(server:McpServer,api:Api,baseUrl:string){
  server.registerTool('list_trips',{title:'List trips',description:'Trips the token owner belongs to, with their id, dates and a link.',inputSchema:{}},
   ()=>guard(async()=>(await api('GET','/api/v1/trips') as any[]).map(t=>({...t,url:link(t.id)}))));
 
- server.registerTool('get_trip',{title:'Get a trip',description:`Everything in a trip: families, people, plans, shopping, packing, transport, stays, travel legs, expenses, repayments, receipts and activity, plus your role. Use the ids from here in other tools.\n\n${ENTITY_GUIDE}`,
-  inputSchema:{trip_id:z.string().describe('Trip id from list_trips')}},
-  ({trip_id})=>guard(async()=>{const view=await trip(trip_id);return {role:view.role,url:link(trip_id),trip:view.trip};}));
+ server.registerTool('get_trip',{title:'Get a trip',description:`A trip's families, people, expenses, repayments, receipts, plans, transport, stays and travel legs, plus your role. Use the ids from here in other tools.
+
+Starts with a "summary" giving per-section counts and the posted expense total, so you can tell what a trip holds without reading the whole thing. "omitted" names the sections left out. The activity log is omitted unless you ask for it.
+
+A whole trip can run to tens of kilobytes. If your client truncates long results, pass "sections" to fetch only what you need — ["expenses","families","people"] is enough to reason about money. Trust "summary.counts" over the absence of a key: a section you did not ask for is missing, not empty.\n\n${ENTITY_GUIDE}`,
+  inputSchema:{trip_id:z.string().optional().describe('Trip id from list_trips'),id:z.string().optional().describe('Alias for trip_id'),
+   sections:z.array(z.enum(SECTIONS)).optional().describe(`Sections to include; omit for all but the activity log. One or more of: ${SECTIONS.join(', ')}`)}},
+  ({trip_id,id,sections})=>guard(async()=>{
+   const tripId=trip_id??id;
+   if(!tripId)throw new Error('Give the trip id as trip_id (or id). Use list_trips to find it.');
+   const view=await trip(tripId);
+   return {...tripView(view.trip,sections?.length?sections:BY_DEFAULT),role:view.role,url:link(tripId)};}));
 
  server.registerTool('create_trip',{title:'Create a trip',description:'Creates a trip; you become its organizer.',
   inputSchema:{currency:z.enum(['EUR','USD']).default('EUR'),name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
