@@ -7,7 +7,7 @@ const required:Record<string,string>={
   '':'README',
   product:'vision requirements user-journeys glossary',
   architecture:'overview domain-model accounting authorization offline-sync receipt-processing api decisions/README',
-  engineering:'guardrails agent-workflow development parallel-development coding-standards testing external-reviews security-review estimation token-accounting retrospective definition-of-done release-gate',
+  engineering:'guardrails agent-workflow development parallel-development coding-standards testing external-reviews security-review retrospective definition-of-done release-gate',
   security:'principles privacy permissions data-classification',
   testing:'strategy financial-reference-cases permission-matrix offline-scenarios device-matrix acceptance-rehearsal',
   operations:'deployment monitoring backup restore rollback incident-response',
@@ -24,7 +24,7 @@ for(const term of ['guardrails.md','agent-workflow.md','current-state.md','maste
 const releases=readdirSync('docs/releases').filter(f=>/^v\d+\.\d+\.\d+$/.test(f));
 if(!releases.length)errors.push('No release records');
 for(const version of releases) {
-  for(const name of ['plan.md','progress.md','acceptance.md','review-summary.md','security-summary.md','retrospective.md','improvements.md','estimates.json','metrics.json']){
+  for(const name of ['plan.md','progress.md','acceptance.md','review-summary.md','security-summary.md','retrospective.md','improvements.md','metrics.json']){
     const file='docs/releases/'+version+'/'+name;
     if(!existsSync(file)||!read(file).trim())errors.push('Missing '+file);
     else if(name.endsWith('.json')) {
@@ -32,16 +32,15 @@ for(const version of releases) {
       try { record=JSON.parse(read(file)); }
       catch { errors.push('Invalid JSON in '+file); continue; }
       if(record?.release!==version) errors.push('Wrong release in '+file);
-      else if(name==='estimates.json'){
-        if(![record.hours,record.workingDays,record.tokens].every(value=>Number.isFinite(value)&&value>0)||
-          !Number.isSafeInteger(record.tokens)) errors.push('Need positive hours, workingDays and integer tokens in '+file);
-      }
+      // Estimated and actual spend were retired by decision 012: three releases produced three
+      // estimates and zero comparisons, so the fields measured nothing. What a release record must
+      // still say is where it got to, and — once shipped — exactly what shipped.
       else if(name==='metrics.json'){
-        const {actualHours,actualTokens,measurementGap}=record;
-        if((actualHours!==null&&(!Number.isFinite(actualHours)||actualHours<0))||
-           (actualTokens!==null&&(!Number.isSafeInteger(actualTokens)||actualTokens<0))||
-           ((actualHours===null||actualTokens===null)&&(typeof measurementGap!=='string'||!measurementGap.trim())))
-          errors.push('Need actualHours and actualTokens, or null with measurementGap in '+file);
+        const {status,commit,digest}=record;
+        if(!['planned','in-progress','released','abandoned'].includes(status))
+          errors.push('Need a status of planned, in-progress, released or abandoned in '+file);
+        else if(status==='released'&&(!/^[a-f0-9]{40}$/.test(commit??'')||!/^sha256:[a-f0-9]{64}$/.test(digest??'')))
+          errors.push('A released record needs the commit and image digest it shipped in '+file);
       }
     }
     else if(name==='plan.md'&&(!/\b[A-Z]\d\d/.test(read(file))||!read(file).includes('acceptance.md')))errors.push('Need feature and acceptance in '+file);

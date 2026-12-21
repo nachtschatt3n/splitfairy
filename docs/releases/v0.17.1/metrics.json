@@ -3,10 +3,5 @@
   "status": "released",
   "releasedAt": "2026-12-20",
   "commit": "158622ce631e82ce68ee925cc35a2479966bed0f",
-  "digest": "sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6",
-  "actualHours": null,
-  "actualTokens": null,
-  "actualCost": null,
-  "confidence": "unattributed-parallel-work",
-  "measurementGap": "Third consecutive release without usable actuals. Spend instrumentation was the first assigned follow-up from v0.17.0 and was not done before this release shipped."
+  "digest": "sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6"
 }

@@ -4,7 +4,7 @@ Splitfairy is a private group travel planner and per-trip EUR or USD ledger. Nod
 
 ## Startup and ownership
 
-Check git status, starting commit, feature ID, acceptance criteria and dependencies. Use a dedicated branch and worktree. Respect existing work. The coordinator owns integration, shared contracts and release records. Agree on shared changes before editing. Run npm run engineering:preflight after npm ci with Node 24. Record time and token estimates before implementation. During foundation bootstrap use the coordinator brief for documents and commands still being created.
+Check git status, starting commit, feature ID, acceptance criteria and dependencies. Use a dedicated branch and worktree. Respect existing work. The coordinator owns integration, shared contracts and release records. Agree on shared changes before editing. Run npm run engineering:preflight after npm ci with Node 24. During foundation bootstrap use the coordinator brief for documents and commands still being created.
 
 ## Invariants
 
@@ -12,4 +12,4 @@ Keep integer cents, exact totals and historical allocations. Validate on the ser
 
 ## Verification and delivery
 
-Reproduce defects, add failing regression cases, then verify fixes. Run focused tests, npm run check and npm run test:e2e for application changes. Use npm run docs:check and npm run agents:check for instructions. Never hide failed or skipped checks. Report blocked checks and missing measurements explicitly. Update relevant documentation and decisions alongside code. Report scope changes and blockers to the coordinator. Hand over feature, commit, evidence, remaining risks and estimated versus actual time and tokens. See [definition of done](docs/engineering/definition-of-done.md). Independent code and security reviews, release evidence and a retrospective are required for every release.
+Reproduce defects, add failing regression cases, then verify fixes. Run focused tests, npm run check and npm run test:e2e for application changes. Use npm run docs:check and npm run agents:check for instructions. Never hide failed or skipped checks. Report blocked checks and missing measurements explicitly. Update relevant documentation and decisions alongside code. Report scope changes and blockers to the coordinator. Hand over feature, commit, evidence and remaining risks. See [definition of done](docs/engineering/definition-of-done.md). Independent code and security reviews, release evidence and a retrospective are required for every release.
