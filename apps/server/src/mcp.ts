@@ -96,7 +96,7 @@ function tools(server:McpServer,api:Api,baseUrl:string){
 
  server.registerTool('get_trip',{title:'Get a trip',description:`A trip's families, people, expenses, repayments, receipts, plans, transport, stays and travel legs, plus your role. Use the ids from here in other tools.
 
-Starts with a "summary" giving per-section counts and the posted expense total, so you can tell what a trip holds without reading the whole thing. "omitted" names the sections left out. The activity log is omitted unless you ask for it.
+Starts with a "summary" giving per-section counts and the posted expense total IN INTEGER CENTS (unlike add_expense and get_balances, which use major currency units), so you can tell what a trip holds without reading the whole thing. "omitted" names the sections left out. The activity log is omitted unless you ask for it.
 
 A whole trip can run to tens of kilobytes. If your client truncates long results, pass "sections" to fetch only what you need — ["expenses","families","people"] is enough to reason about money. Trust "summary.counts" over the absence of a key: a section you did not ask for is missing, not empty.\n\n${ENTITY_GUIDE}`,
   inputSchema:{trip_id:z.string().optional().describe('Trip id from list_trips'),id:z.string().optional().describe('Alias for trip_id'),

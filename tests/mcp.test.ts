@@ -188,10 +188,15 @@ describe('get_trip survives a client that truncates',()=>{
    expect(expensesAt).toBeGreaterThanOrEqual(0);
    for(const later of ['"events":[','"transport":[','"stays":[','"legs":[','"shopping":[','"gear":['])
     expect(expensesAt,later).toBeLessThan(inTrip.indexOf(later));
-   // summary, role and url all land before trip, so a cut keeps them.
+   // summary, role and url all land before trip, so a cut keeps them. Each needs a lower bound as
+   // well: indexOf returns -1 for a key that is GONE, and -1 is less than tripAt, so the upper bound
+   // alone passes when the key is removed entirely.
+   for(const key of ['"summary"','"role"','"url"']){
+    const at=body.indexOf(key);
+    expect(at,key).toBeGreaterThanOrEqual(0);
+    expect(at,key).toBeLessThan(tripAt);
+   }
    expect(body.indexOf('"summary"')).toBeLessThan(20);
-   expect(body.indexOf('"role"')).toBeLessThan(tripAt);
-   expect(body.indexOf('"url"')).toBeLessThan(tripAt);
    // Truncating to the first 400 characters still answers "does this trip have expenses?".
    expect(body.slice(0,400)).toContain('"posted":2');
   }finally{await client.close();}
@@ -233,6 +238,29 @@ describe('get_trip survives a client that truncates',()=>{
    expect(all.summary.counts.activity).toBeGreaterThan(0);
    const withLog=await call(client,'get_trip',{trip_id:id,sections:['activity']});
    expect(withLog.trip.activity.length).toBe(all.summary.counts.activity);
+  }finally{await client.close();}
+ });
+
+ it('normalises sections: deduplicated, in canonical order, and capped',async()=>{
+  const client=await connect();
+  try{
+   // Duplicates collapse and the caller's order does not leak into the payload: sections are emitted
+   // in SECTIONS order, so a money-first guarantee cannot be undone by asking in another order.
+   const dup=await call(client,'get_trip',{trip_id:id,sections:['expenses','expenses','families','expenses']});
+   expect(dup.summary.sectionsIncluded).toEqual(['families','expenses']);
+   expect(Object.keys(dup.trip).filter(k=>['families','expenses'].includes(k))).toEqual(['families','expenses']);
+   // Thirteen sections that are NOT the default set must not be mistaken for it by counting them:
+   // this swaps activity in and expenses out, so a length-only check would call it the default.
+   const all=['families','people','expenses','payments','receipts','events','transport','stays','legs','shopping','gear','photos','files','activity'];
+   const swapped=all.filter(name=>name!=='expenses');
+   const odd=await call(client,'get_trip',{trip_id:id,sections:swapped});
+   expect(odd.summary.sectionsIncluded).toEqual(swapped);
+   expect(odd.summary.omitted).toEqual(['expenses']);
+   expect(odd.trip.expenses).toBeUndefined();
+   // And the default set reports no sectionsIncluded at all.
+   expect((await call(client,'get_trip',{trip_id:id})).summary.sectionsIncluded).toBeUndefined();
+   // Over the cap, Zod refuses before the handler runs.
+   await expect(call(client,'get_trip',{trip_id:id,sections:[...all,'expenses']})).rejects.toThrow();
   }finally{await client.close();}
  });
 

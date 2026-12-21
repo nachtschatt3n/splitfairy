@@ -1,3 +1,3 @@
 # Capabilities
 
-Use npm run metrics:collect for sanitized session data and release:estimate, release:report and release:scorecard for comparison. Review commands produce independent findings. Only release:gate validates trusted evidence. Keep CI workflow identity separate from application credentials.
+Review commands produce independent findings. Only release:gate validates trusted evidence; its `spend` field is protected evidence, not a docs convention. The metrics:collect, release:estimate, release:report and release:scorecard commands were removed by [decision 012](../architecture/decisions/012-retire-unmeasured-estimates.md) — three releases produced three estimates and zero comparisons, against tooling that was a place to put numbers rather than a way to get them. Use `npm run receipts:score` for the one measurement that does exist. Keep CI workflow identity separate from application credentials.
