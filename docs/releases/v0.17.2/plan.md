@@ -9,11 +9,20 @@ report an error — it reported a falsehood about money.
 
 Two causes, both ours, measured on that trip at version 53:
 
-| | bytes | `"expenses"` at |
+| | bytes | the `trip.expenses` array begins at |
 |---|---|---|
-| before — pretty-printed, every section | 37,523 | 50.2% |
-| after — compact, activity omitted | 18,338 | 0.6% |
-| after — `sections:["expenses","families","people"]` | 6,787 | — |
+| before — pretty-printed, every section | 37,528 | byte 18,834 — **50.2%** |
+| after — compact, activity omitted | 18,353 (−51%) | byte 1,845 — 10.1% |
+| after — `sections:["expenses","families","people"]` | 6,802 (−82%) | byte 766 — 11.3% |
+
+Measured on trip version 53 with a fixed-length placeholder for the host, so the three rows are
+comparable. The offset is of the **`"expenses": [` array inside `"trip"`**, found with a
+whitespace-tolerant match: a literal `indexOf('"expenses":[')` finds nothing in pretty-printed output
+(which writes `"expenses": [`) and returns −1, and an earlier draft of both this table and the
+regression test reported a plausible small offset from exactly that mistake. The honest headline is
+that the array moves from byte 18,834 to byte 1,845 — a tenth of the way in, in a payload less than
+half the size — not that it moves to the front; `summary` (373 bytes), `role` and `url` are what
+occupy the front.
 
 1. **Key order.** A truncating client loses the end of a result, so key order decides what reaches the
    model. `expenses` sat behind events, shopping, gear, transport and stays — 7.5 KB after `events`.
@@ -21,14 +30,14 @@ Two causes, both ours, measured on that trip at version 53:
 2. **Pretty-printing.** `JSON.stringify(value,null,2)` spent 59% on indentation no one reads, out of
    the budget that decides whether the caller reaches the end of the answer.
 
-Added with them: a 363-byte `summary` leading every result (per-section counts, posted expense total,
+Added with them: a 373-byte `summary` leading every result (per-section counts, posted expense total,
 `omitted`); an optional `sections` argument; the activity log omitted unless asked for; `id` accepted
 as an alias for `trip_id`.
 
 ## What this release actually contains
 
-Everything merged since v0.17.1, which is more than the defect above — but **exactly one file of it
-reaches the running image**:
+Everything merged since v0.17.1, which is more than the defect above. **One file of runtime code
+reaches the running image**, plus `package.json`:
 
 ```
 git diff --stat v0.17.1..v0.17.2 -- apps/ packages/
@@ -36,18 +45,23 @@ git diff --stat v0.17.1..v0.17.2 -- apps/ packages/
  1 file changed, 52 insertions(+), 6 deletions(-)
 ```
 
-The rest is tests, release records, developer tooling and the assistant skill, none of which is in the
-image. The Dockerfile's runtime stage copies only `/app/dist` and `node_modules`, and
-`dist/server/scripts/` holds just `backup.js`, `create-token.js` and `signin-code.js` — all unchanged.
-`scripts/engineering/*` never ships, so retiring the estimate tooling (PR #93) and the local-vs-CI test
-work (PR #94) change nothing a user or a pod can reach.
+The rest is tests, release records, developer tooling and the assistant skill. The Dockerfile's runtime
+stage copies `/app/dist`, `/app/node_modules` and **`/app/package.json`**, plus `/usr/local/bin/node`,
+the compiled `/flock` and `/data`. `dist/server/scripts/` holds just `backup.js`, `create-token.js` and
+`signin-code.js` — all unchanged — and `scripts/engineering/*` never ships.
+
+`package.json` is in the image and PR #93 did change it, so "one file" needed qualifying: the change is
+four `release:*` entries removed and `receipts:score` added under `"scripts"`, with `dependencies`,
+`overrides` and `"type"` untouched. The distroless runtime has no `npm`, so nothing reads those
+entries; it is a real file in the image with no reachable effect.
 
 | PR | Lands in the image? |
 |---|---|
-| #93 retire unmeasured estimates, score receipt reading | no — `scripts/engineering/`, docs, fixtures |
+| #90 record what v0.17.1 did to the receipt that caused it | no — docs |
+| #93 retire unmeasured estimates, score receipt reading | `package.json` `"scripts"` only; no runtime effect |
 | #94 local suite matches CI, Playwright worker cap | no — tests and tooling |
 | #95 v0.17.3 iPhone Duo plan | no — docs |
-| #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` only |
+| #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` |
 
 No schema, no API routes, no authorization, no money path, no migration. The ledger, the split editor
 and every currency calculation are untouched. The one behaviour change visible to an existing caller
