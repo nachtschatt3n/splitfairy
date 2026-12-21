@@ -5,6 +5,12 @@ import {E2E_ENV,E2E_PORT,OLLAMA_PORT} from './tests/e2e/env.js';
 const real={testDir:'tests/e2e',use:{baseURL:`http://127.0.0.1:${E2E_PORT}`,locale:'en-GB',timezoneId:'Europe/Berlin',trace:'off' as const,screenshot:'only-on-failure' as const}};
 export default defineConfig({
  retries:process.env.CI?1:0,
+ // Every project shares ONE server and ONE fake OCR backend, so workers do not scale with cores: on a
+ // machine with many of them the receipt queue saturates and receipts sit at 'queued' until the step
+ // times out, which reads as a currency or UI failure anywhere a test waits for one. Measured on a
+ // 2026 Mac mini: the default worker count failed 16 tests, two workers passed all 180 without using
+ // a single retry. CI keeps its own default, where the runners are small enough already.
+ workers:process.env.CI?undefined:2,
  reporter:process.env.CI?[['list'],['html',{open:'never'}]]:'list',
  projects:[
   {name:'mocked',testDir:'tests/browser',use:{baseURL:'http://127.0.0.1:5173',browserName:'chromium'}},
