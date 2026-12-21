@@ -8,10 +8,17 @@ accident of timing, Renovate's non-major dependency batch.
 
 ## How the defect was found
 
-Not by a gate. By a family assistant telling people a trip had no expenses when it had four, reported
-by the session operating it. Reviews, acceptance and the release gate had all passed v0.17.1 with
-`get_trip` already unreadable to a truncating client, because every gate asked "is the output correct?"
-and none asked "does the output arrive?"
+Not by a gate. By a family assistant that could not confirm a trip's spending, reported by the session
+operating it. Reviews, acceptance and the release gate had all passed v0.17.1 with `get_trip` already
+unreadable to a truncating client, because every gate asked "is the output correct?" and none asked
+"does the output arrive?"
+
+The defect is **path-dependent**, which is worse than a reliable failure. Asked the same question in
+natural language, the assistant answered correctly — via the REST fallback, where the payload is not
+escaped and its limit is higher. Over MCP it was cut mid-payload. Nothing signals which path a question
+took. An earlier version of this section said the assistant "told people a trip had no expenses when it
+had four"; the pre-deploy baseline refuted that, and `plan.md` was corrected in the same commit this
+sentence was not.
 
 That is the durable lesson. A tool result that is technically correct and practically unusable passes
 every test we own. The nearest thing to a gate for it is the regression case added here — the money
@@ -86,10 +93,17 @@ is possible before deployment, defer the number and say so.
 
 ## The gate ran, then the file changed
 
-`npm run record:check` was reported clean in the commit message of `886417a`. It was not: that commit
-also changed `apps/server/src/mcp.ts`, and `acceptance.md` still bound the file to its previous blob.
-The check had been run **before** the last edit and never re-run, so a verification was quoted for a
-tree that no longer existed. CI caught it, which is the only reason it is not in the shipped record.
+`npm run record:check` was reported clean for the pre-squash branch commit `886417a` — not in that
+commit's own message, which never mentions the checker, but to the operator in the session that made it.
+It was not clean. That commit also changed `apps/server/src/mcp.ts`, and `acceptance.md` still bound the
+file to its previous blob. The check had been run **before** the last edit and never re-run, so a
+verification was quoted for a tree that no longer existed. CI caught it, which is the only reason it is
+not in the shipped record.
+
+The first version of this section, and the commit message of the fix, both said the stale claim was made
+*in that commit's own message*. It was not; it was said in chat. That is already pushed and is not
+being rewritten, so it is corrected here instead: a section about quoting a verification of the wrong
+tree opened by misquoting where the claim was made.
 
 Two things follow, both fixed here rather than noted:
 
@@ -104,8 +118,10 @@ Two things follow, both fixed here rather than noted:
   ancestry and scope checks something real to measure, and the fixture now sets its own identity and
   says plainly what is missing instead of failing with `fatal: Needed a single revision`.
 
-This is the fourth and fifth macOS/CI divergence this release, after `flock`, `sha256sum`, `/bin/bash`
-3.2 and `/private/var`. The lesson is not "check the environment" — it is that **a local green is
+This is the fifth and sixth macOS/CI divergence this release, after `flock`, `sha256sum`, `/bin/bash`
+3.2 and `/private/var` — four, so these are five and six. An earlier version of this sentence said
+"fourth and fifth", contradicting the four antecedents it names in the same breath. That is the fourth
+miscounted tally in this record. The lesson is not "check the environment" — it is that **a local green is
 evidence about one machine**, and every gate quoted in a record has to name which machine produced it.
 
 ## What was decided rather than discovered

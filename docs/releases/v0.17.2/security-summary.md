@@ -3,9 +3,10 @@
 Independent reviewer: Antigravity CLI 1.6.1, `gemini-4-neon-high`, in an isolated clone with no
 network, no cluster access and no push.
 
-Round labels below name the branch commit each round actually reviewed. Those commits were squashed
-away when PRs #96 and #97 merged, so they are **pre-squash** and no longer resolvable from `main`; the
-durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
+Round labels below name the branch commit each round actually reviewed. **Every one of them is a branch
+commit, so every one is pre-squash**: rounds 1 and 2 were squashed away when PRs #96 and #97 merged, and
+rounds 4 to 7 go the same way when this release's own PR squash-merges. They are not resolvable from
+`main` afterwards; the durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
 
 **What `record:check` does and does not guarantee**, stated here rather than in a commit message, because
 an earlier claim that this paragraph existed was itself false — it had been written only into the commit
@@ -114,7 +115,7 @@ gained an install or postinstall script, no resolved URL moved off the public np
 installed `@modelcontextprotocol/sdk` still validates `inputSchema` before the tool handler runs, which
 is what `get_trip` relies on.
 
-## Round 4 — `1bb2fee` — records only — changes-required, 4 blocking
+## Round 4 — pre-squash branch commit `1bb2fee` — records only — changes-required, 4 blocking
 
 Two auditors, working separately, found the same three defects; one found a fourth. Every one was a file
 updated without its siblings: the retrospective still said "eight mutations" after the table had grown to
@@ -122,7 +123,7 @@ eleven; its round 2 code row listed round 2 *security's* findings; `improvements
 "(v0.18.0 lane D)" when v0.18.0 carries lanes A and C and lane D is v0.20.0; and `progress.md` still
 described a pre-squash commit with the wrong test count.
 
-## Round 5 — `40c11f5` — records only — changes-required, 4 blocking
+## Round 5 — pre-squash branch commit `40c11f5` — records only — changes-required, 4 blocking
 
 Four findings, the first two the same mistake made twice over:
 
@@ -140,7 +141,7 @@ Four findings, the first two the same mistake made twice over:
    recording rather than quietly fixing. It now takes the last integer in the verdict cell and reports
    when it finds no rows at all.
 
-## Round 6 — `be1b79e` — records only — changes-required, 3 blocking
+## Round 6 — pre-squash branch commit `be1b79e` — records only — changes-required, 3 blocking
 
 A **second** unreachable check in `check-release-record.ts`: `checkPullRequests` was gated on the release
 being tagged while the release list excludes every tagged release, so it never ran, and it derived the
@@ -148,7 +149,7 @@ previous tag from a ref that does not exist for an untagged release. Proved by d
 scope table and watching the check pass. Also: the guarantee-boundary statement claimed to be in this file
 existed only in a commit message, and the retrospective still omitted rounds 4 and 5.
 
-## Round 7 — `ac36497` — records only — changes-required, 3 blocking
+## Round 7 — pre-squash branch commit `ac36497` — records only — changes-required, 3 blocking
 
 The deciding round, and it found a **third** check that could not fail — this time inside
 `tests/record-check.test.ts`, the file written to prove every check can fail. The case for `checkCommits`

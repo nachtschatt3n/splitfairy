@@ -8,7 +8,8 @@ Shipped in this candidate:
 
 - `apps/server/src/mcp.ts` — compact serialisation, money sections before the itinerary, the leading
   `summary`, the optional `sections` filter, `id` as an alias for `trip_id`, per-status expense counts,
-  and entity-guide corrections for `stay.expenseId` and the absent expense `currency` field.
+  and entity-guide corrections for `stay.expenseId`, the absent expense `currency` field, and
+  `entryTotal`'s unit — integer cents, with the worked example, after an assistant read 7950 as 7,950.
 - `tests/mcp.test.ts` — **seven** new cases in the `get_trip survives a client that truncates` block,
   alongside the six pre-existing MCP cases, thirteen in the file.
 - `skills/splitfairy/SKILL.md` — the rules an agent needed in order not to repeat the misreading, and

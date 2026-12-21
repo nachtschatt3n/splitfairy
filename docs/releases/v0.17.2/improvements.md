@@ -40,6 +40,21 @@ The underlying mistake was mine and simpler: the gate was run, then the file it 
 same commit, and the stale result was quoted as current. **Re-run the record checks after the last edit,
 not before it** — and prefer a gate that runs in CI over one that runs in a shell.
 
+**Open, and not resolvable from here:** `acceptance.md` reports the v0.17.1 payload as 37,528 bytes in
+one table and 37,493 in another, 35 apart, from two separate measurement runs of the same payload. The
+record now says that the gap is unexplained and that no conclusion rests on it, which is accurate but is
+not a reconciliation. Re-measure both from one run and keep a single figure, or drop the redundant
+column. The likeliest cause — a placeholder host that changed length between runs — has already produced
+one wrong figure in this record's drafts.
+
+**Also open: `checkFindingTotals` is dormant, not satisfied.** No record in the tree claims a
+`**N blocking findings**` total any more, so the check returns before comparing anything on all 56 files
+and only its own test can make it fire. The checker now says so in its output rather than printing
+"totals add up", which stops a dormant check from reading as a passing one — but a check that cannot fire
+on real data is still only a test fixture's property. Either a record should claim a total the table
+proves, or the check should be retired. Decide it at the next release rather than carrying a fifth
+check-that-cannot-fail.
+
 Carried in and still open, not bundled here because this release is one file of runtime change:
 
 - **Gate the trip-settings "Turn off" control for foreign entry outside MCP `add_expense`.** The

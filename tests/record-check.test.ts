@@ -112,6 +112,27 @@ describe.skipIf(noFlock)('check-release-record', () => {
     expect(output).toContain('omits PR #98');
   });
 
+  it('does not demand the PR that delivers the record itself', () => {
+    // A squash merge puts the release PR's number in HEAD's own subject, so checkPullRequests sees it as
+    // merged-since-the-tag and would demand the scope table list it. The table cannot: on the branch that
+    // PR has not merged, and listing it trips the opposite direction of the same check. Simulated here by
+    // committing a subject in the shape a squash merge produces. Without the exemption this case reports
+    // `omits PR #101` and run() throws.
+    const before = execFileSync('git', ['-C', work, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    try {
+      execFileSync('git', ['-C', work, 'commit', '--allow-empty', '--quiet', '-m',
+        'v0.17.2: get_trip survives a truncating client (#101)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      expect(run().output).toContain('commits ancestral');
+    } finally {
+      // reset --hard reverts the tracked records to the commit, undoing beforeAll's working-tree copies,
+      // so both have to go back in. Restoring only HEAD would leave every later case judging the
+      // committed records instead of the ones about to be committed.
+      execFileSync('git', ['-C', work, 'reset', '--hard', '--quiet', before], { stdio: ['ignore', 'pipe', 'ignore'] });
+      cpSync(join(repo, script), join(work, script));
+      cpSync(join(repo, release), join(work, release), { recursive: true });
+    }
+  });
+
   it('reports a review round the retrospective does not account for', () => {
     // Round 5 has exactly one row. Removing a round that has two — "3 code" and "3 security" — leaves the
     // round still accounted for, which is why the first version of this tamper did not bite.
@@ -128,8 +149,19 @@ describe.skipIf(noFlock)('check-release-record', () => {
     // not.toContain — so it passed with checkCommits commented out entirely. A reviewer proved that by
     // mutation. It was the third check-that-cannot-fail in this release, and the second one I wrote while
     // trying to prevent them.
-    const orphan = execFileSync('git', ['-C', work, 'commit-tree', 'HEAD^{tree}', '-m', 'orphan'], { encoding: 'utf8' }).trim().slice(0, 7);
-    edit('progress.md', text => `# Notes\n\nSee ${orphan} for the earlier shape.\n\n${text}`);
+    // Two ways this tamper used to be unsound. It took .slice(0, 7), a different value every run, and
+    // SHA ignores a short hash with no a-f character outright (the rule "a token with no letter in it is
+    // a number"), so roughly one run in twenty-seven cited something the checker never looks at. And it
+    // prepended to the TOP of progress.md, 312 characters from that file's own "squash-merged" — 72
+    // characters from falling inside checkCommits' ±240 exemption and exempting itself. Full hash,
+    // appended, and both conditions asserted rather than assumed.
+    const orphan = execFileSync('git', ['-C', work, 'commit-tree', 'HEAD^{tree}', '-m', 'orphan'], { encoding: 'utf8' }).trim();
+    expect(orphan, 'SHA only matches hex containing a letter, so an all-digit hash would be ignored').toMatch(/[a-f]/);
+    edit('progress.md', text => `${text}\n## Fixture\n\nSee ${orphan} for the earlier shape.\n`);
+    const cited = readFileSync(join(work, release, 'progress.md'), 'utf8');
+    const at = cited.indexOf(orphan);
+    expect(cited.slice(Math.max(0, at - 240), at + 240), 'the citation must not sit inside the pre-squash exemption window')
+      .not.toMatch(/pre-squash|not an ancestor|no longer an ancestor|squash/i);
     const output = runExpectingFailure();
     restore('progress.md');
     expect(output).toContain(`cites commit ${orphan}`);
@@ -140,6 +172,9 @@ describe.skipIf(noFlock)('check-release-record', () => {
     // The other half of the same check: a commit that IS reachable must pass. Asserted with run(), which
     // requires exit 0, never with runExpectingFailure, whose empty return makes any not.toContain vacuous.
     const ancestor = execFileSync('git', ['-C', work, 'rev-parse', '--short', 'v0.16.9'], { encoding: 'utf8' }).trim();
+    // Same hole as the orphan case: a hash the SHA regex ignores would make this pass without ever
+    // reaching the ancestry branch it exists to exercise.
+    expect(ancestor, 'SHA only matches hex containing a letter').toMatch(/[a-f]/);
     edit('progress.md', text => `# Notes\n\nBuilt on ${ancestor}.\n\n${text}`);
     const output = run().output;
     restore('progress.md');

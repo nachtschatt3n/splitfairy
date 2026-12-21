@@ -74,7 +74,11 @@ is not what the filter buys.
 The consuming session measured its own client on the stored transcripts: it truncates at about **19,785
 escaped characters**, counting the MCP text as it sits inside a JSON string, where every `"` becomes
 `\"`. Compact JSON is quote-dense, so escaping inflates it more than pretty-printing does. Measured on
-the same trip:
+the same trip, in a **separate run** from the byte table above — which is why the v0.17.1 payload appears
+there as 37,528 and here as 37,493. The two runs differ by 35 units and this record does not establish
+why; the likeliest cause is the placeholder host, which changed length between runs and already produced
+one wrong figure in an earlier draft. Nothing in the conclusion rests on it: the cut is decided by the
+escaped counts, which come from this run alone.
 
 | | raw | escaped | against the 19,785 limit | `trip.expenses` arrives at |
 |---|---|---|---|---|
@@ -114,8 +118,16 @@ previous release, which compares everything in that release at once:
 | `sections` dedupe + membership reverted | 1 failed |
 | `.max(SECTIONS.length)` cap removed | 1 failed |
 
-Eleven mutations, each applied alone, **run against the bound blobs** `8357d84d…` (source) and
-`2bf4e821…` (tests), with the source restored byte-identical after each and the blob re-checked. An
+Eleven mutations, each applied alone, **run against `8357d84d…` (source) and the bound `2bf4e821…`
+(tests)**, with the source restored byte-identical after each and the blob re-checked. `8357d84d…` is
+the **predecessor** of the source blob this record now binds (`3291876d…`): the later commit changed one
+line, inside the `ENTITY_GUIDE` template literal, and no mutation targets that string. The two blobs are
+byte-identical everywhere else, which is checkable against the blobs themselves rather than against
+commits a squash merge will leave behind:
+`git cat-file -p 8357d84ddf340a93db6b710dcbb05574723d5f0c | sed '19,29d' | shasum` and
+`git cat-file -p 3291876d30377896b4f1fad4e0373e934662aab4 | sed '19,29d' | shasum` both give
+`f511b4f207218e8b25b6d88f86d8d24800f1c992`. The mutation results therefore hold for the bound blob; they
+were not re-run against it, and this record does not claim they were. An
 earlier version of this table was run against `545bb9b2…`, a blob superseded by the round 2 fixes and
 no longer reachable from this commit, and reported `sections` ignored as 2 failed when on the committed
 tests it is 3. Both reviewers measured the 3 independently. The record now reports what the bound

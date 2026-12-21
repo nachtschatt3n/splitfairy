@@ -70,9 +70,13 @@ function checkBlobs(file: string, text: string) {
  * integer in the verdict cell — which is the count in every shape the records use, including
  * "**runtime clean, 0** / records 6" — and reports when it finds no rows at all rather than passing.
  */
+/** How many records actually claimed a findings total, so a dormant check cannot read as a satisfied one. */
+let totalsClaimed = 0
+
 function checkFindingTotals(file: string, text: string) {
   const claimed = text.match(/\*\*(\d+) blocking findings[^*]*\*\*/)
   if (!claimed) return
+  totalsClaimed++
   const counts: number[] = []
   for (const row of text.matchAll(/^\|\s*[^|]+\|([^|]+)\|/gm)) {
     const numbers = [...row[1].matchAll(/\d+/g)].map(n => Number(n[0]))
@@ -98,6 +102,13 @@ function checkPullRequests(file: string, text: string) {
   try { previous = git('describe', '--tags', '--abbrev=0', 'HEAD') }
   catch { note(file, 'has a scope table but no reachable tag to measure it against'); return }
   const merged = new Set([...git('log', '--oneline', `${previous}..HEAD`).matchAll(/\(#(\d+)\)/g)].map(m => m[1]))
+  // The PR that delivers a record is not part of the scope that record describes — it IS the record.
+  // A squash merge puts its number in HEAD's own subject, and the table cannot name it: on the branch
+  // that PR has not merged, so listing it trips the opposite direction of this same check, and omitting
+  // it trips this one the moment the merge lands. Without this exemption every release would turn main
+  // red in the window between its merge and its tag, which is exactly when the release job runs.
+  const ownPr = git('log', '-1', '--format=%s', 'HEAD').match(/\(#(\d+)\)\s*$/)?.[1]
+  if (ownPr) merged.delete(ownPr)
   const listed = new Set([...text.matchAll(/^\|\s*#(\d+)\b/gm)].map(m => m[1]))
   if (!merged.size) { note(file, `has a scope table but no PRs were found in ${previous}..HEAD to check it against`); return }
   for (const pr of merged) if (!listed.has(pr)) note(file, `omits PR #${pr}, merged since ${previous}`)
@@ -174,4 +185,7 @@ for (const version of selected) {
 }
 
 if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1 }
-else console.log(`${checked} release-record files checked across ${selected.length} unshipped release${selected.length === 1 ? '' : 's'}; commits ancestral, blob bindings current, totals add up`)
+else console.log(`${checked} release-record files checked across ${selected.length} unshipped release${selected.length === 1 ? '' : 's'}; commits ancestral, blob bindings current, ${
+  totalsClaimed === 0
+    ? 'no record claims a findings total (nothing for that check to compare)'
+    : `${totalsClaimed} claimed findings total${totalsClaimed === 1 ? '' : 's'} add up`}`)

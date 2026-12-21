@@ -3,16 +3,25 @@
 Independent reviewer: Antigravity CLI 1.6.1, `gemini-4-neon-high`, in an isolated clone with no
 network, no cluster access and no push.
 
-Round labels below name the branch commit each round actually reviewed. Those commits were squashed
-away when PRs #96 and #97 merged, so they are **pre-squash** and no longer resolvable from `main`; the
-durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
+Round labels below name the branch commit each round actually reviewed. **Every one of them is a branch
+commit, so every one is pre-squash**: rounds 1 and 2 were squashed away when PRs #96 and #97 merged, and
+rounds 4 to 7 go the same way when this release's own PR squash-merges. They are not resolvable from
+`main` afterwards; the durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces part of that.
 
 **What `record:check` does and does not guarantee**, stated here rather than in a commit message, because
 an earlier claim that this paragraph existed was itself false — it had been written only into the commit
 text. It checks five mechanical things: that a cited commit is an ancestor of HEAD or marked pre-squash;
 that a `| path | hash |` binding matches `git rev-parse HEAD:path`; that a per-review table sums to the
 total the prose claims; that a scope table lists exactly the PRs merged since the previous tag; and that
-the retrospective accounts for every review round the summaries record.
+the retrospective and the two summaries account for the same review rounds — **in both directions**,
+since round 7 found a round recorded in the retrospective and missing from both summaries, which the
+original one-directional check could not see.
+
+One of those five is currently **dormant rather than satisfied**: no record in the tree claims a
+`**N blocking findings**` total any more — the one that did was removed rather than corrected a fourth
+time — so `checkFindingTotals` returns before comparing anything on all 56 files, and only its own test
+can make it fire. The checker now reports how many records claim a total, so that dormancy is visible in
+its output instead of being read as "totals add up".
 
 It does **not** verify any measured number, any prose claim, any line number, or the substance of any
 narrative. It cannot see a citation that resolves to the wrong line, and it silently ignores a hash it
@@ -89,7 +98,7 @@ contradicted by its own table; PR #98 missing from the scope table; and a rollba
 passed with its evidence sitting outside the record. All corrected, with the numbers re-measured rather
 than re-copied.
 
-## Round 4 — `1bb2fee` — records only — changes-required, 4 blocking
+## Round 4 — pre-squash branch commit `1bb2fee` — records only — changes-required, 4 blocking
 
 Two auditors, working separately, found the same three defects; one found a fourth. Every one was a file
 updated without its siblings: the retrospective still said "eight mutations" after the table had grown to
@@ -97,7 +106,7 @@ eleven; its round 2 code row listed round 2 *security's* findings; `improvements
 "(v0.18.0 lane D)" when v0.18.0 carries lanes A and C and lane D is v0.20.0; and `progress.md` still
 described a pre-squash commit with the wrong test count.
 
-## Round 5 — `40c11f5` — records only — changes-required, 4 blocking
+## Round 5 — pre-squash branch commit `40c11f5` — records only — changes-required, 4 blocking
 
 Four findings, the first two the same mistake made twice over:
 
@@ -115,7 +124,7 @@ Four findings, the first two the same mistake made twice over:
    recording rather than quietly fixing. It now takes the last integer in the verdict cell and reports
    when it finds no rows at all.
 
-## Round 6 — `be1b79e` — records only — changes-required, 3 blocking
+## Round 6 — pre-squash branch commit `be1b79e` — records only — changes-required, 3 blocking
 
 A **second** unreachable check in `check-release-record.ts`: `checkPullRequests` was gated on the release
 being tagged while the release list excludes every tagged release, so it never ran, and it derived the
@@ -123,7 +132,7 @@ previous tag from a ref that does not exist for an untagged release. Proved by d
 scope table and watching the check pass. Also: the guarantee-boundary statement claimed to be in this file
 existed only in a commit message, and the retrospective still omitted rounds 4 and 5.
 
-## Round 7 — `ac36497` — records only — changes-required, 3 blocking
+## Round 7 — pre-squash branch commit `ac36497` — records only — changes-required, 3 blocking
 
 The deciding round, and it found a **third** check that could not fail — this time inside
 `tests/record-check.test.ts`, the file written to prove every check can fail. The case for `checkCommits`
