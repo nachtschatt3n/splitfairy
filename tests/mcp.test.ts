@@ -18,6 +18,8 @@ beforeAll(async()=>{
 afterAll(()=>app.close());
 const connect=async(auth=`Bearer ${token}`)=>{const client=new Client({name:'test',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`),{requestInit:{headers:{Authorization:auth}}}));return client;};
 const call=async(client:Client,name:string,args:Record<string,unknown>)=>{const r=await client.callTool({name,arguments:args}) as any;const body=r.content[0].text;if(r.isError)throw new Error(body);return JSON.parse(body);};
+/** The text exactly as a client receives it: order and size are the defect, and parsing hides both. */
+const raw=async(client:Client,name:string,args:Record<string,unknown>)=>{const r=await client.callTool({name,arguments:args}) as any;if(r.isError)throw new Error(r.content[0].text);return r.content[0].text as string;};
 
 describe('personal access tokens',()=>{
  it('are shown once, listed without the secret, work as a bearer token, and cannot manage tokens',async()=>{
@@ -142,6 +144,102 @@ describe('review regression G03',()=>{
    expect((await app.inject({method:'DELETE',url:`/api/v1/me/tokens/${issued.id}`,headers})).statusCode).toBe(200);
    await expect(call(client,'list_trips',{})).rejects.toThrow();
    await expect(connect('Bearer '+issued.token)).rejects.toThrow();
+  }finally{await client.close();}
+ });
+});
+
+describe('get_trip survives a client that truncates',()=>{
+ // A truncating client loses the END of a result, so key order decides what reaches the model. When
+ // `expenses` sat behind the itinerary, an agent read a cut copy, saw no `expenses` key, and told the
+ // family the trip had none when it had four. A missing key reads as an answer, which is why this is
+ // about order and size rather than about an error path.
+ let id='';
+ beforeAll(async()=>{
+  const client=await connect();
+  try{
+   const trip=await call(client,'create_trip',{name:'Truncation',start:'2026-07-01',end:'2026-07-20'});
+   id=trip.id;
+   await call(client,'save_item',{trip_id:id,entity:'family',item:{name:'Alpha',solo:false}});
+   const t=(await call(client,'get_trip',{trip_id:id})).trip;
+   await call(client,'save_item',{trip_id:id,entity:'person',item:{name:'Ana',familyId:t.families[0].id,weight:1}});
+   // Enough itinerary that the money would be past the halfway mark under the old ordering.
+   for(let day=1;day<=9;day++){
+    await call(client,'save_item',{trip_id:id,entity:'event',item:{title:'Dinner at the long-named harbour restaurant '+day,date:'2026-07-0'+day,kind:'dinner',address:'A deliberately long address to spend bytes, number '+day,participants:[]}});
+    await call(client,'save_item',{trip_id:id,entity:'stay',item:{name:'A guest house with a long name '+day,address:'Another long address to spend bytes '+day,from:'2026-07-0'+day,to:'2026-07-1'+day}});
+   }
+   await call(client,'add_expense',{trip_id:id,title:'Harbour dinner',amount_eur:40,paid_by:'Alpha'});
+   await call(client,'add_expense',{trip_id:id,title:'Boat trip',amount_eur:60,paid_by:'Alpha'});
+  }finally{await client.close();}
+ });
+
+ it('puts the money before the itinerary and leads with a summary',async()=>{
+  const client=await connect();
+  try{
+   const body=await raw(client,'get_trip',{trip_id:id});
+   // The assertion the old ordering fails: expenses ahead of every itinerary section.
+   for(const later of ['"events"','"transport"','"stays"','"legs"','"shopping"','"gear"'])
+    expect(body.indexOf('"expenses"'),later).toBeLessThan(body.indexOf(later));
+   // And near enough to the front that a cut cannot reach it first.
+   expect(body.indexOf('"expenses"')).toBeLessThan(body.length/2);
+   expect(body.indexOf('"summary"')).toBeLessThan(20);
+   // Truncating to the first 400 characters still answers "does this trip have expenses?".
+   expect(body.slice(0,400)).toContain('"posted":2');
+  }finally{await client.close();}
+ });
+
+ it('is compact, not pretty-printed',async()=>{
+  const client=await connect();
+  try{
+   const body=await raw(client,'get_trip',{trip_id:id});
+   expect(body).not.toContain('\n');
+   expect(JSON.parse(body).summary.counts.expenses).toBe(2);
+  }finally{await client.close();}
+ });
+
+ it('counts every section even when it returns only some, and names what it left out',async()=>{
+  const client=await connect();
+  try{
+   const few=await call(client,'get_trip',{trip_id:id,sections:['expenses','families','people']});
+   expect(few.trip.expenses).toHaveLength(2);
+   expect(few.trip.families).toHaveLength(1);
+   expect(few.trip.stays).toBeUndefined();
+   expect(few.trip.events).toBeUndefined();
+   // The guard against reading a filtered result as an empty trip: counts tell the truth about the
+   // sections that were NOT returned, and `omitted` names them.
+   expect(few.summary.counts.stays).toBe(9);
+   expect(few.summary.counts.events).toBe(9);
+   expect(few.summary.omitted).toContain('stays');
+   expect(few.summary.omitted).toContain('activity');
+   expect(JSON.stringify(few).length).toBeLessThan((await raw(client,'get_trip',{trip_id:id})).length/2);
+  }finally{await client.close();}
+ });
+
+ it('omits the activity log until it is asked for',async()=>{
+  const client=await connect();
+  try{
+   const all=await call(client,'get_trip',{trip_id:id});
+   expect(all.trip.activity).toBeUndefined();
+   expect(all.summary.omitted).toEqual(['activity']);
+   expect(all.summary.counts.activity).toBeGreaterThan(0);
+   const withLog=await call(client,'get_trip',{trip_id:id,sections:['activity']});
+   expect(withLog.trip.activity.length).toBe(all.summary.counts.activity);
+  }finally{await client.close();}
+ });
+
+ it('accepts id as an alias and says which argument it wants when neither is given',async()=>{
+  const client=await connect();
+  try{
+   expect((await call(client,'get_trip',{id})).summary.name).toBe('Truncation');
+   await expect(call(client,'get_trip',{})).rejects.toThrow(/trip_id/);
+  }finally{await client.close();}
+ });
+
+ it('reports a posted total that matches the expenses it returns',async()=>{
+  const client=await connect();
+  try{
+   const all=await call(client,'get_trip',{trip_id:id});
+   expect(all.summary.expenses).toMatchObject({posted:2,voided:0,inOtherCurrency:0,total:10000});
+   expect(all.summary.expenses.total).toBe(all.trip.expenses.reduce((sum:number,e:any)=>sum+e.total,0));
   }finally{await client.close();}
  });
 });
