@@ -26,7 +26,7 @@ not yet run says so rather than being left to read as a pass.
 |---|---|---|
 | Types | `npm run typecheck` | **exit 0** |
 | Build | `npm run build` | **exit 0** |
-| Unit and integration | `npx vitest run` | **345 passed, 1 skipped, 0 failed** (27 files) |
+| Unit and integration | `npx vitest run` | **346 passed, 1 skipped, 0 failed** (347 across 27 files) |
 | Documentation | `npm run docs:check`, `npm run agents:check` | **exit 0**, 151 documents across 10 releases |
 | Backup and restore | `npx vitest run tests/backup-consistency tests/restore tests/backup-schedule` | **13 passed** |
 
@@ -83,14 +83,49 @@ previous release, which compares everything in that release at once:
 | `voided` hardcoded to 0 | 1 failed |
 | `draft` hardcoded to 0 | 1 failed |
 | `role`/`url` moved back after `trip` | 1 failed |
+| `role` removed from the response entirely | 2 failed |
 | pretty-printing restored | 2 failed |
-| `sections` argument ignored | 2 failed |
+| `sections` argument ignored | 3 failed |
 | activity included by default | 1 failed |
+| `sections` dedupe + membership reverted | 1 failed |
+| `.max(SECTIONS.length)` cap removed | 1 failed |
 
-Run against blob `545bb9b2…`, restored after each, with the blob re-checked afterwards and the working
-tree confirmed clean. The first two of these **passed** against the originally submitted tests: showing
-that a test fails against the previous release proves only that something changed, and there the
-something was the addition of `summary`, not the ordering it was meant to protect.
+Eleven mutations, each applied alone, **run against the bound blobs** `8357d84d…` (source) and
+`2bf4e821…` (tests), with the source restored byte-identical after each and the blob re-checked. An
+earlier version of this table was run against `545bb9b2…`, a blob superseded by the round 2 fixes and
+no longer reachable from this commit, and reported `sections` ignored as 2 failed when on the committed
+tests it is 3. Both reviewers measured the 3 independently. The record now reports what the bound
+objects actually do.
+
+The first two of these **passed** against the originally submitted tests: showing that a test fails
+against the previous release proves only that something changed, and there the something was the
+addition of `summary`, not the ordering it was meant to protect.
+
+### Rollback rehearsal against v0.17.1
+
+Run, not asserted. Three parts:
+
+1. **Persistence identity.** Every `.ts`/`.tsx` file under `apps/` and `packages/` compared between
+   `v0.17.1` and the candidate by content hash: 44 compared, **one differs** (`apps/server/src/mcp.ts`).
+   `store.ts` (`f8fd22d2ff6ce0bc`) and `model.ts` (`eb430d7b1dc4a280`) are byte-identical at both
+   revisions. No schema, migration or write path changed, so a rollback cannot lose or misread anything
+   the candidate wrote.
+2. **Contract under rollback.** `v0.17.1`'s `apps/server/src/mcp.ts` was swapped into the candidate tree
+   and `npx vitest run tests/mcp.test.ts` run against it: the six pre-existing MCP cases pass, the new
+   expectations fail. The trip stays fully readable; the v0.17.2 conveniences are gone.
+3. **Probed directly**, both versions, same harness:
+
+   | argument / property | v0.17.1 after rollback | v0.17.2 |
+   |---|---|---|
+   | `sections:["expenses"]` | **ignored silently**, returns everything including the activity log | honoured |
+   | `id` alias | rejected, MCP −32602 "expected string" | accepted |
+   | `summary` key | absent | present |
+   | serialisation | pretty-printed | compact |
+
+**Verdict: data SAFE, contract DEGRADES QUIETLY.** `sections` stops being honoured *without an error*,
+so the full untruncated payload returns and with it the original defect. Recovery is to redeploy
+forward; there is no data step. **If this is ever rolled back, whoever runs the assistant must be told**
+— the failure is silent on the argument that matters. The `id` alias failing loudly is the better half.
 
 ## Scope
 

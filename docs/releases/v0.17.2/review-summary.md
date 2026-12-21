@@ -41,6 +41,32 @@ change, all 24 `Trip` fields survive `tripView`, nothing in the repo depends on 
 `activity`, Zod rejects `sections` values outside the list before the handler runs, and compact
 serialisation is safe for all ten tools.
 
-## Round 2 — pending
+## Round 2 — `9a3b5f7` — changes-required, 4 blocking
 
-Bound to the commit carrying the fixes above.
+The round 1 fixes were verified and then found to be **untested**. Reverting the `sections`
+deduplication and the membership-based `isDefault`, or removing the `.max` cap, left every test
+passing: a fix that nothing tests is a fix waiting to be undone. The round also found a `-1` bug in my
+own guard — `expect(body.indexOf('"role"')).toBeLessThan(tripAt)` passes when `role` is **removed**,
+because `indexOf` returns −1 — so the assertion that `role` survives truncation was satisfied by `role`
+not existing.
+
+The other three were record defects, and all the same mistake: evidence pinned to something that moves.
+The filtered byte offset (`byte 766`) was **mathematically impossible** for the committed code, because
+the measuring script replicated the *pre-fix* section selection; the record named a superseded candidate
+commit; the diffstat and the `package.json` script count were stale.
+
+Fixed, each verified by mutation: dedupe and membership reverted → 1 failed; `.max` removed → 1 failed;
+`role` removed entirely → 2 failed. Lower bounds added to every position assertion.
+
+## Round 3 — `e5f9b464` — **runtime code clean, 0 blocking**; records changes-required, 6 blocking
+
+**"Runtime code & test verdict: Clean (0 blocking findings)."** Every code and test fix verified by
+inspection, live server runs and fifteen single-change mutations on an isolated copy.
+
+All six remaining findings were in `docs/releases/v0.17.2/`: a stale unit-test count (345 against the
+measured 346, because a seventh truncation test had been added and the count not re-read); a mutation
+table run against a superseded, now-unreachable blob with one wrong failure count; both review files
+still marked "Round 2 — pending"; the retrospective's claim that no finding touched runtime code,
+contradicted by its own table; PR #98 missing from the scope table; and a rollback rehearsal asserted as
+passed with its evidence sitting outside the record. All corrected, with the numbers re-measured rather
+than re-copied.

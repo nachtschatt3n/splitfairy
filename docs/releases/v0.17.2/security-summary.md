@@ -31,9 +31,37 @@ also missing from the list of what shipped. Both corrected.
 A release record that misstates what is in the image is an audit-chain defect whether or not the file
 matters, and this one was caught independently by both reviewers.
 
-## Round 2 — pending
+## Round 2 — `9a3b5f7` — changes-required, 3 blocking
 
-Bound to the commit carrying the fixes above.
+**No runtime security vulnerability**, again. All three findings were provenance: the record named
+`b65b07e` as the candidate when the round 1 fixes had superseded it, and the results demonstrably could
+not have come from that tree; the mutation restoration digest came from a scratch copy a later edit had
+invalidated and matched no committed file; and the CI citation borrowed a `verify` pass from a commit
+predating the fixes.
+
+Fixed by binding the record to git object hashes anyone can check with `git rev-parse`, leaving the
+shipped commit and digest to `metrics.json`, and stating plainly that CI had not yet run on the tree.
+
+## Round 3 — `e5f9b464` — **runtime clean, 0 defects**; records changes-required, 4 blocking
+
+**"Runtime security status: Clean — 0 runtime security defects."** Verified by live in-memory testing,
+not inspection alone:
+
+- **Authorization preserved.** The `id` alias introduces no trip-existence oracle: nonexistent ids,
+  unauthorized ids, path traversal (`../me/tokens`) and query/fragment suffixes all encode cleanly
+  through `encodeURIComponent` and return `Access denied`. `{trip_id:"", id:<valid>}` fails closed on the
+  missing-id prompt rather than bypassing the check.
+- **No family-scoped disclosure through `summary.counts`.** Proved with a two-family trip: Alice in one
+  family with one shared and two private gear items sees `counts.gear === 3`; Bob in the other, with one
+  shared and one private, sees `2` — on the default call and when `gear` is omitted entirely. `get_trip`
+  reads the already-filtered `visibleTrip()`, so the counts inherit the filter. The activity log was
+  checked too: Bob's contains none of Alice's private item text.
+- **Injection and prototype pollution closed at the schema.** `__proto__`, `constructor`, `toString`, a
+  non-array, and a 15-element array are all rejected with MCP −32602 before `tripView` runs.
+- **No secret exposure.** Neither caller nor organizer tokens appear anywhere in the serialised output.
+
+The four blocking findings were the same record defects the code reviewer found independently, which is
+the useful signal: two reviewers converging on the same false claims, none of them in the code.
 
 ## Supply-chain round — the dependency half — changes-required, 3 blocking
 

@@ -86,7 +86,8 @@ entries; it is a real file in the image with no reachable effect.
 | #95 v0.17.3 iPhone Duo plan | no — docs |
 | #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` |
 | #91 non-major dependency batch | **yes** — 78 package instances changed version, **19 reaching runtime**, and `package.json`'s `overrides` |
-| review fixes, this branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
+| #98 stop naming a deployment in a public repository | no — `docs/` and `skills/` |
+| #97 this release record, and the review fixes on its branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
 
 The dependency half is the larger surface by far, and the count above is a correction: an earlier
 draft said 75 and 16, having compared only keys present in both lockfiles and so missed `glob`,

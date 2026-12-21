@@ -20,8 +20,26 @@ do not have a general one.
 
 ## What the reviews cost, and what they were worth
 
-Three rounds, five reviewers, **fifteen blocking findings**. Not one was a defect in the runtime code.
-Every single one was a defect in the **evidence**:
+Seven reviews across three rounds plus a supply-chain pass: **25 blocking findings as counted per
+review**, though round 3's ten are largely the same six record defects seen independently by two
+reviewers, so the number of distinct defects is smaller than the sum. The per-review counts are in the
+table; the sum is not a defect count and is not presented as one.
+
+The split matters, and an earlier draft of this paragraph got it wrong twice — first by claiming none of
+the findings touched runtime code, contradicted four lines below by its own table, and then by writing a
+total that did not add up. Both are the same failure as everything else on this list: a number written
+rather than counted.
+
+- **One runtime code defect**: `voided: expenses.length - posted.length` reported a *draft* expense as
+  voided, a false statement about money in the one field an agent is told to trust when the payload is
+  cut. Two further runtime changes came out of review rather than from a defect report: `role`/`url` had
+  been pushed behind `trip`, losing their truncation survival, and `sections` was neither deduplicated
+  nor membership-checked.
+- **Two test defects**: the ordering regression test could not fail, and a position assertion passed
+  when the key it guarded was removed entirely (`indexOf` returns −1, and −1 is less than anything).
+- **One lockfile defect**: the `workbox-build` half of the `glob` override does not apply, so `npm ls
+  glob` exits non-zero.
+- **Everything else — the large majority — was a defect in the evidence**, not in the product:
 
 | Round | Verdict | Substance |
 |---|---|---|
@@ -30,6 +48,8 @@ Every single one was a defect in the **evidence**:
 | 2 code | changes-required, 4 | A byte offset impossible for the committed code; record bound to a superseded commit; a stale digest; stale diffstat |
 | 2 security | changes-required, 3 | No vulnerability. Provenance bound to something that moves |
 | supply chain | changes-required, 3 | A dependency count missing three production packages; a false claim about `overrides`; an override that silently did not apply |
+| 3 code | **runtime clean, 0** / records 6 | Stale test count; mutation table run against a superseded blob; both review files still "pending"; a false claim about runtime defects; a missing PR; a rollback asserted without its evidence |
+| 3 security | **runtime clean, 0** / records 4 | No vulnerability, proved live: no trip-existence oracle through the `id` alias, and a two-family test showing `summary.counts.gear` inherits the per-family filter. The same record defects, found independently |
 
 **The single most valuable finding:** the ordering regression test could not fail. It searched the whole
 response body, so `indexOf('"expenses"')` matched `summary.expenses` and `indexOf('"events"')` matched
@@ -68,9 +88,13 @@ the measurement that justifies it rather than as a judgement call.
 
 ## Verify from v0.17.1, assign in improvements
 
-v0.17.1's follow-ups: the estimate retirement and the receipt scoring harness both landed; the deskew
-work is queued as D12; the review-screen test gap as H17. The foreign-entry gate (B21) is still open and
-was deliberately not bundled here, because a money-path guard needs its own adversarial pass — the rule
-this project wrote down after a guard fix introduced a worse defect twice running.
+v0.17.1's follow-ups: the estimate retirement and the receipt scoring harness both landed. Still open
+and carried in [improvements](improvements.md) — deskewing receipt images before the model sees them,
+the receipt review screen's missing mutation-killing test, and the trip-settings "Turn off" control that
+does not gate foreign entry outside MCP `add_expense`. The last was deliberately not bundled here,
+because a money-path guard needs its own adversarial pass — the rule this project wrote down after a
+guard fix introduced a worse defect twice running. (Lane IDs for these are being introduced in a
+separate roadmap change and are deliberately not cited here: citing an identifier that exists only on an
+unmerged branch is the same class of error as the rest of this list.)
 
 Follow-ups in [improvements](improvements.md). What shipped is in [metrics](metrics.json).
