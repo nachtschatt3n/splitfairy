@@ -3,10 +3,5 @@
   "status": "released",
   "releasedAt": "2026-12-20",
   "commit": "17d749568efd944ec2e8c45fd6738d708189a131",
-  "digest": "sha256:713002a5891d4d59f46c4dc824a09274c2810d007557df49af9ba9592356f072",
-  "actualHours": null,
-  "actualTokens": null,
-  "actualCost": null,
-  "confidence": "unattributed-parallel-work",
-  "measurementGap": "No per-lane time or token metering exists. Parallel sessions were not attributed to milestones and the three independent review rounds ran on a separate provider meter. Second consecutive release without usable actuals; instrumentation is assigned in improvements.md."
+  "digest": "sha256:713002a5891d4d59f46c4dc824a09274c2810d007557df49af9ba9592356f072"
 }

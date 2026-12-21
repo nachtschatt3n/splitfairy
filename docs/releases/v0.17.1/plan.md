@@ -10,5 +10,5 @@ Found on a live receipt after v0.17.0 was frozen; pre-existing, not a regression
 B13b-1 detect the printed currency. B13b-2 one set of extraction rules for every receipt.
 B13b-3 date order follows the receipt. B13b-4 the review screen works in the receipt's currency and
 converts once. B13b-5 a scanned receipt may carry what was actually paid. See
-[acceptance](acceptance.md), [estimates](estimates.json) and decision
+[acceptance](acceptance.md) and decision
 [011](../../architecture/decisions/011-foreign-currency-entry.md).

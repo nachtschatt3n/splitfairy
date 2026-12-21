@@ -1,6 +1,6 @@
 # Engineering map
 
-Begin with [AGENTS.md](../AGENTS.md), [current state](roadmap/current-state.md), [milestones](roadmap/master-plan.md), [agent workflow](engineering/agent-workflow.md) and [guardrails](engineering/guardrails.md). Use the [release register](releases/README.md) to find estimates and evidence. The [application AI guide](ai-assistants.md) covers MCP clients.
+Begin with [AGENTS.md](../AGENTS.md), [current state](roadmap/current-state.md), [milestones](roadmap/master-plan.md), [agent workflow](engineering/agent-workflow.md) and [guardrails](engineering/guardrails.md). Use the [release register](releases/README.md) to find release evidence. The [application AI guide](ai-assistants.md) covers MCP clients.
 
 ## Reference by task
 
