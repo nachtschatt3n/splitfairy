@@ -96,6 +96,7 @@ entries; it is a real file in the image with no reachable effect.
 | #91 non-major dependency batch | **yes** — 78 package instances changed version, **19 reaching runtime**, and `package.json`'s `overrides` |
 | #98 stop naming a deployment in a public repository | no — `docs/` and `skills/` |
 | #97 this release record, and the review fixes on its branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
+| #101 the review fixes from rounds 8 to 10, and the release-record checker as a CI gate | no — records, tests and CI |
 
 The dependency half is the larger surface by far, and the count above is a correction: an earlier
 draft said 75 and 16, having compared only keys present in both lockfiles and so missed `glob`,

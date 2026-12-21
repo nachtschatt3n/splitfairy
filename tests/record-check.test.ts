@@ -82,6 +82,31 @@ const restore = (name: string) => cpSync(join(repo, release, name), join(work, r
 // environment these children inherit.
 const noFlock = missing(ensureFlock(), 'flock (util-linux)');
 
+// Cases that depend on where `main` points must PIN it, not inherit it. On a push to main the host
+// checkout carries a local `main` at HEAD, so the clone's refs contain HEAD, `onMain()` is true, and an
+// off-main case silently becomes an on-main case — which is how the case written to prove the omissions
+// check fires stopped firing, with main's CI the first thing to notice. Fourth time this fixture has
+// assumed its environment, after the git identity, the tags and the presence of origin/main.
+const MAIN_REFS = ['refs/remotes/origin/main', 'refs/heads/main'] as const;
+const readRef = (ref: string) => {
+  try { return execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { return ''; }
+};
+const setRef = (ref: string, sha: string) => {
+  if (sha) execFileSync('git', ['-C', work, 'update-ref', ref, sha]);
+  else { try { execFileSync('git', ['-C', work, 'update-ref', '-d', ref], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* already absent */ } }
+};
+/** Points `pointAt` at HEAD and removes every other main ref for the duration of `body`. */
+function withMain(pointAt: readonly string[], body: () => void) {
+  const saved = MAIN_REFS.map(ref => [ref, readRef(ref)] as const);
+  try {
+    const head = execFileSync('git', ['-C', work, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    for (const ref of MAIN_REFS) setRef(ref, pointAt.includes(ref) ? head : '');
+    body();
+  } finally { for (const [ref, sha] of saved) setRef(ref, sha); }
+}
+
+
 describe.skipIf(noFlock)('check-release-record', () => {
   it('passes on the untampered records', () => {
     expect(run().output).toContain('blob bindings current');
@@ -106,10 +131,14 @@ describe.skipIf(noFlock)('check-release-record', () => {
   });
 
   it('reports a PR missing from the scope table', () => {
-    edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
-    const output = runExpectingFailure();
-    restore('plan.md');
-    expect(output).toContain('omits PR #98');
+    // Pinned off main: the omissions half only runs while the release is in flight, and inheriting the
+    // host's idea of main turned this case into a no-op on main's own CI.
+    withMain([], () => {
+      edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
+      const output = runExpectingFailure();
+      restore('plan.md');
+      expect(output).toContain('omits PR #98');
+    });
   });
 
   it.each(['refs/remotes/origin/main', 'refs/heads/main'])('does not measure the scope table for omissions on main (%s), and says that it did not', ref => {
@@ -131,41 +160,29 @@ describe.skipIf(noFlock)('check-release-record', () => {
     // Both arms of onMain are exercised, because a checkout of main has refs/heads/main where CI's
     // workspace has refs/remotes/origin/main, and a one-armed check would have shipped covering only
     // whichever environment the author happened to run in.
-    let before = '';
-    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-    catch { /* absent, as in CI; removed again below instead of restored */ }
-    try {
-      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
+    // Exactly the arm under test is present; the other is removed, so neither can stand in for it.
+    withMain([ref], () => {
       edit('plan.md', text => text.replace(/^\| #98 [^\n]*\n/m, ''));
-      const output = run().output;
-      expect(output).toContain('scope table NOT measured');
-      expect(output).not.toContain('omits PR #98');
-    } finally {
-      restore('plan.md');
-      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
-      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
-    }
+      try {
+        const output = run().output;
+        expect(output).toContain('scope table NOT measured');
+        expect(output).not.toContain('omits PR #98');
+      } finally { restore('plan.md'); }
+    });
   });
 
   it('announces a skipped check even on a run that fails', () => {
     // The case above only ever runs a PASSING invocation, so deleting the print is caught but MOVING it
     // into the success branch is not — and a run that reports errors while silently not running another
     // check is the worst of the two. This covers the failing half: both lines must appear together.
-    const ref = 'refs/remotes/origin/main';
-    let before = '';
-    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-    catch { /* absent, as in CI */ }
-    try {
-      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
+    withMain(MAIN_REFS, () => {
       edit('acceptance.md', text => text.replace(/\| `apps\/server\/src\/mcp\.ts` \| `[0-9a-f]{40}` \|/, '| `apps/server/src/mcp.ts` | `' + '0'.repeat(40) + '` |'));
-      const output = runExpectingFailure();
-      expect(output, 'the skip must still be announced when the run fails').toContain('scope table NOT measured');
-      expect(output, 'and the failure itself must still be reported').toContain('binds apps/server/src/mcp.ts');
-    } finally {
-      restore('acceptance.md');
-      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
-      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
-    }
+      try {
+        const output = runExpectingFailure();
+        expect(output, 'the skip must still be announced when the run fails').toContain('scope table NOT measured');
+        expect(output, 'and the failure itself must still be reported').toContain('binds apps/server/src/mcp.ts');
+      } finally { restore('acceptance.md'); }
+    });
   });
 
   it('stands down on main even when the range holds no PR numbers', () => {
@@ -173,22 +190,15 @@ describe.skipIf(noFlock)('check-release-record', () => {
     // `(#N)`, so nothing in range matches and the empty-set guard would report "no PRs were found" on a
     // record that is correct — and print no skip while doing it. The freeze therefore has to come before
     // that guard. Simulated by tagging HEAD, which makes `<previous tag>..HEAD` empty.
-    const ref = 'refs/remotes/origin/main';
     const tag = 'v9.9.9-fixture';
-    let before = '';
-    try { before = execFileSync('git', ['-C', work, 'rev-parse', ref], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-    catch { /* absent, as in CI */ }
-    try {
+    withMain(MAIN_REFS, () => {
       execFileSync('git', ['-C', work, 'tag', tag, 'HEAD']);
-      execFileSync('git', ['-C', work, 'update-ref', ref, 'HEAD']);
-      const output = run().output;
-      expect(output).toContain('scope table NOT measured');
-      expect(output, 'the empty-set guard must not pre-empt the freeze').not.toContain('no PRs were found');
-    } finally {
-      execFileSync('git', ['-C', work, 'tag', '-d', tag], { stdio: ['ignore', 'pipe', 'ignore'] });
-      if (before) execFileSync('git', ['-C', work, 'update-ref', ref, before]);
-      else execFileSync('git', ['-C', work, 'update-ref', '-d', ref]);
-    }
+      try {
+        const output = run().output;
+        expect(output).toContain('scope table NOT measured');
+        expect(output, 'the empty-set guard must not pre-empt the freeze').not.toContain('no PRs were found');
+      } finally { execFileSync('git', ['-C', work, 'tag', '-d', tag], { stdio: ['ignore', 'pipe', 'ignore'] }); }
+    });
   });
 
   it('compares every findings total a record claims, not just the first', () => {
