@@ -27,7 +27,6 @@
     "agents:check": "tsx scripts/engineering/validate-docs.ts --agents",
     "review:external": "tsx scripts/engineering/review.ts code",
     "review:security": "tsx scripts/engineering/review.ts security",
-    "metrics:collect": "tsx scripts/engineering/collect-usage.ts",
     "release:gate": "tsx scripts/engineering/release-gate.ts",
     "test:review": "node scripts/test-review.mjs",
     "test:finance": "vitest run tests/accounting.test.ts tests/financial-properties.test.ts",

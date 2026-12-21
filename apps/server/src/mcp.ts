@@ -42,20 +42,29 @@ type Section=typeof SECTIONS[number];
 /** Audit trail, not trip data, and the second-largest section on a real trip. Ask for it explicitly. */
 const BY_DEFAULT=SECTIONS.filter(name=>name!=='activity');
 
-function tripView(trip:Trip,sections:readonly Section[]){
+function tripView(trip:Trip,requested:readonly Section[]){
  const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,...rest}=trip;
  const all={families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity};
- const posted=expenses.filter(expense=>expense.status==='posted');
+ // Deduplicated, and compared by membership rather than by length: thirteen sections that are not the
+ // default set is not the default set, and thirteen copies of one is not either.
+ const sections=SECTIONS.filter(name=>requested.includes(name));
+ const isDefault=sections.length===BY_DEFAULT.length&&BY_DEFAULT.every(name=>sections.includes(name));
+ // Counted by status, never by subtraction. An expense is draft, posted or void (expenseSchema), so
+ // `expenses.length - posted.length` reports a draft as voided — a false statement about money in the
+ // one field an agent is told to trust when the rest of the payload is cut.
+ const byStatus=(status:string)=>expenses.filter(expense=>expense.status===status);
+ const posted=byStatus('posted');
  return {
   // Small enough to survive any truncation, so "are there expenses?" is answerable from the first line
   // even when the rest of the result is lost.
   summary:{
    name:trip.name,currency:trip.currency??'EUR',start:trip.start,end:trip.end,version:trip.version,
-   expenses:{posted:posted.length,voided:expenses.length-posted.length,
+   expenses:{posted:posted.length,voided:byStatus('void').length,draft:byStatus('draft').length,
+    /** Integer cents, like the rest of the ledger — not the major units add_expense and get_balances take. */
     total:posted.reduce((sum,expense)=>sum+expense.total,0),
     inOtherCurrency:posted.filter(expense=>expense.entryCurrency!==undefined).length},
    counts:Object.fromEntries(SECTIONS.map(name=>[name,all[name]?.length??0])),
-   ...(sections.length===BY_DEFAULT.length?{}:{sectionsIncluded:sections}),
+   ...(isDefault?{}:{sectionsIncluded:sections}),
    omitted:SECTIONS.filter(name=>!sections.includes(name)),
   },
   trip:{...rest,...Object.fromEntries(sections.map(name=>[name,all[name]]).filter(([,value])=>value!==undefined))},
@@ -63,9 +72,9 @@ function tripView(trip:Trip,sections:readonly Section[]){
 }
 
 type Api=(method:'GET'|'POST'|'PUT'|'DELETE',url:string,body?:unknown)=>Promise<any>;
-// Compact, not pretty-printed. A client reads this, not a person, and indentation cost 59% on top of
-// a real trip (37,491 bytes against 23,632) — paid in the one budget that decides whether the caller
-// sees the end of the answer at all.
+// Compact, not pretty-printed. A client reads this, not a person, and indentation cost roughly 59% on
+// top of a real trip — paid in the one budget that decides whether the caller sees the end of the
+// answer at all. Measurements: docs/releases/v0.17.2/plan.md.
 const text=(value:unknown)=>({content:[{type:'text' as const,text:typeof value==='string'?value:JSON.stringify(value)}]});
 const fail=(message:string)=>({isError:true,content:[{type:'text' as const,text:message}]});
 
@@ -91,12 +100,16 @@ Starts with a "summary" giving per-section counts and the posted expense total, 
 
 A whole trip can run to tens of kilobytes. If your client truncates long results, pass "sections" to fetch only what you need — ["expenses","families","people"] is enough to reason about money. Trust "summary.counts" over the absence of a key: a section you did not ask for is missing, not empty.\n\n${ENTITY_GUIDE}`,
   inputSchema:{trip_id:z.string().optional().describe('Trip id from list_trips'),id:z.string().optional().describe('Alias for trip_id'),
-   sections:z.array(z.enum(SECTIONS)).optional().describe(`Sections to include; omit for all but the activity log. One or more of: ${SECTIONS.join(', ')}`)}},
+   sections:z.array(z.enum(SECTIONS)).max(SECTIONS.length).optional().describe(`Sections to include; omit for all but the activity log. One or more of: ${SECTIONS.join(', ')}`)}},
   ({trip_id,id,sections})=>guard(async()=>{
    const tripId=trip_id??id;
    if(!tripId)throw new Error('Give the trip id as trip_id (or id). Use list_trips to find it.');
    const view=await trip(tripId);
-   return {...tripView(view.trip,sections?.length?sections:BY_DEFAULT),role:view.role,url:link(tripId)};}));
+   // summary, role and url all BEFORE trip. role and url survived truncation before this release;
+   // putting them after trip would have quietly taken that away while fixing the same problem for
+   // expenses.
+   const {summary,trip:body}=tripView(view.trip,sections?.length?sections:BY_DEFAULT);
+   return {summary,role:view.role,url:link(tripId),trip:body};}));
 
  server.registerTool('create_trip',{title:'Create a trip',description:'Creates a trip; you become its organizer.',
   inputSchema:{currency:z.enum(['EUR','USD']).default('EUR'),name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
