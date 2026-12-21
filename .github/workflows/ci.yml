@@ -20,6 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Release records cite commits and measure a scope table against the previous tag, so the
+          # record checks need real history and tags. The default depth-1, no-tags checkout made
+          # `merge-base --is-ancestor` and `git describe` fail outright rather than judge anything.
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
@@ -29,6 +34,9 @@ jobs:
           SHARP_IGNORE_GLOBAL_LIBVIPS: '1'
       - run: npm run docs:check
       - run: npm run agents:check
+      # Its own step, not merely the baseline case of tests/record-check.test.ts: a stale blob binding
+      # reached CI once already, and it blocked as a test fixture's side effect rather than on its merits.
+      - run: npm run record:check
       - run: npm run check
       - name: Cache Playwright browsers
         id: browsers

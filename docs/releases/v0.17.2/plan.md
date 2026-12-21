@@ -2,10 +2,16 @@
 
 H16: make `get_trip` legible to an MCP client that truncates long tool results.
 
-One defect, reported from production use rather than found in review. An assistant asked for a trip
-twice, both times received a result its client had cut short, saw no `expenses` key, and told the
-family the trip had no expenses. It had four. A missing key reads as an answer, so the agent did not
-report an error — it reported a falsehood about money.
+One defect, reported from production use rather than found in review. An assistant asked for a trip over
+MCP, received a result its client had cut short, saw no `expenses` key, and could not confirm the trip's
+spending. It had four expenses. A missing key reads as an answer, so the agent did not report an error.
+
+**A pre-deploy baseline corrected this story, and it is worth stating accurately.** Asked the same
+question in natural language on v0.17.1, the assistant answered *correctly* — because it took the REST
+fallback instead of MCP, where the payload is not escaped and its client's limit is higher. On 21
+December at 11:41 it took MCP and failed. So the defect is **path-dependent**: the same question produces
+a right answer or no answer depending on which interface the agent happens to choose. That is worse than a
+reliable failure, not better, because nothing signals which happened.
 
 Two causes, both ours, measured on that trip at version 53:
 
@@ -73,9 +79,11 @@ the compiled `/flock` and `/data`. `dist/server/scripts/` holds just `backup.js`
 `signin-code.js` — all unchanged — and `scripts/engineering/*` never ships.
 
 `package.json` is in the image and PR #93 did change it, so "one file" needed qualifying: the change is
-**five** `"scripts"` entries removed — the four `release:*` ones in PR #93 and `metrics:collect` in
-the review fixes, which had pointed at a file PR #93 deleted — and `receipts:score` added.
-`dependencies` and `"type"` are untouched; `overrides` changed only by the glob bump below. The distroless runtime has no `npm`, so nothing reads those
+**five** `"scripts"` entries removed and **two** added. Removed: the four `release:*` entries in PR #93,
+and `metrics:collect` in the review fixes, which had pointed at a file PR #93 deleted. Added:
+`receipts:score` in PR #93 and `record:check` in the round 4 fixes. `dependencies` and `"type"` are
+untouched; `overrides` changed only by the glob bump below. Verify with
+`git diff v0.17.1..HEAD -- package.json`. The distroless runtime has no `npm`, so nothing reads those
 entries; it is a real file in the image with no reachable effect.
 
 | PR | Lands in the image? |
@@ -86,7 +94,8 @@ entries; it is a real file in the image with no reachable effect.
 | #95 v0.17.3 iPhone Duo plan | no — docs |
 | #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` |
 | #91 non-major dependency batch | **yes** — 78 package instances changed version, **19 reaching runtime**, and `package.json`'s `overrides` |
-| review fixes, this branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
+| #98 stop naming a deployment in a public repository | no — `docs/` and `skills/` |
+| #97 this release record, and the review fixes on its branch | **yes** — `apps/server/src/mcp.ts` and `package.json` |
 
 The dependency half is the larger surface by far, and the count above is a correction: an earlier
 draft said 75 and 16, having compared only keys present in both lockfiles and so missed `glob`,
