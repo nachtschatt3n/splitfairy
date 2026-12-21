@@ -11,7 +11,7 @@ It is bound instead to **git object hashes**, which anyone can verify with `git 
 |---|---|
 | `apps/server/src/mcp.ts` | `8357d84ddf340a93db6b710dcbb05574723d5f0c` |
 | `tests/mcp.test.ts` | `2bf4e82101b0f81a5c389f09a91878395438511a` |
-| `package.json` | `237cc7215b1247c77d52e73dc87c0571f82b625f` |
+| `package.json` | `a5ba184691fa363a43fb58e4472b36cc83c361b4` |
 | `package-lock.json` | `e0257fab6bf4383e9365a2f06c9654d363d6e8f9` (identical to `main`) |
 
 The commit and image digest that actually shipped are recorded in [metrics](metrics.json) after the
