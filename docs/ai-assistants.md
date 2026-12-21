@@ -10,17 +10,17 @@ Keep it in an environment variable:
 
 ```bash
 export SPLITFAIRY_PAT=sfp_…
-export SPLITFAIRY_URL=https://splitfairy.uhl.cool   # optional, this is the default
+export SPLITFAIRY_URL=https://splitfairy.example   # your deployment's own address
 ```
 
 ## 2. Connect the MCP server
 
-The server speaks MCP over Streamable HTTP at `https://splitfairy.uhl.cool/mcp` with `Authorization: Bearer <token>`.
+The server speaks MCP over Streamable HTTP at `$SPLITFAIRY_URL/mcp` with `Authorization: Bearer <token>`. This repository does not name any particular deployment: substitute your own address throughout.
 
 **Claude Code**
 
 ```bash
-claude mcp add --transport http splitfairy https://splitfairy.uhl.cool/mcp \
+claude mcp add --transport http splitfairy "$SPLITFAIRY_URL/mcp" \
   --header "Authorization: Bearer $SPLITFAIRY_PAT"
 ```
 
@@ -28,7 +28,7 @@ claude mcp add --transport http splitfairy https://splitfairy.uhl.cool/mcp \
 
 ```toml
 [mcp_servers.splitfairy]
-url = "https://splitfairy.uhl.cool/mcp"
+url = "https://splitfairy.example/mcp"
 bearer_token_env_var = "SPLITFAIRY_PAT"
 ```
 
@@ -36,7 +36,7 @@ bearer_token_env_var = "SPLITFAIRY_PAT"
 
 ```json
 "mcp": { "servers": { "splitfairy": {
-  "url": "https://splitfairy.uhl.cool/mcp",
+  "url": "https://splitfairy.example/mcp",
   "transport": "streamable-http",
   "headers": { "Authorization": "Bearer ${SPLITFAIRY_PAT}" }
 } } }
@@ -52,13 +52,13 @@ The skill in [`skills/splitfairy/SKILL.md`](../skills/splitfairy/SKILL.md) teach
 |---|---|
 | Claude Code | `~/.claude/skills/splitfairy/SKILL.md` (or `.claude/skills/` in a project) |
 | Codex | `~/.codex/skills/splitfairy/SKILL.md` |
-| OpenClaw | `<workspace>/skills/splitfairy/SKILL.md` (managed: `~/.openclaw/skills/`). Needs `SPLITFAIRY_PAT` in the environment and `curl`; the skill declares both in `metadata.openclaw` |
+| OpenClaw | `<workspace>/skills/splitfairy/SKILL.md` (managed: `~/.openclaw/skills/`). Needs `SPLITFAIRY_PAT` and `SPLITFAIRY_URL` in the environment and `curl`; the skill declares them in `metadata.openclaw` |
 
 ```bash
 for dir in ~/.claude/skills ~/.codex/skills; do mkdir -p "$dir/splitfairy" && cp skills/splitfairy/SKILL.md "$dir/splitfairy/"; done
 ```
 
-For the cberg OpenClaw deployment: add the file as key `skill-splitfairy.md` to `kubernetes/apps/ai/openclaw/app/skills-configmap.sops.yaml` and `SPLITFAIRY_PAT` to `openclaw-secret` (both through GitOps/SOPS); the init step copies skills to `~/clawd/skills/<name>/SKILL.md` on boot.
+For the cberg OpenClaw deployment: add the file as key `skill-splitfairy.md` to `kubernetes/apps/ai/openclaw/app/skills-configmap.sops.yaml`, and `SPLITFAIRY_PAT` and `SPLITFAIRY_URL` to `openclaw-secret` (both through GitOps/SOPS); the init step copies skills to `~/clawd/skills/<name>/SKILL.md` on boot.
 
 ## REST API
 

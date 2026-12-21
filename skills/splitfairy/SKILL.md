@@ -1,14 +1,14 @@
 ---
 name: splitfairy
 description: Work with Splitfairy, a self-hosted group-trip planner that splits costs fairly between families. Use when the user asks about a shared trip or vacation - who is coming, meals, restaurants and activities, shopping and packing lists, cars and flights, where everyone sleeps - or wants to add or split an expense, see who owes whom, or settle up. Covers create, update and delete for everything in a trip. Confirm with the user before deleting or voiding anything.
-metadata: {"openclaw":{"requires":{"env":["SPLITFAIRY_PAT"],"bins":["curl"]},"primaryEnv":"SPLITFAIRY_PAT"}}
+metadata: {"openclaw":{"requires":{"env":["SPLITFAIRY_PAT","SPLITFAIRY_URL"],"bins":["curl"]},"primaryEnv":"SPLITFAIRY_PAT"}}
 ---
 
 # Splitfairy
 
 Splitfairy keeps one shared **trip** per vacation: families and people, a day-by-day plan (meals, restaurants, activities, travel, stays), shopping and packing lists, expenses and repayments. Costs are split per person (adult share 1, child 0.5, baby 0 by default) and settled **per family**.
 
-- App: `${SPLITFAIRY_URL:-https://splitfairy.uhl.cool}`; links: `/trips/<id>`, `/trips/<id>/plan/<YYYY-MM-DD>`, `/trips/<id>/spend`, `/trips/<id>/settle`
+- App: `$SPLITFAIRY_URL` (required; this repository names no deployment); links: `/trips/<id>`, `/trips/<id>/plan/<YYYY-MM-DD>`, `/trips/<id>/spend`, `/trips/<id>/settle`
 - Auth: a personal access token in `SPLITFAIRY_PAT` (created in the app under People & settings → AI assistants). It acts as that user, with their trips and roles.
 
 ## How to connect
@@ -49,7 +49,7 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 ## REST fallback (curl)
 
 ```bash
-API="${SPLITFAIRY_URL:-https://splitfairy.uhl.cool}/api/v1"; AUTH="Authorization: Bearer $SPLITFAIRY_PAT"
+API="${SPLITFAIRY_URL:?set SPLITFAIRY_URL to your deployment}/api/v1"; AUTH="Authorization: Bearer $SPLITFAIRY_PAT"
 curl -s -H "$AUTH" "$API/trips"                                # list trips
 curl -s -H "$AUTH" "$API/trips/$TRIP"                          # {trip, role}
 curl -s -H "$AUTH" "$API/trips/$TRIP/settlement"               # {currency, balances, transfers, optimal}, amounts in cents
