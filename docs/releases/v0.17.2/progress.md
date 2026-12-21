@@ -1,10 +1,12 @@
-# J handover
+# H16 handover
 
-Planned only. No commits, no branch and no candidate SHA or digest.
+Merged to main as b65b07e ("Make get_trip survive a client that truncates", PR #96), with the skill
+update 3936aed on the same branch.
 
-J01 is blocking and unstarted: Safari's reported viewport and safe-area insets on the Duo outer
-display are unmeasured, and nothing in Apple's Duo documentation answers them because it addresses
-only SwiftUI and UIKit. Treat every dimension in [the plan](plan.md) as derived from third-party
-specifications until the matrix carries measured numbers.
+Changes: `apps/server/src/mcp.ts` (compact serialisation, section ordering, `summary`, `sections`,
+`id` alias, entity-guide corrections for `stay.expenseId` and the absent expense `currency` field),
+`tests/mcp.test.ts` (six regression cases), `skills/splitfairy/SKILL.md` (the rules an agent needed to
+avoid the misreading).
 
-Shared implementation usage appears in the [integration record](../integration.md).
+Production was running v0.17.1 at `sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6`
+when this release was cut. Shared implementation usage appears in the [integration record](../integration.md).

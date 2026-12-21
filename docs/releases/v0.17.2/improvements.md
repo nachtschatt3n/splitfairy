@@ -1,12 +1,17 @@
 # Follow-up owner
 
-Lane J owns the following evidence before sign-off: measured viewport and safe-area insets in the
-device matrix, a `duo-outer` project that failed before the fix, hardware acceptance for the reserved
-camera region and the Dynamic Island, and the right-to-left edge case.
+H16 owns: confirming the deployed image answers `get_trip` with money first, measured against the real
+trip rather than a fixture, and telling the session operating the assistant when it is live so the
+original failing question can be re-asked.
 
 Record defects and automate a regression for each reproducible failure. Recheck at the next release.
 
-Carried in from v0.17.1 and still open: gate the trip-settings "Turn off" control for foreign entry
-outside MCP `add_expense`, and deskew receipt images before sending them to the model. Neither
-belongs in a presentation-only release — the first is a money-path guard needing its own adversarial
-pass, the second is the receipt pipeline. They are listed here so they are not lost, not to be bundled.
+Carried in and still open, not bundled here because this release is one file of runtime change:
+
+- **Gate the trip-settings "Turn off" control for foreign entry outside MCP `add_expense`.** The
+  control does not control: `mcp.ts` refuses a foreign amount when `trip.foreignRate` is unset, the
+  REST path does not check at all. A money-path guard, so it needs its own adversarial pass rather
+  than riding a release about serialisation.
+- **Deskew receipt images before sending them to the model** (v0.18.0 lane D), with the photo tier of
+  `npm run receipts:score` as the measure.
+- **The receipt review screen has no mutation-killing test.**
