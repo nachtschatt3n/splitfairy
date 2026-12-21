@@ -32,6 +32,14 @@ re-implementing production logic in a throwaway script, and all three were wrong
 lockfiles, missing three hoisted packages), and the serialisation figure. Measure by calling the real
 code, or by serialising the real object, and say which of the two a number came from.
 
+**Also from this release, found by CI and not by any reviewer:** the release-record checker was never a
+CI step, and the suite that proves its checks can fail depended on a git identity and on tags that a
+runner does not have. Both are fixed here (`record:check` runs in `verify`; the checkout takes
+`fetch-depth: 0`; the fixture configures its own identity and names a tagless checkout as the cause).
+The underlying mistake was mine and simpler: the gate was run, then the file it judges was edited in the
+same commit, and the stale result was quoted as current. **Re-run the record checks after the last edit,
+not before it** — and prefer a gate that runs in CI over one that runs in a shell.
+
 Carried in and still open, not bundled here because this release is one file of runtime change:
 
 - **Gate the trip-settings "Turn off" control for foreign entry outside MCP `add_expense`.** The

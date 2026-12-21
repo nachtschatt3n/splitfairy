@@ -84,6 +84,30 @@ Each looked plausible. None was checkable without redoing it. **Measure by calli
 serialising the real object, and say in the record which of the two a number came from.** Where neither
 is possible before deployment, defer the number and say so.
 
+## The gate ran, then the file changed
+
+`npm run record:check` was reported clean in the commit message of `886417a`. It was not: that commit
+also changed `apps/server/src/mcp.ts`, and `acceptance.md` still bound the file to its previous blob.
+The check had been run **before** the last edit and never re-run, so a verification was quoted for a
+tree that no longer existed. CI caught it, which is the only reason it is not in the shipped record.
+
+Two things follow, both fixed here rather than noted:
+
+- **The checker was not a CI step.** `npm run check` is typecheck, vitest and build; `record:check` ran
+  only in a developer's shell, and reached CI purely as the baseline case of
+  `tests/record-check.test.ts`. A gate that blocks as a side effect of someone else's fixture is not a
+  gate. It is now its own step in `verify`.
+- **The suite assumed a developer's machine, again.** `actions/checkout` fetches depth 1 with no tags,
+  so the fixture's clone inherited neither: `git describe` could not find the previous tag and
+  `commit-tree` had no identity to sign with — git on macOS falls back to the OS account name, a CI
+  runner has none. Three of the four CI failures were that, not the product. `fetch-depth: 0` gives the
+  ancestry and scope checks something real to measure, and the fixture now sets its own identity and
+  says plainly what is missing instead of failing with `fatal: Needed a single revision`.
+
+This is the fourth and fifth macOS/CI divergence this release, after `flock`, `sha256sum`, `/bin/bash`
+3.2 and `/private/var`. The lesson is not "check the environment" — it is that **a local green is
+evidence about one machine**, and every gate quoted in a record has to name which machine produced it.
+
 ## What was decided rather than discovered
 
 The lockfile ships with a known inconsistency: `package.json` pins `glob@15.0.8` under `workbox-build`

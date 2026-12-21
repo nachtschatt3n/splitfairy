@@ -29,6 +29,20 @@ beforeAll(() => {
   execFileSync('git', ['-C', work, 'checkout', '--quiet', execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()], { stdio: ['ignore', 'pipe', 'ignore'] });
   // Symlink rather than copy node_modules; tsx lives there and the tree is large.
   execFileSync('ln', ['-sfn', join(repo, 'node_modules'), join(work, 'node_modules')]);
+  // A CI runner has no git identity, so `commit-tree` below dies with "empty ident name" — a failure that
+  // says nothing about the checker. Set one on the clone, never globally: a test must not reach outside
+  // its own fixture.
+  execFileSync('git', ['-C', work, 'config', 'user.email', 'record-check@splitfairy.invalid']);
+  execFileSync('git', ['-C', work, 'config', 'user.name', 'record check fixture']);
+  // actions/checkout defaults to depth 1 with no tags, so the clone inherited neither and both the
+  // ancestry and the scope case failed with "fatal: Needed a single revision" — a cryptic message for
+  // what is really a CI misconfiguration. ci.yml sets fetch-depth: 0 for exactly this; say so plainly if
+  // that is ever dropped, rather than letting the cases fail as if the checker were at fault.
+  const shallow = execFileSync('git', ['-C', work, 'rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).trim();
+  const tags = execFileSync('git', ['-C', work, 'tag', '--list'], { encoding: 'utf8' }).trim();
+  if (shallow === 'true' || !tags) {
+    throw new Error(`the record-check fixture needs full history and tags (shallow=${shallow}, tags=${tags ? 'present' : 'none'}) — check the repository out with fetch-depth: 0`);
+  }
   // Exercise the WORKING TREE's checker, not the committed one. Without this the clone runs whatever was
   // last committed, so a fix made but not yet committed reads as "the check still does not fire" — which
   // is exactly what happened the first time these tests ran, and is the wrong signal for a pre-commit gate.

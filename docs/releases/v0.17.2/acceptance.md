@@ -9,7 +9,7 @@ It is bound instead to **git object hashes**, which anyone can verify with `git 
 
 | Object | `git rev-parse HEAD:<path>` |
 |---|---|
-| `apps/server/src/mcp.ts` | `8357d84ddf340a93db6b710dcbb05574723d5f0c` |
+| `apps/server/src/mcp.ts` | `3291876d30377896b4f1fad4e0373e934662aab4` |
 | `tests/mcp.test.ts` | `2bf4e82101b0f81a5c389f09a91878395438511a` |
 | `package.json` | `a5ba184691fa363a43fb58e4472b36cc83c361b4` |
 | `package-lock.json` | `e0257fab6bf4383e9365a2f06c9654d363d6e8f9` (identical to `main`) |
