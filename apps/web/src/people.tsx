@@ -1,13 +1,13 @@
-import {ReviewExpense} from './conflicts.js';
+import {RefusedChange} from './conflicts.js';
 import {AccessTokens} from './tokens.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
-import {CURRENCIES,rate,type Command,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,rate,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
 import {DeviceSettings} from './access.js';
-import {localDb,pendingFor,trusted} from './offline.js';
+import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
 type PersonDraft={person?:Person;familyId:string};
@@ -182,11 +182,12 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(error instanceof Error?error.message:'That did not work');}};
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
- const [queued,setQueued]=useState<{id:string;command:Command;state:string;error?:string}[]>([]);
+ const [refused,setRefused]=useState<{entries:Pending[];server:TripView}|null>(null);
  const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string}[]>([]);
  useEffect(()=>{
   let active=true;
-  pendingFor(selected).then(items=>{if(active)setQueued(items);});
+  // Refused changes are compared with what the server last sent, not with the view that has local edits on top.
+  Promise.all([pendingFor(selected),cachedTrip(selected)]).then(([items,server])=>{if(active)setRefused(server&&{entries:items.filter(i=>i.state!=='pending'),server});});
   if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setFailedPhotos(items.filter(i=>i.error));});
   return()=>{active=false;};
  },[selected,pending,view]);
@@ -240,11 +241,7 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
       <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined});onRefresh();}}>Retry upload</button>
       <button className="text-button" onClick={async()=>{if(confirm('Discard this receipt photo?')){await localDb.photos.delete(photo.id);onRefresh();}}}>Discard photo</button>
      </div>)}
-     {queued.filter(q=>q.state!=='pending').map(q=><div className="conflict" key={q.id}><strong>{q.state==='conflict'?`Your ${q.command.entity} change clashed with a newer edit`:`Your ${q.command.entity} change was not accepted`}</strong><span>{q.error}</span>
-      <ReviewExpense command={q.command} trip={trip} refresh={onRefresh}/>
-      <details><summary>Review my change</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(q.command.value,null,2)}</pre></details>
-      <button className="text-button" onClick={async()=>{await localDb.outbox.update(q.id,{state:'pending',error:undefined});onRefresh();}}>Retry unchanged</button>
-      <button className="text-button" onClick={async()=>{if(confirm('Discard this change permanently?')){await localDb.outbox.delete(q.id);onRefresh();}}}>Discard my local change</button></div>)}
+     {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}
      <Button kind="ghost" onClick={onRefresh}>Check for updates <ArrowRight size={16}/></Button></div>
     <div className="settings-block"><span className="eyebrow">Activity</span>{trip.activity.slice(0,8).map(a=><div className="activity-row" key={a.id}><strong>{a.actor}</strong> {describeActivity(a.description)} <small>{fmt(a.at.slice(0,10))}</small></div>)}</div>
    </section>
