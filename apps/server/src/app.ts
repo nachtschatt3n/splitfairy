@@ -14,6 +14,7 @@ import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_REC
 import {inviteEmail,signInEmail} from './mail.js';
 import {registerMcp} from './mcp.js';
 import {sendSettleReminders} from './reminders.js';
+import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 
@@ -105,6 +106,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
  app.get('/api/v1/config',async()=>({signupOpen:signupOpen()}));
+ // Public: the crash screen also appears before sign-in. Only a known error class is logged, never who or where
+ // (docs/security/privacy.md); app.log, not request.log, so the line carries no request ID either.
+ app.post('/api/v1/crash',{bodyLimit:128,config:{rateLimit:{max:10,timeWindow:'15 minutes'}}},async(request,reply)=>{
+  const {error}=z.strictObject({error:z.string()}).parse(request.body);
+  app.log.warn({event:'client_crash',error:crashClass(error)},'crash screen shown');
+  return reply.status(204).send();
+ });
  app.get('/api/v1/admin/usage',async request=>{
   if(!sessionUser(request).admin)throw new AccessError();
   return usageTotals(config.store.db);
