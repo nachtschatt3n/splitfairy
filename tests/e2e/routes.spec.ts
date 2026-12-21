@@ -85,7 +85,7 @@ test('M01 the trip list shows who is signed in and opens the name sheet',async({
  await expect(account).toContainText('organizer@splitfairy.test');
  const box=(await account.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
  await account.focus();await page.keyboard.press('Enter');
- const sheet=page.getByRole('dialog',{name:'What should we call you?'});
+ const sheet=page.getByRole('dialog',{name:'Your name'});
  await expect(sheet.getByLabel('Your name')).toBeFocused();
  await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);await expect(account).toBeFocused();
 });

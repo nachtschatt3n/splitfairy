@@ -211,12 +211,12 @@ test.describe('on a phone',()=>{
   const box=(await account.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
   await account.focus();await page.keyboard.press('Enter');
-  const sheet=page.getByRole('dialog',{name:'What should we call you?'}),field=sheet.getByLabel('Your name');
+  const sheet=page.getByRole('dialog',{name:'Your name'}),field=sheet.getByLabel('Your name');
   // StrictMode in this dev server moves the first focus to Close; routes.spec.ts checks the field in the real build.
   await expect(sheet.locator(':focus')).toHaveCount(1);await expect(field).toHaveValue('Alice Example');
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);await expect(account).toBeFocused();
-  await account.click();await field.fill('Alicia Example');await sheet.getByRole('button',{name:'Continue'}).click();
+  await account.click();await field.fill('Alicia Example');await sheet.getByRole('button',{name:'Save name'}).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('button',{name:/Alicia Example/})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Hello, Alicia.'})).toBeVisible();
