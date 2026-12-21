@@ -4,6 +4,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { readFileSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { gnuCoreutilsBin, missing, workflowBash } from './support/tools.js'
+
+// These three run the release workflow's own shell, so they need the tools CI has. See
+// tests/support/tools.ts for why a local skip is allowed here and a skip in CI is not.
+const bash = workflowBash()
+const coreutils = gnuCoreutilsBin()
+const noBash = missing(bash, 'bash 4+')
+const noCoreutils = missing(coreutils, 'GNU coreutils sha256sum')
 
 const commit = 'a'.repeat(40)
 const digest = 'sha256:' + 'b'.repeat(64)
@@ -91,7 +99,7 @@ describe('release promotion', () => {
   })
 })
 
-it('allows an identical retry and refuses different or ambiguous existing versions',()=>{
+it.skipIf(noBash)('allows an identical retry and refuses different or ambiguous existing versions',()=>{
   const root=mkdtempSync(join(tmpdir(),'sf-version-'))
   try {
     writeFileSync(join(root,'docker'),`#!/bin/bash
@@ -101,7 +109,7 @@ case "$3" in
   create) echo attempted >> "$HOME/created";;
   *) exit 1;;
 esac`,{mode:0o700})
-    const run=(existing:string)=>spawnSync('bash',['scripts/engineering/promote.sh'],{
+    const run=(existing:string)=>spawnSync(bash!,['scripts/engineering/promote.sh'],{
       env:{PATH:root+':'+process.env.PATH,HOME:root,IMAGE:'example.invalid/image',IMAGE_DIGEST:digest,GITHUB_REF_NAME:tag,EXISTING:existing},
       encoding:'utf8',
     })
@@ -112,7 +120,7 @@ esac`,{mode:0o700})
   } finally {rmSync(root,{recursive:true,force:true})}
 })
 
-it('checks the actual archive digest, run attempt and candidate before exporting smoke evidence',()=>{
+it.skipIf(noBash||noCoreutils)('checks the actual archive digest, run attempt and candidate before exporting smoke evidence',()=>{
   const root=mkdtempSync(join(tmpdir(),'sf-artifact-'))
   try {
     const workflow=readFileSync('.github/workflows/ci.yml','utf8')
@@ -129,8 +137,8 @@ esac`,{mode:0o700})
       writeFileSync(join(root,'tested.json'),JSON.stringify({commit,digest,run:'9',attempt:'2',...changes}))
       expect(spawnSync('zip',['-q','archive.zip','tested.json'],{cwd:root}).status).toBe(0)
       const actual='sha256:'+createHash('sha256').update(readFileSync(join(root,'archive.zip'))).digest('hex')
-      return spawnSync('bash',['-c',script],{
-        cwd:root,encoding:'utf8',env:{PATH:root+':'+process.env.PATH,GITHUB_REPOSITORY:'test/repo',GITHUB_SHA:commit,
+      return spawnSync(bash!,['-c',script],{
+        cwd:root,encoding:'utf8',env:{PATH:[root,coreutils,process.env.PATH].filter(Boolean).join(':'),GITHUB_REPOSITORY:'test/repo',GITHUB_SHA:commit,
           GITHUB_ENV:'env',GITHUB_STEP_SUMMARY:'summary',HASH:hash??actual},
       })
     }
@@ -143,7 +151,7 @@ esac`,{mode:0o700})
   } finally { rmSync(root,{recursive:true,force:true}) }
 })
 
-it('publishes the tested digest only from a green current test push, separate from stable tags',()=>{
+it.skipIf(noBash)('publishes the tested digest only from a green current test push, separate from stable tags',()=>{
   const workflow=readFileSync('.github/workflows/ci.yml','utf8')
   expect(workflow).toContain('branches: [main, test]')
   const stage=workflow.split('\n  publish-test:\n')[1]?.split('\n  release:\n')[0]
@@ -162,7 +170,7 @@ case "$3" in
  *) exit 1;;
 esac`,{mode:0o700})
     const sha='a'.repeat(40),digest='sha256:'+'1'.repeat(64)
-    const run=(changes={})=>spawnSync('bash',['-c',script],{cwd:root,env:{
+    const run=(changes={})=>spawnSync(bash!,['-c',script],{cwd:root,env:{
       PATH:root+':'+process.env.PATH,GITHUB_REPOSITORY:'owner/app',GITHUB_SHA:sha,GITHUB_RUN_ID:'12345',
       HEAD_SHA:sha,IMAGE:'ghcr.io/owner/app',IMAGE_DIGEST:digest,REMOTE_DIGEST:digest,GITHUB_STEP_SUMMARY:'summary',...changes,
     }}).status

@@ -1,9 +1,15 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBackup, databaseName, manifestName } from '../scripts/backup.js';
+import { ensureFlock, missing } from './support/tools.js';
+
+// createBackup takes an advisory lock by spawning `flock`, which Homebrew keeps keg-only and off the
+// default PATH. Without it every test here fails as `spawnSync flock ENOENT` — a tooling gap wearing
+// the costume of a backup defect. See tests/support/tools.ts.
+const noFlock = missing(ensureFlock(), 'flock (util-linux)');
 
 const hooks = vi.hoisted(() => ({
   copied: async () => {},
@@ -27,7 +33,11 @@ vi.mock('node:fs/promises', async importOriginal => {
 let work: string, data: string, root: string, file: string;
 let db: DatabaseSync;
 beforeEach(async () => {
-  work = await mkdtemp(join(tmpdir(), 'sf-checkpoint-'));
+  // createBackup canonicalises both of its directories with realpath, so paths it reports back (and
+  // the paths the fs mocks below match on) are canonical. On macOS tmpdir() is /var/..., a symlink to
+  // /private/var/..., so a raw mkdtemp path never equals the one the product uses and every
+  // path-identity assertion silently misses. On Linux tmpdir() is /tmp and the two happen to agree.
+  work = await realpath(await mkdtemp(join(tmpdir(), 'sf-checkpoint-')));
   data = join(work, 'data');
   root = join(work, 'backups');
   file = join(data, 'files/trip/item');
@@ -46,7 +56,7 @@ afterEach(async () => {
   await rm(work,{recursive:true,force:true});
 });
 
-it('refuses changed same-size attachment bytes and allows a clean retry',async () => {
+it.skipIf(noFlock)('refuses changed same-size attachment bytes and allows a clean retry',async () => {
   hooks.copied = async () => writeFile(file,'efgh');
   await expect(createBackup(data,root)).rejects.toThrow(/changed/i);
   expect(await readdir(root)).toEqual([]);
@@ -55,7 +65,7 @@ it('refuses changed same-size attachment bytes and allows a clean retry',async (
   expect(await readFile(join(snapshot,'files/trip/item'),'utf8')).toBe('efgh');
 });
 
-it('refuses an active migration and detects a commit during the attachment copy',async () => {
+it.skipIf(noFlock)('refuses an active migration and detects a commit during the attachment copy',async () => {
   db.exec('BEGIN IMMEDIATE');
   try { await expect(createBackup(data,root)).rejects.toThrow(/locked|busy/i); }
   finally { db.exec('ROLLBACK'); }
@@ -64,7 +74,7 @@ it('refuses an active migration and detects a commit during the attachment copy'
   expect(await readdir(root)).toEqual([]);
 });
 
-it('excludes overlapping backups and only clears abandoned staging directories in its namespace',async () => {
+it.skipIf(noFlock)('excludes overlapping backups and only clears abandoned staging directories in its namespace',async () => {
   const abandoned = '.incomplete-splitfairy-3b106eae-3033-4f2c-9e45-3fd48b054cad';
   const link = '.incomplete-splitfairy-3b106eae-3033-4f2c-9e45-3fd48b054cae';
   await mkdir(join(root,abandoned));
@@ -83,7 +93,7 @@ it('excludes overlapping backups and only clears abandoned staging directories i
   expect(await readFile(file,'utf8')).toBe('abcd');
 });
 
-it('reports a retention error separately after successful publication',async () => {
+it.skipIf(noFlock)('reports a retention error separately after successful publication',async () => {
   for(let day=1;day<=7;day++) await mkdir(join(root,'2000-01-0'+day));
   hooks.refuseRemoval = join(root,'2000-01-01');
   const log = vi.spyOn(console,'warn').mockImplementation(()=>{});
@@ -92,7 +102,7 @@ it('reports a retention error separately after successful publication',async () 
   expect(log).toHaveBeenCalledWith(expect.stringMatching(/retention/i));
 });
 
-it('preserves the newly published snapshot if the clock moves backwards',async () => {
+it.skipIf(noFlock)('preserves the newly published snapshot if the clock moves backwards',async () => {
   for (let day=1;day<=7;day++) await mkdir(join(root,'2999-01-0'+day));
   const warning = vi.spyOn(console,'warn').mockImplementation(()=>{});
   const snapshot = await createBackup(data,root);
@@ -100,7 +110,7 @@ it('preserves the newly published snapshot if the clock moves backwards',async (
   expect(warning).toHaveBeenCalledWith(expect.stringMatching(/retention/i));
 });
 
-it('publishes a standalone rollback-journal database', async () => {
+it.skipIf(noFlock)('publishes a standalone rollback-journal database', async () => {
   db.exec('PRAGMA journal_mode=DELETE');
   const snapshot = await createBackup(data,root);
   const copy = new DatabaseSync(join(snapshot,databaseName),{readOnly:true});
