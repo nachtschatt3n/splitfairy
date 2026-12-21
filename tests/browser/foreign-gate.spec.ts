@@ -106,6 +106,65 @@ test('a euro expense is not offered dollars, and a re-statement under way is sto
  await expect(dialog.getByRole('button',{name:'Save changes'})).toBeDisabled();
 });
 
+test('a euro expense restated in dollars returns to its recorded amount once the rate is gone',async({page})=>{
+ const {entryCurrency:_c,entryTotal:_t,entryRate:_r,...plain}=structuredClone(hotel);
+ const {trip,state,signal,dialog}=await mount(page,{foreignRate:.92,expenses:[plain]});
+ await page.getByRole('button',{name:'Open Airport hotel'}).click();
+ await dialog.getByRole('button',{name:'Edit',exact:true}).click();
+ await dialog.getByLabel('Paid in').selectOption('USD');
+ await dialog.getByLabel('Amount in USD').fill('79.50');
+ delete trip.foreignRate;trip.version++;
+ await signal('online');
+ await expect(dialog.getByRole('alert')).toContainText('not taking USD amounts');
+ await dialog.getByLabel('Paid in').selectOption('EUR');
+ await expect(dialog.getByLabel('Amount in EUR')).toHaveValue('73.14');
+ await dialog.getByLabel('What was it?').fill('Hotel near the airport');
+ await dialog.getByRole('button',{name:'Save changes'}).click();
+ await expect.poll(()=>state.writes.length).toBe(1);
+ expect(state.writes[0]).toMatchObject({title:'Hotel near the airport',total:7314,payers:plain.payers,lines:plain.lines});
+ expect(state.writes[0]).not.toHaveProperty('entryCurrency');
+});
+
+test('a dollar expense can still be put into euros without a rate, at the amount shown',async({page})=>{
+ const {state,dialog}=await mount(page,{expenses:[structuredClone(hotel)]});
+ await page.getByRole('button',{name:'Open Airport hotel'}).click();
+ await dialog.getByRole('button',{name:'Edit',exact:true}).click();
+ await dialog.getByLabel('Paid in').selectOption('EUR');
+ await expect(dialog.getByLabel('Amount in EUR')).toHaveValue('79.50');
+ await dialog.getByRole('button',{name:'Save changes'}).click();
+ await expect.poll(()=>state.writes.length).toBe(1);
+ expect(state.writes[0].total).toBe(7950);
+ expect(state.writes[0]).not.toHaveProperty('entryCurrency');
+});
+
+test('editing a posted dollar receipt says a rate is needed before it can be reviewed again',async({page})=>{
+ const {trip,dialog}=await mount(page,{expenses:[{...structuredClone(hotel),receiptIds:['r1']}]});
+ const edit=async()=>{await page.getByRole('button',{name:'Open Airport hotel'}).click();await dialog.getByRole('button',{name:'Edit',exact:true}).click();};
+ await edit();
+ await expect(dialog.getByText('set an exchange rate in trip settings first')).toBeVisible();
+ trip.foreignRate=.92;trip.version++;
+ await page.reload();await edit();
+ await expect(dialog.getByText('void this expense and review the receipt again')).toBeVisible();
+ await expect(dialog.getByText('exchange rate in trip settings')).toHaveCount(0);
+});
+
+test('a dollar receipt edited while there is no rate takes the rate set later',async({page})=>{
+ const receipt={id:'r1',status:'review',merchant:'Diner',date:'2026-03-03',currency:'USD',total:1000,items:[{label:'Lunch',amount:1000}],error:null,version:1,authorId:'user'};
+ // Null is what a rate cleared offline looks like until the server has caught up.
+ const {trip,dialog}=await mount(page,{foreignRate:null,receipts:[receipt]},true);
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await dialog.getByLabel('Name',{exact:true}).fill('Lunch stop');
+ await expect.poll(()=>page.evaluate(()=>new Promise(done=>{
+  const open=indexedDB.open('splitfairy-user-user');
+  open.onsuccess=()=>{const all=open.result.transaction('receiptDrafts').objectStore('receiptDrafts').getAll();all.onsuccess=()=>{open.result.close();done(all.result.map((r:any)=>r.state.draft.title));};};
+ }))).toEqual(['Lunch stop']);
+ trip.foreignRate=.92;trip.version++;
+ await page.reload();
+ await page.getByRole('button',{name:'Review',exact:true}).click();
+ await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Lunch stop');
+ await expect(dialog.getByLabel('Paid in USD, at a rate of')).toHaveValue('0.92');
+});
+
 test('a dollar receipt waits for a rate instead of being posted or read as euros',async({page})=>{
  const receipt={id:'r1',status:'review',merchant:'Diner',date:'2026-03-03',currency:'USD',total:1000,items:[{label:'Lunch',amount:1000}],error:null,version:1,authorId:'user'};
  const {trip,state,dialog}=await mount(page,{receipts:[receipt]});

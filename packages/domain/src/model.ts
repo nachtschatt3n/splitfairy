@@ -174,7 +174,10 @@ export type StayFile={id:string;stayId:string;name:string;mime:string;size:numbe
 export type Photo={id:string;stayId?:string;eventId?:string;authorId:string;author:string;at:string};
 export const TRIP_THEMES=['classic','coast','alpine','city','countryside'] as const;
 export type TripTheme=typeof TRIP_THEMES[number];
-/** `foreignRate`: the organizer's default rate for the other currency, prefilled on each foreign expense and overridable per expense. */
+/** `foreignRate`: the organizer's default rate for the other currency, prefilled on each foreign expense
+ *  and overridable per expense. Without one, no path takes a new or changed foreign reading; recorded
+ *  ones can still be edited, voided, restored or put into the trip currency. A foreign expense queued
+ *  offline is then refused, and stays on the device for review until a rate is set or it is discarded. */
 export type Trip={currency?:Currency;foreignRate?:number;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
 /** Whether NEW amounts may be entered in a currency other than the trip's own. The organizer's rate is
  *  the switch: clearing it turns foreign entry off. Null is what a rate cleared offline looks like

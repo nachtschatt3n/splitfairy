@@ -22,6 +22,8 @@ export function parseRate(value:string):number|null{
  const parsed=Number(normalized);
  return rateSchema.safeParse(parsed).success?parsed:null;
 }
+/** The trip's rate as text, empty when there is none. A rate cleared offline is null, not undefined. */
+const tripRate=(trip:Trip)=>String(trip.foreignRate??'');
 export const formatCents=(n:number)=>(n/100).toFixed(2);
 export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
 const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?formatCents(value):'';
@@ -35,7 +37,7 @@ export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,
  const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));
  const target=sameDay.length===1?sameDay[0].id:'';
  return {title:receipt.merchant||'Receipt',date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
-  currency,rate:currency===tripCurrency?'':(trip.foreignRate===undefined?'':String(trip.foreignRate)),
+  currency,rate:currency===tripCurrency?'':tripRate(trip),
   items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
 }
 const FAMILY='family:',PERSON='person:';
@@ -61,11 +63,13 @@ export function targetName(trip:Trip,target:string){
 /** A draft saved before the receipt's own currency was recorded carries neither currency nor rate.
  *  Restored as it stands, its missing currency would read as "not the trip's" and the review would
  *  demand a conversion rate for a receipt that never needed one, so the gaps are filled from a
- *  freshly built draft for the same receipt. */
+ *  freshly built draft for the same receipt. So is a rate that cannot be used, such as the empty one
+ *  of a foreign draft saved while the trip had none. A draft corrected to the other currency takes no
+ *  rate from it: the fresh one belongs to the currency that was read. */
 export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft):ReceiptDraft{
- return {...saved,
-  currency:(CURRENCIES as readonly string[]).includes(saved.currency)?saved.currency:fresh.currency,
-  rate:typeof saved.rate==='string'?saved.rate:fresh.rate};
+ const currency=(CURRENCIES as readonly string[]).includes(saved.currency)?saved.currency:fresh.currency;
+ const usable=typeof saved.rate==='string'&&parseRate(saved.rate)!==null;
+ return {...saved,currency,rate:usable?saved.rate:currency===fresh.currency?fresh.rate:''};
 }
 /** Correcting the currency by hand. The scan reads what it believes was printed, but it can be
  *  wrong in both directions — a bare '$' in a promo line, or a dollar receipt whose symbol never
@@ -74,7 +78,7 @@ export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft):ReceiptDraft
 export function withCurrency(draft:ReceiptDraft,currency:Currency,trip:Trip):ReceiptDraft{
  const tripCurrency=trip.currency??'EUR';
  if(currency===tripCurrency)return {...draft,currency,rate:''};
- return {...draft,currency,rate:draft.rate||(trip.foreignRate===undefined?'':String(trip.foreignRate))};
+ return {...draft,currency,rate:draft.rate||tripRate(trip)};
 }
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  // Everything here is checked in the currency the receipt was PRINTED in. Conversion happens once,

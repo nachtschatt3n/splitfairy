@@ -63,6 +63,26 @@ if they had since changed family — and rejects a re-statement of an expense li
 participants have moved on. Whether the reading changed and whether the split changed are different
 questions, and only the second may reopen a historical allocation.
 
+## No trip rate means no new foreign reading (v0.18.0)
+
+`foreignRate` is also the switch. While a trip has none, the server takes no new or changed foreign
+reading on any path: expense form, a stay's booking cost, receipt confirmation, both MCP write tools
+and offline replay. Every write path ends in the same check in the store. The rate an expense carries
+does not open the gate, because it is the caller's claim and not the organizer's decision.
+
+A reading already recorded stays valid. The expense can still be edited, voided, restored or put into
+the trip currency. Its foreign amount and rate cannot change until a rate is set, even to a pair that
+converts to the same total. A posted foreign receipt can be voided too, but it cannot be confirmed
+again in its own currency before then, so the screen asks for the rate first.
+
+The screens stop offering the other currency. One already chosen or printed stays visible and blocks
+saving, because falling back to the trip currency would relabel dollars as euros.
+
+An expense queued offline before the rate was cleared is refused with a 400 when it is replayed. It
+stays on the device under Sync & history with the reason. It is neither dropped nor converted again,
+and goes through unchanged, at the rate it was entered with, when it is retried after a rate is set.
+One the server had already saved is acknowledged as usual.
+
 ## Receipts are read in the currency printed on them (v0.17.1)
 
 Scanning used to take its currency from the trip, and that one assumption produced four separate

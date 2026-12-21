@@ -48,7 +48,9 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  const recorded=!!entry&&entry.currency===expense.entryCurrency&&entry.rate===expense.entryRate&&typedCents!==null&&sign*typedCents===expense.entryTotal;
  const chooseCurrency=(next:Currency)=>{
   setEntryCurrency(next);
-  if(!open&&next===expense.entryCurrency){setAmount(money(Math.abs(expense.entryTotal??expense.total)));setRateText(String(expense.entryRate??''));}
+  // Back to the currency it was recorded in, the trip's own included: what was typed meanwhile was in
+  // the other currency, and nothing can convert it now.
+  if(!open&&next===(expense.entryCurrency??currency)){setAmount(money(Math.abs(expense.entryTotal??expense.total)));setRateText(String(expense.entryRate??''));}
  };
  const initialContributions=()=>Object.fromEntries(trip.families.map(f=>[f.id,money(sign*paidBy(expense,f.id))]));
  // The payer contributions below are in the TRIP currency, so seeding them from the amount box means
@@ -163,7 +165,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
      <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>Use current trip shares</Button>
     </>}</>}
-   {!split&&<p className="helper">{expense.receiptIds.length?'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.':'This expense has several items. To change their split, void it and add it again.'}</p>}
+   {!split&&<p className="helper">{expense.receiptIds.length?(expense.entryCurrency&&!open?`Items from a scanned receipt keep their split. This trip has no exchange rate, so the ${expense.entryCurrency} receipt could not be confirmed again after voiding. To change the items, ask an organizer to set an exchange rate in trip settings first.`:'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.'):'This expense has several items. To change their split, void it and add it again.'}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
    <Button type="submit" disabled={busy||!candidate||'error' in candidate}>Save changes <ArrowRight size={17}/></Button>

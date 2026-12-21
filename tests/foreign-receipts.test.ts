@@ -541,6 +541,24 @@ describe('small guards that only matter when something is odd',()=>{
   const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
   expect(restoreDraft({...fresh,rate:42} as any,fresh).rate).toBe('0.9375');
  });
+ // A rate cleared offline reaches the screens as null until the server has caught up.
+ it.each([null,undefined])('leaves the rate empty while the trip has none (%s), and takes a later one',none=>{
+  const closed=tripWith({foreignRate:none}),receipt=receiptWith({currency:'USD'});
+  const waiting=draftFromReceipt(receipt,closed,'2026-03-03',key);
+  expect(waiting.rate).toBe('');
+  expect(withCurrency(withCurrency(waiting,'EUR',closed),'USD',closed).rate).toBe('');
+  const fresh=draftFromReceipt(receipt,tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...waiting,title:'Edited'},fresh)).toMatchObject({title:'Edited',currency:'USD',rate:'0.9375'});
+ });
+ it.each(['','null','undefined','0','abc'])('fills an unusable saved rate (%j) from the fresh draft',rate=>{
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...fresh,rate},fresh).rate).toBe('0.9375');
+ });
+ it('keeps a usable saved rate, and gives a draft corrected to the trip currency none',()=>{
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...fresh,rate:'0,8'},fresh).rate).toBe('0,8');
+  expect(restoreDraft({...fresh,currency:'EUR',rate:''},fresh)).toMatchObject({currency:'EUR',rate:''});
+ });
  it('accepts a posted expense whose shares cancel inside one line',()=>{
   const store=new Store(new DatabaseSync(':memory:'));
   store.addUser(owner);
