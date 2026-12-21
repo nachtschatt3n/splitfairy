@@ -36,8 +36,14 @@ as an alias for `trip_id`.
 
 ## What this release actually contains
 
-Everything merged since v0.17.1, which is more than the defect above. **One file of runtime code
-reaches the running image**, plus `package.json`:
+Two parts, and the second arrived after this plan was written: Renovate's non-major batch (PR #91)
+merged to `main` while the release was being prepared, so the shipped tree carries it. A release cut
+from `main` cannot exclude what is already on `main` without reverting it, and the alternative —
+holding the fix back — leaves an assistant stating something false about money. The scope is therefore
+widened deliberately and reviewed as widened, rather than described as narrow.
+
+**One file of runtime code** reaches the running image, plus `package.json` and a refreshed
+`node_modules`:
 
 ```
 git diff --stat v0.17.1..v0.17.2 -- apps/ packages/
@@ -62,6 +68,16 @@ entries; it is a real file in the image with no reachable effect.
 | #94 local suite matches CI, Playwright worker cap | no — tests and tooling |
 | #95 v0.17.3 iPhone Duo plan | no — docs |
 | #96 get_trip truncation, skill update | **yes** — `apps/server/src/mcp.ts` |
+| #91 non-major dependency batch | **yes** — 75 packages changed version, **16 of them production** |
+
+The dependency half is the larger surface by far. The production packages that move are `fastify`,
+`@fastify/cookie`, `@fastify/rate-limit`, `@fastify/send`, `@fastify/static`,
+`@modelcontextprotocol/sdk`, `react`, `react-dom`, `dexie`, `nodemailer`, `lucide-react`,
+`@fontsource/dm-sans`, `@fontsource/outfit`, `@isaacs/nonrecursive-glob-match`, `fastify/semver` and
+`@types/react`, all patch or minor. Three of them matter more than their version numbers suggest:
+`@fastify/cookie` and `@fastify/rate-limit` sit on the session and abuse-control paths, and
+`@modelcontextprotocol/sdk` is the library the change in this release runs on. They are reviewed as a
+supply-chain change, not waved through as "a lockfile bump".
 
 No schema, no API routes, no authorization, no money path, no migration. The ledger, the split editor
 and every currency calculation are untouched. The one behaviour change visible to an existing caller
