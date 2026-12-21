@@ -129,7 +129,9 @@ test('an update that interrupts the start still reopens the last trip',async({pa
  const name=unique(testInfo,'Interrupted');
  await signInAsAdmin(page);
  await createTrip(page,name);
- const trip=new URL(page.url()).pathname.split('/')[2];
+ // The address follows the new trip a moment after its page shows, noticeably so in WebKit.
+ await page.waitForURL(/\/trips\/[^/]+/);
+ const trip=new URL(page.url()).pathname.split('/')[2]!;
  // Only a personal device reopens its last trip.
  await openSection(page,'People');await page.getByRole('checkbox',{name:/Allow offline access/}).click();
  await expect(page.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
