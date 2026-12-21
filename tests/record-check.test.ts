@@ -107,7 +107,9 @@ function withMain(pointAt: readonly string[], body: () => void) {
 }
 
 
-describe.skipIf(noFlock)('check-release-record', () => {
+// Every case spawns git and npx against a full clone, so vitest's 5s default measures machine load, not the
+// checker: one case timed out at 5.4s on a busy machine with nothing wrong.
+describe.skipIf(noFlock)('check-release-record', { timeout: 60_000 }, () => {
   it('passes on the untampered records', () => {
     expect(run().output).toContain('blob bindings current');
   });
