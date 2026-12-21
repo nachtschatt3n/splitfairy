@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {describe,it,expect,beforeAll,afterAll} from 'vitest';
 import {DatabaseSync} from 'node:sqlite';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -176,11 +177,25 @@ describe('get_trip survives a client that truncates',()=>{
   const client=await connect();
   try{
    const body=await raw(client,'get_trip',{trip_id:id});
-   // The assertion the old ordering fails: expenses ahead of every itinerary section.
-   for(const later of ['"events"','"transport"','"stays"','"legs"','"shopping"','"gear"'])
-    expect(body.indexOf('"expenses"'),later).toBeLessThan(body.indexOf(later));
-   // And near enough to the front that a cut cannot reach it first.
-   expect(body.indexOf('"expenses"')).toBeLessThan(body.length/2);
+   // Search INSIDE "trip", and match the array bracket. Searching the whole body finds
+   // summary.expenses and summary.counts.events instead, so the comparison happens entirely within
+   // the summary and the ordering of `trip` is never examined — a test that passes with `expenses`
+   // moved to the very end of SECTIONS. The first version of this test did exactly that.
+   const tripAt=body.indexOf('"trip":');
+   expect(tripAt).toBeGreaterThan(0);
+   const inTrip=body.slice(tripAt);
+   const expensesAt=inTrip.indexOf('"expenses":[');
+   expect(expensesAt).toBeGreaterThanOrEqual(0);
+   for(const later of ['"events":[','"transport":[','"stays":[','"legs":[','"shopping":[','"gear":['])
+    expect(expensesAt,later).toBeLessThan(inTrip.indexOf(later));
+   // summary, role and url all land before trip, so a cut keeps them. Each needs a lower bound as
+   // well: indexOf returns -1 for a key that is GONE, and -1 is less than tripAt, so the upper bound
+   // alone passes when the key is removed entirely.
+   for(const key of ['"summary"','"role"','"url"']){
+    const at=body.indexOf(key);
+    expect(at,key).toBeGreaterThanOrEqual(0);
+    expect(at,key).toBeLessThan(tripAt);
+   }
    expect(body.indexOf('"summary"')).toBeLessThan(20);
    // Truncating to the first 400 characters still answers "does this trip have expenses?".
    expect(body.slice(0,400)).toContain('"posted":2');
@@ -226,6 +241,29 @@ describe('get_trip survives a client that truncates',()=>{
   }finally{await client.close();}
  });
 
+ it('normalises sections: deduplicated, in canonical order, and capped',async()=>{
+  const client=await connect();
+  try{
+   // Duplicates collapse and the caller's order does not leak into the payload: sections are emitted
+   // in SECTIONS order, so a money-first guarantee cannot be undone by asking in another order.
+   const dup=await call(client,'get_trip',{trip_id:id,sections:['expenses','expenses','families','expenses']});
+   expect(dup.summary.sectionsIncluded).toEqual(['families','expenses']);
+   expect(Object.keys(dup.trip).filter(k=>['families','expenses'].includes(k))).toEqual(['families','expenses']);
+   // Thirteen sections that are NOT the default set must not be mistaken for it by counting them:
+   // this swaps activity in and expenses out, so a length-only check would call it the default.
+   const all=['families','people','expenses','payments','receipts','events','transport','stays','legs','shopping','gear','photos','files','activity'];
+   const swapped=all.filter(name=>name!=='expenses');
+   const odd=await call(client,'get_trip',{trip_id:id,sections:swapped});
+   expect(odd.summary.sectionsIncluded).toEqual(swapped);
+   expect(odd.summary.omitted).toEqual(['expenses']);
+   expect(odd.trip.expenses).toBeUndefined();
+   // And the default set reports no sectionsIncluded at all.
+   expect((await call(client,'get_trip',{trip_id:id})).summary.sectionsIncluded).toBeUndefined();
+   // Over the cap, Zod refuses before the handler runs.
+   await expect(call(client,'get_trip',{trip_id:id,sections:[...all,'expenses']})).rejects.toThrow();
+  }finally{await client.close();}
+ });
+
  it('accepts id as an alias and says which argument it wants when neither is given',async()=>{
   const client=await connect();
   try{
@@ -234,12 +272,44 @@ describe('get_trip survives a client that truncates',()=>{
   }finally{await client.close();}
  });
 
- it('reports a posted total that matches the expenses it returns',async()=>{
+ it('counts expenses by status and never by subtraction, and totals only the posted ones',async()=>{
   const client=await connect();
   try{
+   // A trip with one of each status plus a foreign one. Without all four present, removing the status
+   // filter or hardcoding a zero still passes, which is how `voided: expenses.length - posted.length`
+   // shipped: it reports a DRAFT as voided, a false statement about money in the one field an agent is
+   // told to trust when the payload is cut.
+   const trip=await call(client,'create_trip',{name:'Statuses',start:'2026-08-01',end:'2026-08-05'});
+   await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name:'Solo',solo:true}});
+   const t=(await call(client,'get_trip',{trip_id:trip.id})).trip;
+   await call(client,'save_item',{trip_id:trip.id,entity:'person',item:{name:'Sol',familyId:t.families[0].id,weight:1}});
+   await call(client,'update_trip',{trip_id:trip.id,foreign_rate:0.9});
+   const keep=await call(client,'add_expense',{trip_id:trip.id,title:'Kept',amount_eur:40,paid_by:'Solo'});
+   const drop=await call(client,'add_expense',{trip_id:trip.id,title:'Dropped',amount_eur:25,paid_by:'Solo'});
+   const usd=await call(client,'add_expense',{trip_id:trip.id,title:'Dollars',amount_usd:10,paid_by:'Solo'});
+   await call(client,'save_item',{trip_id:trip.id,entity:'expense',item:{id:drop.id,status:'void'}});
+   // A draft has to be CREATED as one: the store refuses to demote a posted or void expense back to
+   // draft ("Posted and void expenses cannot return to draft"), so this goes in over REST as a new item.
+   const shape=(await call(client,'get_trip',{trip_id:trip.id})).trip.expenses.find((e:any)=>e.id===usd.id);
+   const draft={...shape,id:randomUUID(),title:'A draft',status:'draft',version:0,
+    lines:shape.lines.map((l:any)=>({...l,id:randomUUID()}))};
+   delete draft.allocations;delete draft.authorId;
+   const made=await app.inject({method:'POST',url:`/api/v1/trips/${trip.id}/commands`,
+    headers:{authorization:`Bearer ${token}`},
+    payload:{mutationId:randomUUID(),entity:'expense',action:'save',expectedVersion:0,value:draft}});
+   expect(made.statusCode,made.body).toBe(200);
+   const summary=(await call(client,'get_trip',{trip_id:trip.id})).summary;
+   // Kept posted, Dropped void, Dollars posted and foreign, A draft draft.
+   expect(summary.expenses).toMatchObject({posted:2,voided:1,draft:1,inOtherCurrency:1});
+   // Only the posted ones are in the total: 40 EUR plus 10 USD at 0.9, not the void 25 nor the draft.
+   expect(summary.expenses.total).toBe(4000+900);
+   expect(keep.owes_eur).toBeDefined();
+   expect(summary.counts.expenses).toBe(4);
+   // And the original fixture, where all expenses are posted.
    const all=await call(client,'get_trip',{trip_id:id});
-   expect(all.summary.expenses).toMatchObject({posted:2,voided:0,inOtherCurrency:0,total:10000});
-   expect(all.summary.expenses.total).toBe(all.trip.expenses.reduce((sum:number,e:any)=>sum+e.total,0));
+   expect(all.summary.expenses).toMatchObject({posted:2,voided:0,draft:0,inOtherCurrency:0,total:10000});
+   expect(all.summary.expenses.total).toBe(all.trip.expenses.filter((e:any)=>e.status==='posted')
+    .reduce((sum:number,e:any)=>sum+e.total,0));
   }finally{await client.close();}
  });
 });

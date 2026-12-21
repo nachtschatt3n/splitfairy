@@ -4,7 +4,7 @@ Run all configured Playwright projects, including WebKit, Firefox, Chromium, iPa
 
 ## iPhone Duo — unmeasured
 
-The Duo outer display is in scope for [v0.17.2](../releases/v0.17.2/plan.md) and **no figure for it
+The Duo outer display is in scope for [v0.17.3](../releases/v0.17.3/plan.md) and **no figure for it
 has been measured yet**. Third-party specifications put it at about 466×678 points (5.4 inches,
 1398×2034 physical pixels), but what Safari reports as the viewport, and whether it reports a
 non-zero `env(safe-area-inset-right)` where the system reserves the trailing edge, is unknown: both

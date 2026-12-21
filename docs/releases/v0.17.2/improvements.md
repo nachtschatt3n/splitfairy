@@ -1,12 +1,31 @@
 # Follow-up owner
 
-Lane J owns the following evidence before sign-off: measured viewport and safe-area insets in the
-device matrix, a `duo-outer` project that failed before the fix, hardware acceptance for the reserved
-camera region and the Dynamic Island, and the right-to-left edge case.
+H16 owns: confirming the deployed image answers `get_trip` with money first, measured against the real
+trip rather than a fixture, and telling the session operating the assistant when it is live so the
+original failing question can be re-asked.
 
 Record defects and automate a regression for each reproducible failure. Recheck at the next release.
 
-Carried in from v0.17.1 and still open: gate the trip-settings "Turn off" control for foreign entry
-outside MCP `add_expense`, and deskew receipt images before sending them to the model. Neither
-belongs in a presentation-only release — the first is a money-path guard needing its own adversarial
-pass, the second is the receipt pipeline. They are listed here so they are not lost, not to be bundled.
+**New from this release, and queued:** the `workbox-build` half of the `glob` override in
+`package.json` does not take — `package-lock.json` still pins `glob@15.0.3` and `minimatch@11.0.13`
+beneath it, and `npm ls glob` exits non-zero. Dev-only and pruned from the image, so nothing shipped is
+affected, and deliberately not fixed here because regenerating the lockfile bumps 182 packages, 40 of
+them runtime, including three majors and a downgrade. It needs a targeted change: dedupe
+`workbox-build` onto the top-level `glob` without re-resolving everything else, then confirm
+`npm ls glob` is clean.
+
+**Also from this release:** three measurements in the first drafts of this record were produced by
+re-implementing production logic in a throwaway script, and all three were wrong — the byte offset
+(replicated the pre-fix section ordering), the dependency count (compared only keys present in both
+lockfiles, missing three hoisted packages), and the serialisation figure. Measure by calling the real
+code, or by serialising the real object, and say which of the two a number came from.
+
+Carried in and still open, not bundled here because this release is one file of runtime change:
+
+- **Gate the trip-settings "Turn off" control for foreign entry outside MCP `add_expense`.** The
+  control does not control: `mcp.ts` refuses a foreign amount when `trip.foreignRate` is unset, the
+  REST path does not check at all. A money-path guard, so it needs its own adversarial pass rather
+  than riding a release about serialisation.
+- **Deskew receipt images before sending them to the model** (v0.18.0 lane D), with the photo tier of
+  `npm run receipts:score` as the measure.
+- **The receipt review screen has no mutation-killing test.**
