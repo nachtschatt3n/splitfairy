@@ -71,10 +71,10 @@
   "overrides": {
     "@babel/plugin-transform-runtime": "^7.29.0",
     "@fastify/static": {
-      "glob": "15.0.3"
+      "glob": "15.0.8"
     },
     "workbox-build": {
-      "glob": "15.0.3"
+      "glob": "15.0.8"
     }
   }
 }
