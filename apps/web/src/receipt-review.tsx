@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
 import type {Expense,Receipt,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
-import {convertCents,CURRENCIES,type Currency} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,foreignEntryClosed,foreignEntryOpen,type Currency} from '../../../packages/domain/src/model.js';
 import {useExpenseSave} from './use-expense-save.js';
 import {fmt,useBackToClose,type Save} from './common.js';
 import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,formatCents,parseCents,personTarget,restoreDraft,reviewSummary,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
@@ -49,6 +49,10 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
  })}),[draft,splits,trip]);
  const summary=useMemo(()=>reviewSummary(resolved,trip),[resolved,trip]);
  const tripCurrency=trip.currency??'EUR';
+ // A receipt printed in another currency still shows as what it is: reading its amounts as the trip's
+ // own money would be wrong. It waits here until the trip has a rate, or its currency is corrected.
+ const closed=summary.foreign&&!foreignEntryOpen(trip);
+ const problems=closed?[foreignEntryClosed(draft.currency),...summary.problems.filter(p=>!p.startsWith('Enter the rate'))]:summary.problems;
  const events=[...trip.events].sort((a,b)=>a.date.localeCompare(b.date));
  const setItem=(key:string,patch:Partial<ReceiptDraft['items'][number]>)=>setDraft(d=>({...d,items:d.items.map(i=>i.key===key?{...i,...patch}:i)}));
  // "Only <payer>": the family that paid keeps it (their own snacks, the toilet paper for their flat).
@@ -69,7 +73,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={(receipt.pages??1)>1?`Receipt photo ${i+1} of ${receipt.pages}`:'Original receipt photo'}/><small>{(receipt.pages??1)>1?`Photo ${i+1} of ${receipt.pages} · open full size`:'Open full size'}</small></a>;})}</div>
    <div className="receipt-fields">
     <div className="form-row"><label>Name<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Date<input type="date" value={draft.date} required onChange={e=>changeDate(e.target.value)}/></label></div>
-    <div className="form-row"><label>Paid by<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}><option value="food">Food</option><option value="activity">Activity</option><option value="transport">Transport</option><option value="stay">Stay</option><option value="other">Other</option></select></label><label>Printed in<select value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as Currency,trip))}>{CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}</select></label><label>Receipt total ({draft.currency})<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
+    <div className="form-row"><label>Paid by<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}><option value="food">Food</option><option value="activity">Activity</option><option value="transport">Transport</option><option value="stay">Stay</option><option value="other">Other</option></select></label><label>Printed in<select value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as Currency,trip))}>{entryCurrencies(trip,receipt.currency,draft.currency).map(c=><option key={c} value={c}>{c}</option>)}</select></label><label>Receipt total ({draft.currency})<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
     <div className="receipt-bulk"><label>Assign every item to<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk,suggested:false,needsTarget:false}))}))}>Apply to all</button></div>
     <div className="receipt-items" role="group" aria-label="Receipt items">
      <div className="receipt-tally" role="group" aria-label="Running totals">{summary.groups.map(g=><span key={g.target||'general'}><b>{formatCurrency(g.amount,draft.currency)}</b> {g.target?g.name:'Everyone'}</span>)}</div>
@@ -96,14 +100,14 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
      <span className="eyebrow">Who shares what</span>
      {summary.groups.map(g=><div className={`assignment-row ${g.people?'':'empty'}`} key={g.target||'general'}><span className="list-icon">{g.target.startsWith(`${CUSTOM}:`)?<SlidersHorizontal size={16}/>:g.target.startsWith('person:')?<User size={16}/>:g.target&&!g.target.startsWith('family:')?<CalendarDays size={16}/>:<Users size={16}/>}</span><div><strong>{g.name}</strong><small>{g.items} item{g.items===1?'':'s'} · {g.people} {g.people===1?'person':'people'}</small></div><b>{formatCurrency(g.amount,draft.currency)}</b></div>)}
     </div>
-    {summary.foreign&&<div className="form-row receipt-foreign"><label>Paid in {draft.currency}, at a rate of<input inputMode="decimal" aria-describedby="receipt-rate-help" value={draft.rate} onChange={e=>setDraft({...draft,rate:e.target.value})}/></label>
+    {summary.foreign&&!closed&&<div className="form-row receipt-foreign"><label>Paid in {draft.currency}, at a rate of<input inputMode="decimal" aria-describedby="receipt-rate-help" value={draft.rate} onChange={e=>setDraft({...draft,rate:e.target.value})}/></label>
      <p className="helper" id="receipt-rate-help">Every amount above is in {draft.currency}, as printed. One {draft.currency} buys this many {tripCurrency}; the trip's rate is filled in and you can change it for this receipt. The expense is recorded in {tripCurrency}, and what was actually paid is kept with it. If the scan read the currency wrongly, correct it above.</p></div>}
     <div className={`receipt-total ${summary.difference===0?'matched':'mismatch'}`} role="status"><span>Items {formatCurrency(summary.reviewed,draft.currency)} · Receipt {summary.total===null?'—':formatCurrency(summary.total,draft.currency)}</span><strong>{summary.difference===0?'Totals match':summary.difference===null?'Total missing':`Difference ${formatCurrency(summary.difference,draft.currency)}`}</strong></div>
-    {summary.foreign&&summary.rate!==null&&summary.total!==null&&summary.difference===0&&<p className="helper" role="status">That is {formatCurrency(convertCents(summary.total,summary.rate),tripCurrency)} at {summary.rate}.</p>}
-    {summary.problems.length>0&&<ul className="review-problems">{summary.problems.map(p=><li key={p}>{p}</li>)}</ul>}
+    {summary.foreign&&!closed&&summary.rate!==null&&summary.total!==null&&summary.difference===0&&<p className="helper" role="status">That is {formatCurrency(convertCents(summary.total,summary.rate),tripCurrency)} at {summary.rate}.</p>}
+    {problems.length>0&&<ul className="review-problems">{problems.map(p=><li key={p}>{p}</li>)}</ul>}
     {failure&&<p className="form-error" role="alert">{failure}</p>}
     {storageError&&<p className="form-error" role="alert">This device could not save or restore the review draft.</p>}
-    <div className="receipt-actions"><button type="button" className="btn btn-ghost" disabled={saving||busy} onClick={()=>{if(window.confirm('Remove this receipt from the inbox? No expense will be created.'))onDismiss();}}>Discard receipt</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={saving||busy||!summary.ready}>Confirm expense <Check size={17}/></button></div>
+    <div className="receipt-actions"><button type="button" className="btn btn-ghost" disabled={saving||busy} onClick={()=>{if(window.confirm('Remove this receipt from the inbox? No expense will be created.'))onDismiss();}}>Discard receipt</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={saving||busy||closed||!summary.ready}>Confirm expense <Check size={17}/></button></div>
    </div>
   </div>}
  </div></div>;

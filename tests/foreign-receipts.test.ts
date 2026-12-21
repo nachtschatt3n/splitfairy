@@ -329,6 +329,7 @@ describe('what the server will keep a foreign reading on',()=>{
   const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
   store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
   store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  store.mutate(owner,trip.id,cmd('trip',{foreignRate:RATE},store.getTrip(owner,trip.id).version,'open'));
   const fresh=store.getTrip(owner,trip.id);
   fresh.receipts.push({id:'r',status:'review',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:'u',currency:'USD'});
   store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(fresh),trip.id);
@@ -453,6 +454,7 @@ describe('guards that only show themselves when something is wrong',()=>{
   const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
   store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
   store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  store.mutate(owner,trip.id,cmd('trip',{foreignRate:RATE},store.getTrip(owner,trip.id).version,'open'));
   const split=(amount:number)=>({amount,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]});
   expect(()=>store.mutate(owner,trip.id,cmd('expense',{id:'ex',title:'X',date:'2026-12-20',category:'food',total:9885,
    payers:[{familyId:'f1',amount:9885}],lines:[{id:'l1',label:'X',amount:9885,splits:[split(5000),split(4885)]}],

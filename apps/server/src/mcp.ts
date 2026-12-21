@@ -4,7 +4,7 @@ import type {FastifyInstance} from 'fastify';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
-import {CURRENCIES,convertCents,type Currency,type Trip} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,convertCents,foreignEntryClosed,foreignEntryOpen,type Currency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
  * MCP over Streamable HTTP at /mcp, authenticated with a personal access token.
@@ -83,6 +83,28 @@ function exactCents(amount:number){
  if(!Number.isSafeInteger(cents)||amount!==cents/100)throw new Error('Use whole cents');
  return cents;
 }
+/** Each currency's own parameter of add_expense. */
+const AMOUNTS={EUR:'amount_eur',USD:'amount_usd'} as const satisfies Record<Currency,string>;
+/**
+ * The amount an agent sent, as trip-currency cents. Its currency is that of the parameter it arrived
+ * in, never "the other one" picked by position. One in another currency than the trip's is converted
+ * once, at the trip's rate, and recorded alongside the total; the ledger and every balance stay in
+ * the trip currency.
+ */
+export function readAmount(trip:Pick<Trip,'currency'|'foreignRate'>,input:{[K in typeof AMOUNTS[Currency]]?:number}):{total:number;entry?:{entryCurrency:Currency;entryTotal:number;entryRate:number}}{
+ const own=trip.currency??'EUR';
+ const sent=CURRENCIES.filter(currency=>input[AMOUNTS[currency]]!==undefined);
+ if(sent.length>1)throw new Error('Give the amount in one currency only');
+ if(!sent.length)throw new Error('Provide the amount in '+[own,...CURRENCIES.filter(c=>c!==own)].join(' or '));
+ const [currency]=sent,foreign=currency!==own;
+ if(foreign&&!foreignEntryOpen(trip))throw new Error(`This trip settles in ${own}. ${foreignEntryClosed(currency)}`);
+ const cents=exactCents(input[AMOUNTS[currency]]!);
+ if(!Number.isSafeInteger(cents)||!cents)throw new Error('Give a non-zero amount');
+ if(!foreign)return {total:cents};
+ const entryRate=trip.foreignRate!,total=convertCents(cents,entryRate);
+ if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
+ return {total,entry:{entryCurrency:currency,entryTotal:cents,entryRate}};
+}
 function tools(server:McpServer,api:Api,baseUrl:string){
  const trip=async(id:string):Promise<{trip:Trip;role:string}>=>api('GET',`/api/v1/trips/${encodeURIComponent(id)}`);
  const command=(tripId:string,entity:string,action:'save'|'delete',expectedVersion:number,value:unknown)=>api('POST',`/api/v1/trips/${encodeURIComponent(tripId)}/commands`,{mutationId:randomUUID(),entity,action,expectedVersion,value});
@@ -155,24 +177,7 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
     people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()}},
   input=>guard(async()=>{
    const view=await trip(input.trip_id),t=view.trip,currency=t.currency??'EUR';
-   const other=CURRENCIES.find(c=>c!==currency)!;
-   const own=currency==='USD'?input.amount_usd:input.amount_eur;
-   const abroad=currency==='USD'?input.amount_eur:input.amount_usd;
-   if(own!==undefined&&abroad!==undefined)throw new Error('Give the amount in one currency only');
-   if(own===undefined&&abroad===undefined)throw new Error('Provide the amount in '+currency+' or '+other);
-   // An amount in the other currency is converted once, at the trip's rate, and recorded alongside
-   // the trip-currency total; the ledger and every balance stay in the trip currency.
-   let entry:{entryCurrency:Currency;entryTotal:number;entryRate:number}|undefined;
-   let total:number;
-   if(own!==undefined)total=exactCents(own);
-   else{
-    if(!t.foreignRate)throw new Error(`This trip settles in ${currency}. Set a ${other} rate in trip settings before recording ${other} amounts.`);
-    const entryTotal=exactCents(abroad!);
-    if(!Number.isSafeInteger(entryTotal)||!entryTotal)throw new Error('Give a non-zero amount');
-    total=convertCents(entryTotal,t.foreignRate);
-    entry={entryCurrency:other,entryTotal,entryRate:t.foreignRate};
-   }
-   if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
+   const {total,entry}=readAmount(t,input);
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
    let weights:{id:string;weight:number}[]=[],fixed:{familyId:string;amount:number}[]=[],personFixed:{personId:string;amount:number}[]=[];
    let mode:string|undefined=input.split?.mode??'families',eventId:string|null=null,eventVersion:number|undefined;

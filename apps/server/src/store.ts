@@ -5,7 +5,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {sameExpenseSplit,sameExpenseEntry,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,sameExpenseEntry,foreignEntryOpen,foreignEntryClosed,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
 export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
@@ -382,6 +382,14 @@ export class Store{
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
   if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
+  // What the expense claims was handed over is checked separately from the split: re-stating it is an
+  // ordinary edit that goes through the conversion rules above, but void, restore and recovering a
+  // missing split must leave it exactly as it was. Both guards would otherwise pass on a rewrite,
+  // because two readings can convert to the same trip-currency total.
+  const sameEntry=old&&sameExpenseEntry(old,e);
+  // Without a trip rate no NEW reading is taken, whichever way it arrives: every write path ends here.
+  // One already recorded stays as it is, so the expense can still be edited, voided and restored.
+  if(e.entryCurrency!==undefined&&!sameEntry&&!foreignEntryOpen(trip))throw new InputError(foreignEntryClosed(e.entryCurrency));
   // A foreign reading may only be stored where some screen can still correct it (decision 011);
   // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
   // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
@@ -395,11 +403,6 @@ export class Store{
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
   if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
   const unchanged=old&&sameExpenseSplit(old,e);
-  // What the expense claims was handed over is checked separately from the split: re-stating it is an
-  // ordinary edit that goes through the conversion rules above, but void, restore and recovering a
-  // missing split must leave it exactly as it was. Both guards would otherwise pass on a rewrite,
-  // because two readings can convert to the same trip-currency total.
-  const sameEntry=old&&sameExpenseEntry(old,e);
   if(old?.status==='posted'&&!old.allocations?.length&&
     (role!=='organizer'||!unchanged||!sameEntry||e.status!=='posted'||JSON.stringify(e.payers)!==JSON.stringify(old.payers)))
    throw new InputError('Verify historical allocations with an organizer before changing this expense');
@@ -477,7 +480,8 @@ export class Store{
     if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('Trip currency cannot change');
     // The ledger currency is fixed, but the rate used to convert foreign entries is not: an
     // organizer sets it for the trip and it is prefilled on each foreign expense. Clearing it
-    // (null) turns foreign entry off again; already-saved expenses keep their own recorded rate.
+    // (null) turns foreign entry off again (prepareExpense refuses new readings); already-saved
+    // expenses keep their own recorded rate.
     if(v.foreignRate!==undefined){
      if(v.foreignRate===null)delete trip.foreignRate;
      else{const parsed=rateSchema.safeParse(v.foreignRate);if(!parsed.success)throw new InputError('Invalid exchange rate');trip.foreignRate=parsed.data;}

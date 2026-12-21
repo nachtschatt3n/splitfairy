@@ -97,7 +97,8 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
  const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
  const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
  const tripCurrency=trip.currency??'EUR';
- const otherCurrency=CURRENCIES.find(c=>c!==tripCurrency)!;
+ // Every currency but the trip's own, by name: the one trip rate applies to whatever is not settled in.
+ const otherCurrency=CURRENCIES.filter(c=>c!==tripCurrency).join(' or ');
  const [foreignRate,setForeignRate]=useState(trip.foreignRate?String(trip.foreignRate):''),[rateError,setRateError]=useState('');
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
@@ -113,7 +114,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
   </form>
   <div className="settings-block">
    <h3>Paying in {otherCurrency}</h3>
-   <p>Expenses can be entered in {otherCurrency} and are converted into {tripCurrency} once, when they are saved. Set the rate the group agrees on; it is prefilled on each {otherCurrency} expense and can be adjusted there. Changing it here never touches expenses that are already saved — each one keeps the rate it was entered with.</p>
+   <p>Expenses can be entered in {otherCurrency} and are converted into {tripCurrency} once, when they are saved. Set the rate the group agrees on; it is prefilled on each {otherCurrency} expense and can be adjusted there. Changing it here never touches expenses that are already saved — each one keeps the rate it was entered with. Without a rate, new expenses can only be entered in {tripCurrency}.</p>
    <form className="inline-form" onSubmit={async e=>{
     e.preventDefault();setRateError('');
     const value=foreignRate.trim().replace(',','.');
