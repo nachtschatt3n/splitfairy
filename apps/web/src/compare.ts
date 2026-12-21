@@ -2,6 +2,7 @@ import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {sameExpenseSplit,type Command,type Expense,type Trip} from '../../../packages/domain/src/model.js';
 import {fmt,fmtTime,weightLabel} from './common.js';
 import {formatCurrency} from './currency.js';
+import {restoredId,sameOrigin} from './restored.js';
 
 /** One field of an item as people read it. Every field that can be edited has a row, so no difference goes unseen. */
 export type Row=[label:string,text:string];
@@ -111,6 +112,8 @@ export type Proposal={
  expectedVersion:number;
  /** Why this change cannot be sent again as it is. */
  blocked?:string;
+ /** The item was removed and added again since: `current` is the new one, under another ID. */
+ restored?:boolean;
  /** Some links in the queued change pointed at things that were removed. */
  trimmed?:boolean;
 };
@@ -121,8 +124,9 @@ export function propose(command:Command,trip:Trip,newId:string):Proposal|null{
   const now:any={name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null,archived:trip.archived,reminders:!trip.remindersOff};
   return {current:Object.fromEntries(Object.keys(value).filter(key=>key in now).map(key=>[key,now[key]])),next:value,expectedVersion:trip.version};
  }
- const current=((trip[LISTS[entity]]??[]) as any[]).find(row=>row.id===value?.id)??null,expectedVersion=current?.version??0;
- if(action==='delete')return {current,next:null,expectedVersion};
+ const list=(trip[LISTS[entity]]??[]) as any[],id=String(value?.id),exact=list.find(row=>row.id===id);
+ const current=exact??list.find(row=>sameOrigin(row.id,id))??null,expectedVersion=current?.version??0,restored=!exact&&!!current;
+ if(action==='delete')return {current,next:null,expectedVersion,restored};
  if(entity==='expense'){
   // Posted expenses have their own review. Voiding applies to the expense as it now stands.
   if(value.status!=='void'||!current)return null;
@@ -134,9 +138,10 @@ export function propose(command:Command,trip:Trip,newId:string):Proposal|null{
  if(entity==='person'&&!has(trip.families,next.familyId)||entity==='gear'&&next.visibility==='family'&&!next.familyId)blocked='The family it belongs to is no longer on this trip.';
  if(entity==='payment'&&!(has(trip.families,next.from)&&has(trip.families,next.to)))blocked='A family in this repayment is no longer on this trip.';
  if(entity==='leg'&&!has(trip.transport,next.transportId))blocked='The car or flight is no longer on this trip.';
- next.version=expectedVersion;
+ // Never the old ID again: there its versions would restart, and match changes made to the removed item.
+ next.id=current?.id??restoredId(id,newId);next.version=expectedVersion;
  const links=(v:any)=>JSON.stringify([v.eventId??null,v.buyerId??null,v.boughtBy??null,v.familyId??null,entity==='gear'?routeOf(v):null,v.participants??[],v.people??[],v.guests??[],v.schedule??[]]);
- return {current,next,expectedVersion,blocked,trimmed:links(value)!==links(next)};
+ return {current,next,expectedVersion,blocked,restored,trimmed:links(value)!==links(next)};
 }
 
 export type Difference={label:string;before:string;after:string};

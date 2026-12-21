@@ -10,17 +10,30 @@ A missing list entry hides the snapshot while the browser checks the individual 
 
 ## Refused edits
 
-A rejection (HTTP 4xx other than 409) can pass later, for example once a missing family exists, so it keeps **Retry unchanged**. A conflict (HTTP 409) cannot, because versions only move forward. It offers a comparison instead.
+A rejection (HTTP 4xx other than 409) can pass later, for example once a missing family exists, so it keeps **Retry unchanged**. A conflict (HTTP 409) will not, because the item has moved past the expected version or is gone. It offers a comparison instead.
 
 - The comparison uses the last snapshot from the server, without local edits on top. It lists each differing field by name, with the server's value and the queued value. Expenses keep their own review with the effect on every family and person.
 - Saving asks for confirmation, then replaces the whole item. One IndexedDB transaction swaps the queued command for one with a new mutation ID and the compared version, in the same place in the queue. If the server has moved on again, it refuses that too and the comparison starts over.
-- An item missing on the server can be added again. A queued removal of an item that changed is confirmed against its current details. Voiding applies to the expense as it now stands.
+- An item missing on the server can be added again, always under a new ID (see below). A queued removal of an item that changed is confirmed against its current details. Voiding applies to the expense as it now stands.
 - Links to things removed meanwhile are left out and the screen says so. If a required link is gone, the change cannot be sent but stays queued and readable.
 - A stay's booking cost is an expense with its own version. The comparison shows the amount, payer and shares, and targets the cost the stay has now. An edit without a cost leaves the server's cost alone.
 - Later queued edits to the same item wait for review with the refused one. They expect the version it would have produced. If another person's edit produced that version, sending them would overwrite it unnoticed.
+- The same goes for an edit made after the refusal from a screen that still showed the refused change. The overlay remembers which queued change each item on screen comes from, and the queue parks an edit whose source was refused, even if that source has since been discarded or replaced. The snapshot record keeps the last 200 such IDs per trip.
+- Forms save against the item as it was opened. If a newer version arrives behind an open form, saving is refused and compared instead of overwriting it. On a shared device nothing is queued, so the form reports the conflict and has to be opened again.
 - Viewers, and everyone on an archived trip, can read or discard a refused change but not send it. The queue checks this and personal-device trust again when saving. Making a private packing item visible to everyone needs an explicit warning and confirmation.
 
-See the [comparison](../../apps/web/src/compare.ts), its [tests against the server store](../../tests/conflict-compare.test.ts) and the [browser tests](../../tests/browser/conflict-recovery.spec.ts), which also cover a receipt upload cut off after the server committed it.
+### Versions and removed items
+
+A version only moves forward while its item exists. The server keeps nothing about a removed item, so an ID used again starts at version 1, and a stale change that expects version 1 would match it. The app therefore never reuses the ID of a removed item:
+
+- **Add it again** creates the item as `<original ID>~<UUID>`. A stale change under the old ID is refused by the server, whichever device it comes from.
+- The part before `~` identifies the item. A stale edit or removal is compared with the restored item and applies to it only after confirmation, instead of adding it a second time. Two devices that both add it again before hearing from each other still create two entries. An original ID longer than 63 characters gets a plain new UUID, which is safe but not recognized.
+- Queued changes on the same device follow the new ID. Those to the item itself wait for review. Those that only refer to it, such as a leg in a restored car or shopping for a restored plan, keep their state and point at the new entry.
+- Links the server dropped with the item are not rebuilt, and the screen says which. A booking cost outlives its stay as an ordinary expense. The restored stay links to it again if it is still posted, and a queued change of that cost has to be made under Expenses.
+
+The server does not enforce this. Another API client that creates an item under the ID of a removed one restarts its versions. Remembering removed IDs on the server would close that, at the cost of a new stored record. The app does not need it.
+
+See the [comparison](../../apps/web/src/compare.ts), its [restored IDs](../../apps/web/src/restored.ts), the [tests against the server store](../../tests/conflict-compare.test.ts) and the [browser tests](../../tests/browser/conflict-recovery.spec.ts), which also cover a receipt upload cut off after the server committed it.
 
 ## Revocation and reopening
 

@@ -3,6 +3,7 @@ import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lu
 import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
+import {builtLike} from './overlay.js';
 import {TransportIcon} from './packing.js';
 import {AirlineBadge,parseFlight} from './airlines.js';
 import {AddPhotosButton,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
@@ -84,10 +85,11 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     // The booking is a normal Stay expense, split among the people staying.
     const id=ids.cost;
     bookingExpense={id,title:`Stay: ${name.trim()}`,date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0};
+    builtLike(bookingExpense,linked);
     expenseId=id;
    }else if(linked){
     // Clearing the cost voids the expense; it can be restored from Spend.
-    bookingExpense={...linked,status:'void'};expenseId=null;
+    bookingExpense=builtLike({...linked,status:'void' as const},linked);expenseId=null;
    }
   }
   const value={id:ids.stay,name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense,version:originalStay?.version??0};

@@ -7,6 +7,7 @@ import {api} from './api.js';
 import {CURRENCIES,rate,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
 import {DeviceSettings} from './access.js';
+import {builtLike} from './overlay.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
@@ -100,10 +101,12 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
  // Every currency but the trip's own, by name: the one trip rate applies to whatever is not settled in.
  const otherCurrency=CURRENCIES.filter(c=>c!==tripCurrency).join(' or ');
  const [foreignRate,setForeignRate]=useState(trip.foreignRate?String(trip.foreignRate):''),[rateError,setRateError]=useState('');
+ // The form keeps what it showed when it opened; if that was a change the server refused, saving waits for review.
+ const [opened]=useState(trip),shown=()=>builtLike({version:trip.version},opened);
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
  return <Sheet title="Trip settings" eyebrow={trip.name} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}if(!await save('trip',{name:name.trim()||trip.name,start,end,theme},trip))return;onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(end<start){setError('The last day must be on or after the first day.');return;}if(!await save('trip',{name:name.trim()||trip.name,start,end,theme},shown()))return;onClose();}}>
    <label>Trip name<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>First day<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>Last day<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
    <p className="helper">Everything is settled in {tripCurrency}, fixed when the trip was created.</p>
@@ -118,10 +121,10 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
    <form className="inline-form" onSubmit={async e=>{
     e.preventDefault();setRateError('');
     const value=foreignRate.trim().replace(',','.');
-    if(!value){if(!await save('trip',{foreignRate:null},trip))return;return;}
+    if(!value){if(!await save('trip',{foreignRate:null},shown()))return;return;}
     const parsed=Number(value);
     if(!rate.safeParse(parsed).success){setRateError(`Enter how many ${tripCurrency} one ${otherCurrency} is worth, for example 0.92.`);return;}
-    if(!await save('trip',{foreignRate:parsed},trip))return;
+    if(!await save('trip',{foreignRate:parsed},shown()))return;
    }}>
     <label>One {otherCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={foreignRate} onChange={e=>setForeignRate(e.target.value)} placeholder="0.92"/></label>
     {rateError&&<p className="form-error" role="alert">{rateError}</p>}

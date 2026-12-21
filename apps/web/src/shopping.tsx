@@ -10,7 +10,9 @@ const mealLabel=(e:{title:string;date:string})=>`${e.title.length>20?`${e.title.
 /** Meals and activities that can have a shopping list (restaurants have none), in date order. */
 export const shoppable=(trip:Trip)=>trip.events.filter(e=>e.kind!=='restaurant').sort((a,b)=>a.date.localeCompare(b.date));
 
-export function ShoppingSheet({trip,item,save,remove,busy,onClose}:{trip:Trip;item:Shopping;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
+export function ShoppingSheet({trip,item:latest,save,remove,busy,onClose}:{trip:Trip;item:Shopping;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
+ // Saving is checked against the item as it was opened, not against a newer one this form never showed.
+ const [item]=useState(latest);
  const [text,setText]=useState(item.text),[eventId,setEventId]=useState(item.eventId??''),[buyerId,setBuyerId]=useState(item.buyerId??''),[done,setDone]=useState(item.done);
  // Restaurants have no shopping list.
  const events=shoppable(trip);

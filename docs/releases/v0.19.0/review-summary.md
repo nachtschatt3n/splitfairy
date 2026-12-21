@@ -1,3 +1,3 @@
-# Code review pending
+# Code review
 
-Planned reviewer is Claude. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Reconcile concurrent edits from two devices. Check per-person changes, legacy payment replay conflicts and recovery after an upgrade.
+**Pending.** No independent review of this candidate has been recorded. It should look first at restored items and their links, at edits queued around a refusal, and at the receipt labels that lose their quantity.

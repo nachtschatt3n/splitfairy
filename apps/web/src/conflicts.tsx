@@ -27,19 +27,25 @@ export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server
   <details><summary>Review my change</summary><pre>{command.entity==='expense'?JSON.stringify(command.value,null,2)
    :command.action==='delete'?`Remove this ${noun(command.entity)}`
    :describeItem(command.entity,command.value,shown).filter(([,text])=>text).map(([label,text])=>`${label}: ${text}`).join('\n')}</pre></details>
-  {/* A version only moves forward, so sending the same version again can never succeed. */}
+  {/* The item is past the version this change expects, or gone, so sending it again unchanged would only be refused again. */}
   {!conflict&&!locked&&<button type="button" className="text-button" onClick={()=>void act(()=>retryRefused(entry.id))}>Retry unchanged</button>}
   <button type="button" className="text-button" onClick={()=>{if(confirm('Discard this change permanently?'))void act(()=>discardRefused(entry.id));}}>Discard my local change</button>
   {failure&&<p role="alert">{failure}</p>}
  </div>;
 }
 
+/** What pointed at a removed item and is not restored with it. */
+const LOST:Partial<Record<Command['entity'],string>>={
+ stay:'Its photos and files do not come back with it.',event:'Its photos do not come back, and shopping items on the trip are not linked to it again.',
+ transport:'Packing items that travelled in it have to be assigned again.',person:'Their own arrival times do not come back.',
+ family:'What it was buying, bringing or travelling with has to be assigned again.',
+};
 function ReviewItem({entry,trip,refresh}:{entry:Pending;trip:Trip;refresh:()=>void}){
  const {command}=entry,{entity,action}=command,what=noun(entity);
  const [error,setError]=useState(''),[newId]=useState(uid);
  const proposal=propose(command,trip,newId);
  if(!proposal)return <p>Check the server record before entering this change again.</p>;
- const {current,next,expectedVersion,blocked,trimmed}=proposal,changes=differences(entity,proposal,trip);
+ const {current,next,expectedVersion,blocked,restored,trimmed}=proposal,changes=differences(entity,proposal,trip);
  if(!current&&!next)return <p>This {what} is already gone. You can discard your change.</p>;
  if(current&&next&&!changes.length)return <p>The server already has the same details. You can discard your change.</p>;
  const voids=entity==='expense',exposes=entity==='gear'&&current?.visibility==='family'&&next?.visibility!=='family';
@@ -51,12 +57,13 @@ function ReviewItem({entry,trip,refresh}:{entry:Pending;trip:Trip;refresh:()=>vo
  const apply=async()=>{
   if(!trusted()||!confirm(question))return;
   setError('');
-  try{await replaceRefused(entry.id,{...command,value:next??command.value,expectedVersion});refresh();}
+  try{await replaceRefused(entry.id,{...command,value:next??{id:current.id},expectedVersion});refresh();}
   catch(e){setError(message(e));}
  };
  // A newer version from the server closes the comparison, so nobody confirms one they have not seen.
- return <details key={expectedVersion}><summary>Compare with the server</summary>
-  {!current&&<p>This {what} is not on the server: it was removed, or never arrived.{entity==='stay'||entity==='event'?' Its photos and files do not come back with it.':''}</p>}
+ return <details key={`${current?.id}:${expectedVersion}`}><summary>Compare with the server</summary>
+  {!current&&<p>This {what} is not on the server: it was removed, or never arrived. Adding it creates a new entry. {LOST[entity]}</p>}
+  {restored&&<p>This {what} was removed and added again meanwhile. This is the new entry.</p>}
   {!next&&<p>You removed this {what}. Someone changed it first; this is how it looks now.</p>}
   <dl>{changes.map(({label,before,after})=><div key={label}><dt>{label}</dt>
    {current&&<dd>On server · {before||'Empty'}</dd>}

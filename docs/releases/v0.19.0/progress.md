@@ -1,5 +1,15 @@
-# B and C handover
+# Handover
 
-bd03914, 66abad8, e708c83 and 973abdb cover payment retry keys, history, conflict comparison and replay tests.
+C09–14, D12 and P01 are built on `release/v0.19.0`, followed by corrections to the conflict recovery: new IDs for restored items, review for edits built on a refused one, and forms that save against the item they opened.
 
-No release SHA or digest has been selected. Shared implementation usage appears in the [integration record](../integration.md).
+Receipt scores, from [receipt reading](../../engineering/receipt-reading.md), on four synthetic receipts, three runs each before and after:
+
+| | Clean before | Clean after | Photo before | Photo after |
+|---|---|---|---|---|
+| Extracted | 4/4 | 4/4 | 3/4 | 4/4 |
+| Total right | 4/4 | 4/4 | 2/3 | 4/4 |
+| Items exact | 22/25 | 22/25 | 4/21 | 16/25 |
+
+A receipt that fails to extract is not counted, so the denominators differ. In the photo tier every printed price now sits with its own item. The nine remaining misses are labels: eight lost the leading quantity (`Kids Waffle` for `1 Kids Waffle`), which is new with deskewing, and one gained the modifier above it. One receipt also lists a price-less extra at 0.00. No real photo has been scored.
+
+Local browser runs used one cached Chromium: the whole mocked project, and the real-server offline-sync, update and crash specs at desktop and phone size. The remaining real-server specs, WebKit and Firefox are left to CI. Reviews and deployment are outstanding until [metrics](metrics.json) says released.

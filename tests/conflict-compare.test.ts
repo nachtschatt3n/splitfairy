@@ -3,6 +3,8 @@ import {afterEach,beforeEach,expect,it} from 'vitest';
 import {Store,ConflictError} from '../apps/server/src/store.js';
 import {describeItem,differences,propose} from '../apps/web/src/compare.js';
 import {buildingOn,type Pending} from '../apps/web/src/offline.js';
+import {relink,restoredId,sameOrigin} from '../apps/web/src/restored.js';
+import {builtBy,builtLike,overlay} from '../apps/web/src/overlay.js';
 import type {Command,Trip} from '../packages/domain/src/model.js';
 
 const owner={id:'owner',name:'Owner',email:'owner@example.invalid',admin:true};
@@ -75,7 +77,7 @@ it('restores an item removed on the server and leaves out links to removed thing
  expect(propose(mine,get(),'fresh')).toMatchObject({trimmed:true,expectedVersion:2,next:{eventId:null}});
  send('shopping',{id:'milk'},2,'delete');
  expect(propose(mine,get(),'fresh')).toMatchObject({current:null,expectedVersion:0});
- expect(reapply(mine).shopping).toMatchObject([{id:'milk',text:'Oat milk',eventId:null,version:1}]);
+ expect(reapply(mine).shopping).toMatchObject([{id:'milk~fresh',text:'Oat milk',eventId:null,version:1}]);
 });
 it('blocks a change whose required link is gone and settles a removal only once',()=>{
  send('family',{id:'spare',name:'Spare'});
@@ -152,4 +154,49 @@ it('holds back later changes to the same item, including through a stay and its 
  expect(buildingOn(refused,[sameId,parked,same,other,refused,before]).map(e=>e.id)).toEqual([same.id]);
  const stay=queued('stay',{id:'cabin'}),priced=queued('stay',{id:'cabin',bookingExpense:{id:'cost'}}),expense=queued('expense',{id:'cost'});
  expect(buildingOn(stay,[expense,priced,stay]).map(e=>e.id)).toEqual([priced.id,expense.id]);
+});
+
+const uuid='0b7f3c1e-1111-4222-8333-444455556666',uuid2='1c8f3c1e-1111-4222-8333-444455556666';
+it('gives a restored item an ID that is new every time and still recognized',()=>{
+ const once=restoredId('milk',uuid),twice=restoredId(once,uuid2);
+ expect([once,twice]).toEqual([`milk~${uuid}`,`milk~${uuid2}`]);
+ expect(sameOrigin(once,'milk')&&sameOrigin(twice,once)).toBe(true);
+ expect(sameOrigin('eggs','milk')||sameOrigin('milk~2','milk')).toBe(false);
+ expect(restoredId('x'.repeat(100),uuid)).toBe(uuid);
+});
+it('compares a stale change with the restored item instead of adding or removing a second one',()=>{
+ const paid=(amount:number,version=0)=>({id:'p',from:'cedar',to:'elm',amount,date:'2026-05-02',version});
+ send('payment',paid(500));
+ const mine=command('payment',paid(700,1),1),late=command('payment',paid(900,1),1),removal=command('payment',{id:'p'},1,'delete');
+ send('payment',{id:'p'},1,'delete');
+ const back=propose(mine,get(),uuid)!;
+ expect(back.restored).toBe(false);
+ store.mutate(owner,id,{...mine,mutationId:'again',value:back.next,expectedVersion:0});
+ for(const stale of [late,removal])expect(()=>store.mutate(owner,id,{...stale,mutationId:`x${stale.mutationId}`})).toThrow(ConflictError);
+ expect(propose(late,get(),uuid2)).toMatchObject({restored:true,current:{amount:700},next:{id:`p~${uuid}`,amount:900},expectedVersion:1});
+ expect(propose(removal,get(),uuid2)).toMatchObject({restored:true,current:{id:`p~${uuid}`,amount:700},next:null,expectedVersion:1});
+ expect(get().payments).toMatchObject([{id:`p~${uuid}`,amount:700,version:1}]);
+});
+it.each<[Command['entity'],Command['entity'],object,object]>([
+ ['transport','leg',{id:'l',transportId:'old',from:'old',to:'B'},{id:'l',transportId:'new',from:'old',to:'B'}],
+ ['transport','gear',{id:'old',text:'old',transportId:'old',route:['old','x'],familyId:null},{id:'old',text:'old',transportId:'new',route:['new','x'],familyId:null}],
+ ['event','shopping',{id:'s',text:'old',eventId:'old'},{id:'s',text:'old',eventId:'new'}],
+ ['family','payment',{id:'p',from:'old',to:'x'},{id:'p',from:'new',to:'x'}],
+ ['family','leg',{id:'l',from:'old',to:'old'},{id:'l',from:'old',to:'old'}],
+ ['family','person',{id:'q',name:'old',familyId:'old'},{id:'q',name:'old',familyId:'new'}],
+ ['family','expense',{payers:[{familyId:'old',amount:1}],lines:[{splits:[{fixed:[{familyId:'old'}]}]}]},{payers:[{familyId:'new',amount:1}],lines:[{splits:[{fixed:[{familyId:'new'}]}]}]}],
+ ['person','leg',{id:'l',people:['old','x']},{id:'l',people:['new','x']}],
+ ['person','stay',{id:'old',guests:[{id:'old',weight:1}],schedule:[{id:'old',personId:'old'}]},{id:'old',guests:[{id:'new',weight:1}],schedule:[{id:'old',personId:'new'}]}],
+ ['person','expense',{id:'old',lines:[{id:'old',splits:[{weights:[{id:'old',weight:1}],personFixed:[{personId:'old'}]}]}]},{id:'old',lines:[{id:'old',splits:[{weights:[{id:'new',weight:1}],personFixed:[{personId:'new'}]}]}]}],
+])('points links to a restored %s in a queued %s at the new entry, and nothing else',(entity,holder,before,after)=>{
+ const queued=command(holder,before);
+ expect(relink(queued,entity,'old','new')).toEqual({...queued,value:after});
+});
+it('knows which items on screen come from a queued change, also when a form rebuilds one',()=>{
+ send('stay',cabin(cost(30000)));send('shopping',{id:'milk',text:'Milk',eventId:null,done:false});
+ const mine=command('stay',cabin(cost(20000,1)),1),settings=command('trip',{name:'Lake fortnight'},get().version);
+ const shown=overlay(get(),[mine,settings]);
+ expect([shown.stays?.[0],shown.expenses[0],shown,shown.shopping[0],undefined].map(builtBy)).toEqual([mine.mutationId,mine.mutationId,settings.mutationId,undefined,undefined]);
+ expect(builtBy(builtLike({...shown.expenses[0]},shown.expenses[0]))).toBe(mine.mutationId);
+ expect(builtBy({...shown.expenses[0]})).toBeUndefined();
 });

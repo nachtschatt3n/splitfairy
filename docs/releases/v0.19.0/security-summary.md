@@ -1,3 +1,3 @@
-# Security review pending
+# Security review
 
-Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Reconcile concurrent edits from two devices. Check per-person changes, legacy payment replay conflicts and recovery after an upgrade.
+**Pending.** No independent security review of this candidate has been recorded. It should cover the crash endpoint, which works signed out, private packing items in the comparison, role and trust checks when a refused change is sent, and the limits on image decoding while deskewing.

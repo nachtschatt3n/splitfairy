@@ -1,5 +1,11 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {sameExpenseSplit,type Command,type Trip} from '../../../packages/domain/src/model.js';
+/** Items as this device shows them before the server has answered, and the queued change each one comes from. */
+const sources=new WeakMap<object,string>();
+/** The queued change an item on screen was built by, if any. Versions alone cannot tell: someone else's edit reaches the same number. */
+export const builtBy=(item:unknown):string|undefined=>item&&typeof item==='object'?sources.get(item):undefined;
+/** Marks a rebuilt item as coming from the same queued change as the one it was made from. */
+export function builtLike<T extends object>(item:T,original:unknown):T{const source=builtBy(original);if(source)sources.set(item,source);return item;}
 export function overlay(trip:Trip,commands:Command[]):Trip{
  const next:Trip=structuredClone(trip);
  const changes=commands.flatMap((cmd):Command[]=>{
@@ -10,7 +16,7 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
   return [{...cmd,entity:'expense',value:expense,expectedVersion:expense.version},{...cmd,value:stay}];
  });
  for(const command of changes){
-  if(command.entity==='trip'){if(command.action==='save')Object.assign(next,command.value);continue;}
+  if(command.entity==='trip'){if(command.action==='save'){Object.assign(next,command.value);sources.set(next,command.mutationId);}continue;}
   const key=({family:'families',person:'people',event:'events',shopping:'shopping',gear:'gear',transport:'transport',stay:'stays',leg:'legs',expense:'expenses',payment:'payments'} as Record<string,string>)[command.entity];
   const list=((next as any)[key]??=[]) as any[],value=command.value as any,index=list.findIndex(row=>row.id===value.id);
   if(command.action==='delete'){if(index>=0)list.splice(index,1);continue;}
@@ -18,6 +24,7 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
   if(command.entity==='expense'){
    try{const old=list[index];updated.allocations=old&&sameExpenseSplit(old,value)?old.allocations??[]:value.status==='void'?[]:allocateExpense({total:value.total,payers:value.payers,splits:value.lines.flatMap((l:any)=>l.splits)},next.people);}catch{updated.allocations=[];}
   }
+  sources.set(updated,command.mutationId);
   if(index<0)list.push(updated);else list[index]=updated;
  }
  return next;

@@ -155,7 +155,7 @@ test('an item removed on the server can be added again, and a stale removal is c
  answer(page,true);
  await parked.nth(0).getByRole('button',{name:'Add it again'}).click();
  await expect(parked).toHaveCount(1);
- expect(get().shopping).toMatchObject([{id:'milk',text:'Oat milk',version:1}]);
+ expect(get().shopping).toMatchObject([{id:expect.stringMatching(/^milk~/),text:'Oat milk',version:1}]);
  await parked.getByText('Compare with the server').click();
  await expect(parked).toContainText('On server · Roof box');
  expect(get().transport).toHaveLength(1);
@@ -164,6 +164,290 @@ test('an item removed on the server can be added again, and a stale removal is c
  await expect(parked).toHaveCount(0);
  expect(asked[0]).toContain('Remove this car or flight for everyone');
  expect(get().transport).toEqual([]);
+});
+
+const paid=(amount:number,extra={})=>({id:'back',from:'cedar',to:'elm',amount,date:'2026-05-02',version:1,...extra});
+const restorable=[
+ {entity:'shopping' as const,value:(n:number)=>({...milk(`Milk ${n}`),id:'back'}),rows:(w:World)=>w.get().shopping,shows:(n:number)=>({text:`Milk ${n}`}),onScreen:(n:number)=>`Milk ${n}`},
+ {entity:'payment' as const,value:(n:number)=>paid(n*100),rows:(w:World)=>w.get().payments,shows:(n:number)=>({amount:n*100}),onScreen:(n:number)=>`€${n}.00`},
+];
+for(const {entity,value,rows,shows,onScreen} of restorable)for(const action of ['save','delete'] as const)
+ test(`no second stale ${action==='save'?'edit':'removal'} touches a ${entity==='payment'?'repayment':'shopping item'} that was added again`,async({page,world})=>{
+  const {other,parked,state,outbox}=world,stale=(n:number)=>action==='save'?value(n):{id:'back'};
+  other(entity,value(1));
+  await world.offline();
+  await world.queue(entity,value(2),1);
+  // Waiting on this device already when the item is added again.
+  const waiting=await world.queue(entity,stale(3),1,action);
+  other(entity,{id:'back'},1,'delete');
+  await world.online();
+  await expect(parked).toHaveCount(2);
+  await parked.nth(0).getByText('Compare with the server').click();
+  await expect(parked.nth(0)).toContainText('Adding it creates a new entry');
+  answer(page,true);
+  await parked.nth(0).getByRole('button',{name:'Add it again'}).click();
+  await expect(parked).toHaveCount(1);
+  const [restored]=rows(world);
+  expect(restored).toMatchObject({...shows(2),version:1});
+  expect(restored.id).not.toBe('back');
+  expect(await outbox()).toMatchObject([{id:waiting,state:'conflict'}]);
+
+  // From another device, and made on this one from a screen that still showed the old item: both expect version 1.
+  expect(()=>other(entity,stale(4),1,action)).toThrow('This item changed on another device');
+  await world.queue(entity,stale(5),1,action);
+  await world.online();
+  await expect(parked).toHaveCount(2);
+  expect(state.sent.at(-1)).toMatchObject({action,expectedVersion:1,value:{id:'back'}});
+  expect(rows(world)).toEqual([restored]);
+
+  // On purpose it still works, on the one restored item.
+  await parked.nth(1).getByText('Compare with the server').click();
+  await expect(parked.nth(1)).toContainText('removed and added again meanwhile');
+  await expect(parked.nth(1)).toContainText(`On server · ${onScreen(2)}`);
+  answer(page,true);
+  await parked.nth(1).getByRole('button',{name:action==='save'?'Save my version':'Remove it anyway'}).click();
+  await expect(parked).toHaveCount(1);
+  if(action==='save')expect(rows(world)).toMatchObject([{id:restored.id,...shows(5),version:2}]);
+  else expect(rows(world)).toEqual([]);
+ });
+
+test('a refused new repayment cannot be recorded a second time once its later edit was added',async({page,world})=>{
+ const {other,parked,get}=world;
+ other('family',{id:'spare',name:'Spare'});
+ await world.offline();
+ await world.queue('payment',paid(500,{from:'spare',version:0}),0);
+ await world.queue('payment',paid(700),1);
+ other('family',{id:'spare'},1,'delete');
+ await world.online();
+ await expect(parked).toHaveCount(2);
+ await expect(parked.nth(0)).toContainText('was not accepted');
+ // Now the first one could be sent as it is.
+ other('family',{id:'spare',name:'Spare'});
+ await parked.nth(1).getByText('Compare with the server').click();
+ answer(page,true);
+ await parked.nth(1).getByRole('button',{name:'Add it again'}).click();
+ await expect(parked).toHaveCount(1);
+ await expect(parked.getByRole('button',{name:'Retry unchanged'})).toHaveCount(0);
+ await parked.getByText('Compare with the server').click();
+ await expect(parked.locator('dl')).toContainText('On server · €7.00');
+ expect(get().payments).toMatchObject([{amount:700}]);
+});
+
+test('queued changes that refer to an item follow it when it is added again',async({page,world})=>{
+ const {other,parked,get}=world,card=(text:string)=>parked.filter({hasText:text});
+ const outing=(extra={})=>({id:'trip',title:'Outing',date:'2026-05-02',kind:'activity',participants:[{id:'alex',weight:1},{id:'jordan',weight:1}],...extra});
+ other('transport',{id:'van',name:'Van',kind:'car'});other('event',outing());
+ await world.offline();
+ await world.queue('transport',{id:'van',name:'Blue van',kind:'car',familyId:null,note:'',version:1},1);
+ await world.queue('leg',{id:'drive',transportId:'van',from:'Home',to:'Lake',departDate:'2026-05-01',departTime:'',arriveDate:'2026-05-01',arriveTime:'',people:[],note:'',flightNo:'',version:0},0);
+ await world.queue('event',outing({title:'Long outing',participants:[{id:'alex',weight:1}]}),1);
+ await world.queue('shopping',{...milk('Milk',{version:0}),eventId:'trip'},0);
+ await world.queue('expense',{...ride({version:0}),entryCurrency:undefined,entryTotal:undefined,entryRate:undefined},0);
+ other('transport',{id:'van'},1,'delete');other('event',{id:'trip'},1,'delete');
+ await world.online();
+ await expect(parked).toHaveCount(5);
+ for(const what of ['Your transport change','Your event change']){
+  await card(what).getByText('Compare with the server').click();
+  answer(page,true);
+  await card(what).getByRole('button',{name:'Add it again'}).click();
+  await expect(card(what)).toHaveCount(0);
+ }
+ for(const what of ['Your leg change','Your shopping change']){
+  await card(what).getByRole('button',{name:'Retry unchanged'}).click();
+  await expect(card(what)).toHaveCount(0);
+ }
+ const trip=get(),van=trip.transport![0].id,plan=trip.events[0].id;
+ expect([van,plan]).toEqual([expect.stringMatching(/^van~/),expect.stringMatching(/^trip~/)]);
+ expect(trip.legs).toMatchObject([{transportId:van}]);
+ expect(trip.shopping).toMatchObject([{eventId:plan}]);
+ // The restored plan has one participant fewer, so the shares are shown before anything is sent.
+ expect(trip.expenses).toEqual([]);
+ await parked.getByText('Compare and resubmit expense').click();
+ await expect(parked).toContainText('Alex share · €0.00 → €92.00');
+ answer(page,true);
+ await parked.getByRole('button',{name:'Submit reviewed expense'}).click();
+ await expect(parked).toHaveCount(0);
+ expect(get().expenses).toMatchObject([{total:9200,allocations:[{personId:'alex',amount:9200}]}]);
+});
+
+const nav=(page:Page,name:string)=>page.locator('.sidebar .nav').getByRole('button',{name}).click();
+const shop=async(page:Page)=>{await nav(page,'Lists');await page.getByRole('group',{name:'Lists'}).getByRole('button',{name:'Shopping'}).click();};
+const rename=async(page:Page,text:string)=>{await page.getByRole('dialog').getByLabel('Item',{exact:true}).fill(text);await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).click();};
+/** An edit saved offline, and the form opened again on top of it. */
+async function openOnOptimistic(page:Page,world:World){
+ world.other('shopping',milk('Milk'));
+ await world.online();await shop(page);
+ await expect(page.locator('.shop-row')).toContainText('Milk');
+ await world.offline();
+ await page.getByRole('button',{name:'Edit Milk'}).click();
+ await rename(page,'Oat milk');
+ await page.getByRole('button',{name:'Edit Oat milk'}).click();
+}
+for(const discarded of [false,true])test(`a form still open on a refused edit cannot overwrite the other person’s change${discarded?', even after the refused edit was discarded':''}`,async({page,world})=>{
+ const {other,state,parked,get,outbox}=world;
+ await openOnOptimistic(page,world);
+ other('shopping',milk('Whole milk'),1);
+ await world.online();
+ await expect(page.locator('.shop-row')).toContainText('Whole milk');
+ const [refused]=await outbox();
+ expect(refused.state).toBe('conflict');
+ if(discarded)await page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);await client.discardRefused(id);},refused.id);
+ if(discarded){
+  // Later syncs replace the saved trip, but must not forget what was refused.
+  other('shopping',{...milk('Eggs'),id:'eggs'});await world.online();
+  await expect(page.locator('.shop-row',{hasText:'Eggs'})).toBeVisible();
+ }
+ await rename(page,'Oat milk, 2 l');
+ await expect(page.getByText('Kept on this device, not sent')).toBeVisible();
+ // It expects version 2, which is the other person's edit.
+ expect((await outbox()).at(-1)).toMatchObject({state:'conflict',command:{expectedVersion:2,value:{text:'Oat milk, 2 l'}}});
+ expect(state.sent).toHaveLength(1);
+ expect(get().shopping[0]).toMatchObject({text:'Whole milk',version:2});
+ // An edit made from what the server has now is an ordinary one.
+ await page.getByRole('button',{name:'Edit Whole milk'}).click();
+ await rename(page,'Whole milk, 1 l');
+ await expect.poll(()=>get().shopping[0]).toMatchObject({text:'Whole milk, 1 l',version:3});
+ await nav(page,'People');
+ await expect(parked).toHaveCount(discarded?1:2);
+ await parked.last().getByText('Compare with the server').click();
+ await expect(parked.last().locator('dl')).toContainText('On server · Whole milk, 1 l');
+ await expect(parked.last().locator('dl')).toContainText('Yours · Oat milk, 2 l');
+});
+test('a form open on an edit that was accepted saves as usual',async({page,world})=>{
+ await openOnOptimistic(page,world);
+ await world.online();
+ await expect.poll(()=>world.outbox()).toEqual([]);
+ await rename(page,'Oat milk, 2 l');
+ await expect.poll(()=>world.get().shopping[0]).toMatchObject({text:'Oat milk, 2 l',version:3});
+ expect(await world.outbox()).toEqual([]);
+});
+test('a form is saved against the item it opened, not a newer one that arrived behind it',async({page,world})=>{
+ const {other,get,outbox}=world,tent=(text:string)=>({id:'tent',text,familyId:'cedar',route:[],transportId:null,quantity:1,note:'',packed:false,visibility:'everyone'});
+ other('shopping',milk('Milk'));other('gear',tent('Tent'));other('expense',{...ride({version:0}),entryCurrency:undefined,entryTotal:undefined,entryRate:undefined,lines:[{id:'l',label:'Taxi',amount:9200,splits:[{amount:9200,eventId:null,weights:[{id:'alex',weight:1}],fixed:[],personFixed:[]}]}]});
+ await world.online();await shop(page);
+ await page.getByRole('button',{name:'Edit Milk'}).click();
+ other('shopping',milk('Whole milk'),1);
+ await world.online();
+ await expect(page.locator('.shop-row')).toContainText('Whole milk');
+ await rename(page,'Oat milk');
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict']);
+
+ await page.getByRole('group',{name:'Lists'}).getByRole('button',{name:'Packing'}).click();
+ await page.getByRole('button',{name:'Rename Tent'}).click();
+ other('gear',tent('Big tent'),1);
+ await world.online();
+ await expect(page.getByLabel('Rename Big tent')).toBeVisible();
+ await page.getByLabel('Rename Big tent').fill('Old tent');
+ await page.keyboard.press('Enter');
+ await expect.poll(async()=>(await outbox()).length).toBe(2);
+ await expect.poll(async()=>(await outbox()).every(e=>e.state==='conflict')).toBe(true);
+ await page.getByRole('button',{name:'Rename Big tent'}).click();
+ await page.getByRole('button',{name:'More',exact:true}).click();
+ other('gear',tent('Round tent'),2);
+ await world.online();
+ await expect(page.locator('.pack-row')).toContainText('Round tent');
+ await rename(page,'Square tent');
+ await expect.poll(async()=>(await outbox()).length).toBe(3);
+ await expect.poll(async()=>(await outbox()).every(e=>e.state==='conflict')).toBe(true);
+ // Renaming the newest one is an ordinary edit.
+ await page.getByRole('button',{name:'Rename Round tent'}).click();
+ await page.getByLabel('Rename Round tent').fill('Red tent');
+ await page.keyboard.press('Enter');
+ await expect.poll(()=>get().gear![0]).toMatchObject({text:'Red tent',version:4});
+
+ await nav(page,'Expenses');
+ await page.getByText('Taxi').first().click();
+ await page.getByRole('dialog').getByRole('button',{name:/^Edit/}).click();
+ const [taxi]=get().expenses,{allocations:_a,authorId:_b,...sent}=taxi;
+ other('expense',{...sent,title:'Night taxi'},1);
+ await world.online();
+ await expect(page.locator('.content')).toContainText('Night taxi');
+ await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).click();
+ await expect.poll(async()=>(await outbox()).length).toBe(4);
+ await expect.poll(async()=>(await outbox()).every(e=>e.state==='conflict')).toBe(true);
+ expect([get().shopping[0].text,get().gear![0].text,get().expenses[0].title]).toEqual(['Whole milk','Red tent','Night taxi']);
+});
+/** Draws the changes queued just now, still without a connection. */
+const redraw=(page:Page)=>page.evaluate(()=>{window.dispatchEvent(new Event('online'));});
+test('trip settings still open on a refused edit wait for review',async({page,world})=>{
+ const {other,get,outbox,state}=world;
+ await world.offline();
+ await world.queue('trip',{name:'Lake month'},get().version);
+ other('trip',{name:'Lake fortnight'},get().version);
+ await redraw(page);
+ await expect(page.locator('.sidebar')).toContainText('Lake month');
+ await page.getByRole('button',{name:'Edit trip'}).click();
+ await expect(page.getByRole('dialog').getByLabel('Trip name')).toHaveValue('Lake month');
+ await world.online();
+ await expect(page.locator('.sidebar')).toContainText('Lake fortnight');
+ await page.getByRole('dialog').getByRole('button',{name:'Save trip'}).click();
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict','conflict']);
+ expect(get().name).toBe('Lake fortnight');
+ expect(state.sent).toHaveLength(1);
+});
+test('a stay still open on a refused change of its booking cost waits for review',async({page,world})=>{
+ const {other,get,outbox,state,id}=world,guests=[{id:'alex',weight:1},{id:'jordan',weight:1}];
+ const cost=(total:number,version:number)=>({id:'cost',title:'Stay: Cabin',date:'2026-05-01',category:'stay',total,payers:[{familyId:'cedar',amount:total}],status:'posted',version,receiptIds:[],notes:'',lines:[{id:'l',label:'Cabin',amount:total,splits:[{amount:total,eventId:null,weights:guests,fixed:[]}]}]});
+ other('stay',{id:'cabin',name:'Cabin',from:'2026-05-01',to:'2026-05-04',guests,expenseId:'cost',bookingExpense:cost(30000,0)});
+ await page.goto(`/trips/${id}/plan/2026-05-01`);
+ await expect(page.getByText('All synced')).toBeVisible();
+ await world.offline();
+ // Only the cost was changed here, under Expenses. The stay itself is as the server has it.
+ await world.queue('expense',cost(20000,1),1);
+ await redraw(page);
+ await page.getByRole('button',{name:'Edit Cabin'}).first().click();
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByLabel('Booking cost (optional)')).toHaveValue('200.00');
+ other('expense',cost(40000,1),1);
+ await world.online();
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict']);
+ await dialog.getByLabel('Booking cost (optional)').fill('210');
+ await dialog.getByRole('button',{name:'Save changes'}).click();
+ await expect.poll(async()=>(await outbox()).map(e=>e.state)).toEqual(['conflict','conflict']);
+ expect(get().expenses).toMatchObject([{total:40000,version:2}]);
+ expect(state.sent).toHaveLength(1);
+});
+
+test('an open comparison closes when a newer version arrives',async({page,world})=>{
+ const {other,parked,get}=world;
+ other('shopping',milk('Milk'));
+ await world.offline();
+ await world.queue('shopping',milk('Oat milk'),1);
+ other('shopping',milk('Whole milk'),1);
+ await world.online();
+ await parked.getByText('Compare with the server').click();
+ const save=parked.getByRole('button',{name:'Save my version'});
+ await expect(save).toBeVisible();
+ // A refresh that brings nothing new leaves it open.
+ other('shopping',{...milk('Eggs'),id:'eggs'});
+ await world.online();
+ await expect.poll(()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return (await client.cachedTrip(id)).trip.version;},world.id)).toBe(get().version);
+ await page.waitForTimeout(300);
+ await expect(save).toBeVisible();
+ other('shopping',milk('Goat milk'),2);
+ await world.online();
+ await expect(save).toBeHidden();
+ await parked.getByText('Compare with the server').click();
+ await expect(parked.locator('dl')).toContainText('On server · Goat milk');
+});
+test('“On server” shows the server’s copy, not edits still waiting on this device',async({page,world})=>{
+ const {other,parked}=world;
+ other('shopping',milk('Milk'));
+ await world.offline();
+ await world.queue('shopping',milk('Oat milk'),1);
+ other('shopping',milk('Whole milk'),1);
+ await world.online();
+ await expect(parked).toHaveCount(1);
+ await world.offline();
+ await world.queue('shopping',milk('Local milk',{version:2}),2);
+ await redraw(page);
+ await expect(page.getByText('Offline',{exact:true})).toBeVisible();
+ // The list does show the waiting edit.
+ await shop(page);await expect(page.locator('.shop-row')).toContainText('Local milk');
+ await nav(page,'People');
+ await parked.getByText('Compare with the server').click();
+ await expect(parked.locator('dl')).toContainText('On server · Whole milk');
+ await expect(parked.locator('dl')).not.toContainText('Local milk');
 });
 
 test('a refusal that can pass later keeps its unchanged retry',async({page,world})=>{
