@@ -10,6 +10,11 @@ import {Store} from '../apps/server/src/store.js';
 import {pruneUsage,usageTotals} from '../apps/server/src/usage.js';
 import {createBackup} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
+import {ensureFlock,missing} from './support/tools.js';
+
+// The backup/restore round-trip below spawns `flock`, which Homebrew keeps keg-only.
+// See tests/support/tools.ts.
+const noFlock=missing(ensureFlock(),'flock (util-linux)');
 
 const admin={id:'owner',admin:true,name:'Owner',email:'owner@example.invalid'};
 const member={id:'member',admin:false,name:'Guest',email:'guest@example.invalid'};
@@ -90,7 +95,7 @@ it('keeps core writes working when a usage counter fails',()=>{
  expect(store.getTrip(admin,trip()).name).toBe('Private trip');
 });
 
-it('upgrades a database without usage history and restores counters independently of the ledger',async()=>{
+it.skipIf(noFlock)('upgrades a database without usage history and restores counters independently of the ledger',async()=>{
  const source=join(dataDir,'source'),restored=join(dataDir,'restored');
  mkdirSync(source);
  const db=new DatabaseSync(join(source,'splitfairy.sqlite'));

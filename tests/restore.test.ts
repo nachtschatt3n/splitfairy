@@ -9,6 +9,10 @@ import { Store } from '../apps/server/src/store.js';
 import { balances } from '../packages/domain/src/accounting.js';
 import { createBackup } from '../scripts/backup.js';
 import { restoreBackup } from '../scripts/restore.js';
+import { ensureFlock, missing } from './support/tools.js';
+
+// createBackup spawns `flock`, which Homebrew keeps keg-only. See tests/support/tools.ts.
+const noFlock = missing(ensureFlock(), 'flock (util-linux)');
 
 const organizer = {id:'owner',email:'owner@example.invalid',name:'Owner',admin:true};
 const outsider = {id:'outsider',email:'outsider@example.invalid',name:'Outsider',admin:false};
@@ -28,7 +32,7 @@ beforeEach(async () => {
 afterEach(async () => { await rm(work, { recursive: true, force: true }); });
 
 describe('verified backup and restore', () => {
-  it('preserves WAL-backed ledger records and enforces authorization on restored files', async () => {
+  it.skipIf(noFlock)('preserves WAL-backed ledger records and enforces authorization on restored files', async () => {
     const source = new DatabaseSync(join(data, sql));
     const store = new Store(source);
     store.addUser(organizer);
@@ -85,7 +89,7 @@ describe('verified backup and restore', () => {
     } finally { await app.close(); restoredDb.close(); }
   });
 
-  it('fails closed on missing source, symlinks, extra files and changed bytes', async () => {
+  it.skipIf(noFlock)('fails closed on missing source, symlinks, extra files and changed bytes', async () => {
     await expect(createBackup(data, backups)).rejects.toThrow();
     expect(await readdir(data)).toEqual([]);
     expect(await readdir(backups)).toEqual([]);
@@ -112,7 +116,7 @@ describe('verified backup and restore', () => {
     expect(await readdir(work)).toEqual(['backups','data']);
   });
 
-  it('refuses legacy archives, existing targets and paths inside active data', async () => {
+  it.skipIf(noFlock)('refuses legacy archives, existing targets and paths inside active data', async () => {
     new Store(new DatabaseSync(join(data, sql))).db.close();
     const snapshot = await createBackup(data, backups);
     await expect(restoreBackup(snapshot, data, data)).rejects.toThrow();
@@ -125,7 +129,7 @@ describe('verified backup and restore', () => {
     await expect(restoreBackup(snapshot, join(work, 'legacy'), data)).rejects.toThrow(/legacy/i);
   });
 
-  it('keeps published snapshots when a new copy lacks a referenced attachment', async () => {
+  it.skipIf(noFlock)('keeps published snapshots when a new copy lacks a referenced attachment', async () => {
     const source = new DatabaseSync(join(data, sql));
     try {
       const store = new Store(source);

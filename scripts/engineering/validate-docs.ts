@@ -7,7 +7,7 @@ const required:Record<string,string>={
   '':'README',
   product:'vision requirements user-journeys glossary',
   architecture:'overview domain-model accounting authorization offline-sync receipt-processing api decisions/README',
-  engineering:'guardrails agent-workflow development parallel-development coding-standards testing external-reviews security-review retrospective definition-of-done release-gate receipt-reading',
+  engineering:'guardrails agent-workflow development parallel-development coding-standards testing external-reviews security-review retrospective definition-of-done release-gate receipt-reading local-environment',
   security:'principles privacy permissions data-classification',
   testing:'strategy financial-reference-cases permission-matrix offline-scenarios device-matrix acceptance-rehearsal',
   operations:'deployment monitoring backup restore rollback incident-response',
