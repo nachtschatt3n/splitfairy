@@ -26,7 +26,7 @@ not yet run says so rather than being left to read as a pass.
 |---|---|---|
 | Types | `npm run typecheck` | **exit 0** |
 | Build | `npm run build` | **exit 0** |
-| Unit and integration | `npx vitest run` | **352 passed, 1 skipped, 0 failed** (353 across 28 files) |
+| Unit and integration | `npx vitest run` | **354 passed, 1 skipped, 0 failed** (355 across 28 files) |
 | Documentation | `npm run docs:check`, `npm run agents:check` | **exit 0**, 151 documents across 10 releases |
 | Backup and restore | `npx vitest run tests/backup-consistency tests/restore tests/backup-schedule` | **13 passed** |
 
@@ -68,6 +68,30 @@ The filtered row is the counter-intuitive one and worth stating plainly: asking 
 makes the payload much smaller but puts `expenses` slightly **later** in it, because `summary` grows by
 `sectionsIncluded` and a longer `omitted` list. Smaller still wins for a truncating client; "earlier"
 is not what the filter buys.
+
+### Measured against the real client, not a assumed limit
+
+The consuming session measured its own client on the stored transcripts: it truncates at about **19,785
+escaped characters**, counting the MCP text as it sits inside a JSON string, where every `"` becomes
+`\"`. Compact JSON is quote-dense, so escaping inflates it more than pretty-printing does. Measured on
+the same trip:
+
+| | raw | escaped | against the 19,785 limit | `trip.expenses` arrives at |
+|---|---|---|---|---|
+| v0.17.1, pretty, everything | 37,493 | 41,540 | over by 21,755 | escaped 20,798 — **cut before expenses** |
+| v0.17.2 default | 18,353 | **20,471** | **still over, by 686** | escaped 2,099 — **survives** |
+| v0.17.2 `sections:["expenses","families","people"]` | 6,802 | 7,632 | under by 12,153 | escaped 892 — survives |
+
+**State this precisely, because it is not what the headline suggests: the default v0.17.2 payload is still
+truncated.** It exceeds the client's limit by 686 escaped characters. What changed is where the cut lands
+— the money now arrives at escaped character 2,099 instead of 20,798, so it survives a cut that previously
+removed it. The itinerary tail is what gets lost, which is the trade the ordering was chosen for.
+
+The v0.17.1 row is the defect measured against the real client rather than inferred: expenses arrived
+1,013 escaped characters past the point where that client stops reading.
+
+Only the `sections` filter makes the payload genuinely fit. That is why the tool description tells a
+caller to use it, and why `summary.counts` exists for the case where it is not used.
 
 
 

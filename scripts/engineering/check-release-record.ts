@@ -120,11 +120,21 @@ function checkRoundsAgree(version: string) {
   // Any word after the number: rounds are labelled "3 code", "3 security" and "5 records".
   const retroRows = new Set([...read('retrospective.md').matchAll(/^\|\s*(\d+)\s+\w+\s*\|/gm)].map(m => m[1]))
   const recorded = new Set([...review, ...security])
-  if (!recorded.size) return
+  const inRetro = new Set([...retro, ...retroRows])
+  if (!recorded.size && !inRetro.size) return
+  // Both directions. The first version checked only summaries -> retrospective, so a round recorded in the
+  // retrospective and missing from both summaries passed silently — which is exactly the drift it exists to
+  // catch, running the other way, and it was found by a reviewer rather than by this check.
   for (const round of recorded) {
-    if (!retro.has(round) && !retroRows.has(round)) {
+    if (!inRetro.has(round)) {
       note(join('docs/releases', version, 'retrospective.md'),
         `does not account for review round ${round}, which review-summary.md or security-summary.md records`)
+    }
+  }
+  for (const round of inRetro) {
+    if (!recorded.has(round)) {
+      note(join('docs/releases', version, 'review-summary.md'),
+        `and security-summary.md have no "## Round ${round}" section, though retrospective.md records that round`)
     }
   }
 }

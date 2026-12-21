@@ -20,11 +20,12 @@ do not have a general one.
 
 ## What the reviews cost, and what they were worth
 
-Eleven reviews: three rounds of paired code and security review, a supply-chain pass, and three
-records-only rounds after the code was declared clean. **36 blocking findings as counted per review** —
-though many are the same defect seen independently by two reviewers, so the number of distinct defects
-is smaller than the sum. The per-review counts are in the
-table; the sum is not a defect count and is not presented as one.
+Three rounds of paired code and security review, a supply-chain pass, and four records-only rounds after
+the code was declared clean. **The count of reviews and findings is deliberately not stated here.** Three
+separate rounds found arithmetic errors in that tally — a count of reviews, inside a document reviewing
+those reviews — and fixing it a fourth time would be the same mistake in a new place. What the number was
+meant to convey is in the table below and in the pattern after it. The scoreboard conveyed nothing and
+kept breaking.
 
 The split matters, and earlier drafts of this paragraph got it wrong three times — first by claiming none of
 the findings touched runtime code, contradicted four lines below by its own table, and then by writing a
@@ -54,6 +55,7 @@ rather than counted.
 | 4 records | changes-required, 4 | Two auditors separately, three findings shared: "eight mutations" after the table grew to eleven, a round 2 row listing round 2 *security's* findings, a lane citation wrong on both halves, and a `progress.md` still describing a pre-squash commit |
 | 5 records | changes-required, 4 | `record:check` failing on this branch because the fix landed on another one; the commit that fixed the record making it wrong again; round 4 absent from the trail; and a check inside the checker that could not fail |
 | 6 records | changes-required, 3 | A **second** unreachable check in the same file; a guarantee-boundary statement that existed only in a commit message; and this table, still missing rounds 4 and 5 |
+| 7 records | changes-required, 3 | A **third** check that could not fail, this time inside the test file written to prove every check can fail; the same drift running backwards, with round 6 missing from both summaries; and this tally, wrong again |
 
 **The single most valuable finding:** the ordering regression test could not fail. It searched the whole
 response body, so `indexOf('"expenses"')` matched `summary.expenses` and `indexOf('"events"')` matched

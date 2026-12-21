@@ -6,6 +6,18 @@ original failing question can be re-asked.
 
 Record defects and automate a regression for each reproducible failure. Recheck at the next release.
 
+**Found by the pre-deploy baseline, and fixed in this release:** the assistant reported
+`Hotel DFW 74,53 € (7.950 USD)` — reading `entryTotal` as whole dollars when it is integer cents, a
+**100× overstatement** of a real foreign amount. Neither the tool description nor the skill said which
+unit `entryTotal` uses. Both now say it explicitly, with the worked example. The ledger was always
+correct; only the agent's reading of it was wrong, which is exactly the class of defect a tool
+description exists to prevent.
+
+**Also found by that baseline, and NOT ours to fix:** a stay's `note` field contains a booking PIN and
+booking reference numbers in plain text, and `get_trip` carries them to every agent that reads the trip.
+That is operator-entered trip data, not a code defect, but it is worth the operator knowing that the
+default payload includes it.
+
 **New from this release, and queued:** the `workbox-build` half of the `glob` override in
 `package.json` does not take — `package-lock.json` still pins `glob@15.0.3` and `minimatch@11.0.13`
 beneath it, and `npm ls glob` exits non-zero. Dev-only and pruned from the image, so nothing shipped is

@@ -81,7 +81,11 @@ describe.skipIf(noFlock)('check-release-record', () => {
   });
 
   it('reports a findings table that does not sum to the total it claims', () => {
-    edit('retrospective.md', text => text.replace(/^\| 1 code \| changes-required, 3 \|/m, '| 1 code | changes-required, 9 |'));
+    // The retrospective deliberately no longer claims a total — three rounds found arithmetic errors in that
+    // tally, so it was removed rather than corrected a fourth time. The check still has to work for any
+    // record that DOES claim one, so the tamper injects a claim that the existing table contradicts.
+    edit('retrospective.md', text => text.replace(/^## What the reviews cost[^\n]*$/m,
+      '## What the reviews cost\n\nThere were **999 blocking findings** in total.'));
     const output = runExpectingFailure();
     restore('retrospective.md');
     expect(output).toContain('but its own table sums to');
@@ -104,12 +108,43 @@ describe.skipIf(noFlock)('check-release-record', () => {
   });
 
   it('reports a commit citation that squashing has made unreachable', () => {
-    // A commit that exists in this repository but is not an ancestor of HEAD, with no pre-squash marker.
-    const orphan = execFileSync('git', ['-C', work, 'rev-parse', '--short', 'v0.16.9'], { encoding: 'utf8' }).trim();
-    edit('progress.md', text => text.replace(/^# /m, `# Candidate ${orphan} notes\n\n# `));
+    // A REAL orphan: commit-tree makes a commit object with no parent, so it exists in the repository and
+    // is reachable by hash but is not an ancestor of HEAD. The first version of this test used v0.16.9,
+    // which IS an ancestor, called runExpectingFailure (which returns '' on success) and asserted
+    // not.toContain — so it passed with checkCommits commented out entirely. A reviewer proved that by
+    // mutation. It was the third check-that-cannot-fail in this release, and the second one I wrote while
+    // trying to prevent them.
+    const orphan = execFileSync('git', ['-C', work, 'commit-tree', 'HEAD^{tree}', '-m', 'orphan'], { encoding: 'utf8' }).trim().slice(0, 7);
+    edit('progress.md', text => `# Notes\n\nSee ${orphan} for the earlier shape.\n\n${text}`);
     const output = runExpectingFailure();
     restore('progress.md');
-    // v0.16.9 IS an ancestor, so this case proves the opposite: an ancestral commit must NOT be reported.
-    expect(output).not.toContain(`cites commit ${orphan}`);
+    expect(output).toContain(`cites commit ${orphan}`);
+    expect(output).toContain('NOT an ancestor of HEAD');
+  });
+
+  it('does not report an ancestral commit', () => {
+    // The other half of the same check: a commit that IS reachable must pass. Asserted with run(), which
+    // requires exit 0, never with runExpectingFailure, whose empty return makes any not.toContain vacuous.
+    const ancestor = execFileSync('git', ['-C', work, 'rev-parse', '--short', 'v0.16.9'], { encoding: 'utf8' }).trim();
+    edit('progress.md', text => `# Notes\n\nBuilt on ${ancestor}.\n\n${text}`);
+    const output = run().output;
+    restore('progress.md');
+    expect(output).toContain('commits ancestral');
+  });
+
+  it('reports a round the retrospective records that the summaries do not', () => {
+    // checkRoundsAgree was one-directional and so could not see Round 6 recorded in the retrospective while
+    // missing from both summaries — the drift it exists to catch, running the other way.
+    // BOTH summaries must lose the heading: the check accepts a round recorded in either one, so editing a
+    // single file leaves it satisfied — which is why the first version of this tamper did not bite.
+    edit('review-summary.md', text => text.replace(/^## Round 6 .*$/m, '## Round six, spelled out'));
+    edit('security-summary.md', text => text.replace(/^## Round 6 .*$/m, '## Round six, spelled out'));
+    const output = runExpectingFailure();
+    restore('review-summary.md');
+    restore('security-summary.md');
+    // The REVERSE direction fires here: the retrospective still has its round 6 row, so the complaint is
+    // that the summaries lack the section — which is precisely the drift round 7 found and the direction
+    // the original one-directional check could not see.
+    expect(output).toContain('no "## Round 6" section');
   });
 });

@@ -124,7 +124,7 @@ described a pre-squash commit with the wrong test count.
 
 ## Round 5 — `40c11f5` — records only — changes-required, 4 blocking
 
-The last round, and it found the sharpest set:
+Four findings, the first two the same mistake made twice over:
 
 1. **`npm run record:check` itself failed on this branch.** The `package.json` binding had been corrected
    on the *roadmap* branch, not here — a split-brain edit. The tool caught what the author's own eyes had
@@ -139,3 +139,24 @@ The last round, and it found the sharpest set:
    defect this release was blocked on four times; writing one into the tool meant to prevent it is worth
    recording rather than quietly fixing. It now takes the last integer in the verdict cell and reports
    when it finds no rows at all.
+
+## Round 6 — `be1b79e` — records only — changes-required, 3 blocking
+
+A **second** unreachable check in `check-release-record.ts`: `checkPullRequests` was gated on the release
+being tagged while the release list excludes every tagged release, so it never ran, and it derived the
+previous tag from a ref that does not exist for an untagged release. Proved by deleting a PR row from the
+scope table and watching the check pass. Also: the guarantee-boundary statement claimed to be in this file
+existed only in a commit message, and the retrospective still omitted rounds 4 and 5.
+
+## Round 7 — `ac36497` — records only — changes-required, 3 blocking
+
+The deciding round, and it found a **third** check that could not fail — this time inside
+`tests/record-check.test.ts`, the file written to prove every check can fail. The case for `checkCommits`
+cited `v0.16.9`, which **is** an ancestor of HEAD, called a helper that returns an empty string on success,
+and asserted `not.toContain`. Commenting out `checkCommits` entirely left all six tests green. It now
+creates a genuine orphan with `git commit-tree` and asserts the message, with the ancestral half as its own
+case using `run()`.
+
+It also found the drift running backwards: rounds 4 and 5 were in the retrospective while **Round 6 was
+missing from both summaries**, which still called Round 5 "the last round". `checkRoundsAgree` was
+one-directional and could not see it; it is now bidirectional, with a tamper test for the new direction.

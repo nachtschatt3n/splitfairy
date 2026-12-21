@@ -2,10 +2,16 @@
 
 H16: make `get_trip` legible to an MCP client that truncates long tool results.
 
-One defect, reported from production use rather than found in review. An assistant asked for a trip
-twice, both times received a result its client had cut short, saw no `expenses` key, and told the
-family the trip had no expenses. It had four. A missing key reads as an answer, so the agent did not
-report an error — it reported a falsehood about money.
+One defect, reported from production use rather than found in review. An assistant asked for a trip over
+MCP, received a result its client had cut short, saw no `expenses` key, and could not confirm the trip's
+spending. It had four expenses. A missing key reads as an answer, so the agent did not report an error.
+
+**A pre-deploy baseline corrected this story, and it is worth stating accurately.** Asked the same
+question in natural language on v0.17.1, the assistant answered *correctly* — because it took the REST
+fallback instead of MCP, where the payload is not escaped and its client's limit is higher. On 21
+December at 11:41 it took MCP and failed. So the defect is **path-dependent**: the same question produces
+a right answer or no answer depending on which interface the agent happens to choose. That is worse than a
+reliable failure, not better, because nothing signals which happened.
 
 Two causes, both ours, measured on that trip at version 53:
 
