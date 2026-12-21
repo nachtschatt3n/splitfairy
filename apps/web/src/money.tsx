@@ -5,7 +5,7 @@ import {parseCents} from './receipt-draft.js';
 import {formatCurrency} from './currency.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
-import {CURRENCIES,convertCents,money as validCents,rate,type Currency,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,foreignEntryClosed,foreignEntryOpen,money as validCents,rate,type Currency,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {Button,Sheet,cents,fmt,money,today,uid,type Remove,type Save} from './common.js';
 
 const CATEGORIES:[Expense['category'],string][]=[['food','Food'],['activity','Activity'],['transport','Transport'],['stay','Stay'],['other','Other']];
@@ -36,12 +36,22 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  // An expense is edited in the currency it was paid in. The currency and rate are editable, so an
  // amount entered in the wrong currency can be re-stated later; the conversion still happens once,
  // on save, and the stored trip-currency total is always what the foreign amount converts to.
- const other=CURRENCIES.find(c=>c!==currency)!;
  const [entryCurrency,setEntryCurrency]=useState<Currency>(expense.entryCurrency??currency);
  const [rateText,setRateText]=useState(String(expense.entryRate??trip.foreignRate??''));
  const reading=readEntry(currency,entryCurrency,rateText);
  const foreign=reading!==null;
  const entry=reading==='invalid'?null:reading;
+ // Without a trip rate the server takes no new reading, so an expense keeps the one it has: its amount
+ // and rate are shown but not editable, and the only other choice is the trip's own currency.
+ const open=foreignEntryOpen(trip),choices=entryCurrencies(trip,expense.entryCurrency,entryCurrency);
+ const typedCents=expenseCents(amount);
+ const recorded=!!entry&&entry.currency===expense.entryCurrency&&entry.rate===expense.entryRate&&typedCents!==null&&sign*typedCents===expense.entryTotal;
+ const chooseCurrency=(next:Currency)=>{
+  setEntryCurrency(next);
+  // Back to the currency it was recorded in, the trip's own included: what was typed meanwhile was in
+  // the other currency, and nothing can convert it now.
+  if(!open&&next===(expense.entryCurrency??currency)){setAmount(money(Math.abs(expense.entryTotal??expense.total)));setRateText(String(expense.entryRate??''));}
+ };
  const initialContributions=()=>Object.fromEntries(trip.families.map(f=>[f.id,money(sign*paidBy(expense,f.id))]));
  // The payer contributions below are in the TRIP currency, so seeding them from the amount box means
  // converting first — a foreign figure dropped in as-is would label dollars as euros. Null when there
@@ -62,7 +72,8 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
  };
  // Use the same candidate for the inline preview and for the submitted command.
  const changes=()=>{
-  if(reading==='invalid')return {error:`Enter how many ${currency} one ${other} is worth.`};
+  if(foreign&&!open&&!recorded)return {error:foreignEntryClosed(entryCurrency)};
+  if(reading==='invalid')return {error:`Enter how many ${currency} one ${entryCurrency} is worth.`};
   const parsedAmount=expenseCents(amount);
   const typedTotal=split&&parsedAmount!==null?sign*parsedAmount:(expense.entryTotal??expense.total);
   const total=split&&parsedAmount!==null?(entry?convertCents(sign*parsedAmount,entry.rate):sign*parsedAmount):expense.total;
@@ -140,10 +151,11 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
    <label>What was it?<input value={title} onChange={e=>setTitle(e.target.value)} required/></label>
    <div className="form-row"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Category<select value={category} onChange={e=>setCategory(e.target.value as Expense['category'])}>{CATEGORIES.map(([c,l])=><option key={c} value={c}>{l}</option>)}</select></label></div>
    <label>Notes (optional)<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Tip included, paid by card"/></label>
-   {split&&<><label>Amount in {entryCurrency}{expense.total<0?' (refund)':''}<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required/></label>
-    <label>Paid in<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{CURRENCIES.map(c=><option key={c} value={c}>{c===currency?`${c} · the trip currency`:c}</option>)}</select></label>
-    {foreign&&<><label>One {other} is worth, in {currency}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
-     <p className="helper">{entry?<>Counts as <strong>{formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency)}</strong> in the trip's balances, converted once at {entry.rate}. Contributions below are in {currency}.</>:<>Enter how many {currency} one {other} is worth, for example 0.92.</>}</p></>}</>}
+   {split&&<><label>Amount in {entryCurrency}{expense.total<0?' (refund)':''}<input inputMode="decimal" value={amount} readOnly={!open&&recorded} onChange={e=>setAmount(e.target.value)} required/></label>
+    {choices.length>1&&<label>Paid in<select value={entryCurrency} onChange={e=>chooseCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===currency?`${c} · the trip currency`:c}</option>)}</select></label>}
+    {foreign&&<><label>One {entryCurrency} is worth, in {currency}<input inputMode="decimal" value={rateText} readOnly={!open&&recorded} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
+     <p className="helper">{entry?<>Counts as <strong>{formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency)}</strong> in the trip's balances, converted once at {entry.rate}. Contributions below are in {currency}.</>:<>Enter how many {currency} one {entryCurrency} is worth, for example 0.92.</>}</p>
+     {!open&&recorded&&<p className="helper">This trip has no exchange rate set, so the {entryCurrency} amount stays as it was recorded. Everything else can be edited.</p>}</>}</>}
    {editPayers?<fieldset className="split-editor"><legend>Payer contributions</legend>
     {trip.families.map(f=><label key={f.id}>{f.name} paid in {currency}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
    </fieldset>:<><label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
@@ -153,7 +165,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
      <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>Use current trip shares</Button>
     </>}</>}
-   {!split&&<p className="helper">{expense.receiptIds.length?'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.':'This expense has several items. To change their split, void it and add it again.'}</p>}
+   {!split&&<p className="helper">{expense.receiptIds.length?(expense.entryCurrency&&!open?`Items from a scanned receipt keep their split. This trip has no exchange rate, so the ${expense.entryCurrency} receipt could not be confirmed again after voiding. To change the items, ask an organizer to set an exchange rate in trip settings first.`:'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.'):'This expense has several items. To change their split, void it and add it again.'}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
    <Button type="submit" disabled={busy||!candidate||'error' in candidate}>Save changes <ArrowRight size={17}/></Button>

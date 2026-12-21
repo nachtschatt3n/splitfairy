@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,Camera,Car,ChevronDown,Coins,Plus,ReceiptText,Sun,UtensilsCrossed} from 'lucide-react';
-import {CURRENCIES,convertCents,convertParts,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,convertParts,entryCurrencies,foreignEntryClosed,foreignEntryOpen,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {receiptCents,receiptDate} from './receipt-draft.js';
 import {ReceiptReview} from './receipt-review.js';
@@ -36,10 +36,12 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  // The trip settles in one currency. Picking the other one means the amounts typed here are in THAT
  // currency and are converted once, now, at `entryRate`; the expense itself is stored in trip cents.
  const tripCurrency=trip.currency??'EUR';
- const other=CURRENCIES.find(c=>c!==tripCurrency)!;
  const [entryCurrency,setEntryCurrency]=useState<Currency>(tripCurrency);
  const [rateText,setRateText]=useState(trip.foreignRate?String(trip.foreignRate):'');
  const foreign=entryCurrency!==tripCurrency;
+ // Only offered while the trip has a rate. If the rate goes while this form is open, the choice stays
+ // and saving is refused: falling back to the trip currency would relabel the amount already typed.
+ const choices=entryCurrencies(trip,entryCurrency),closed=foreign&&!foreignEntryOpen(trip);
  const entryRate=Number(rateText.replace(',','.'));
  const rateOk=!foreign||(Number.isFinite(entryRate)&&entryRate>0&&rate.safeParse(entryRate).success);
  const typed=(refund?-1:1)*(amount.trim()?cents(amount):0);
@@ -47,7 +49,8 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  const total=foreign?(rateOk&&Number.isSafeInteger(typed)?convertCents(typed,entryRate):NaN):typed;
  const create=async(e:FormEvent)=>{
   e.preventDefault();setError('');
-  if(foreign&&!rateOk){setError(`Enter how many ${tripCurrency} one ${other} is worth.`);return;}
+  if(closed){setError(foreignEntryClosed(entryCurrency));return;}
+  if(foreign&&!rateOk){setError(`Enter how many ${tripCurrency} one ${entryCurrency} is worth.`);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError('Enter a valid amount and who paid.');return;}
   // An expense for a plan is shared by the people joining it; otherwise the split options decide.
   const ev=trip.events.find(x=>x.id===eventId);
@@ -71,9 +74,10 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  return <Sheet title="Add an expense" eyebrow="Spend" onClose={onClose}>
   <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
    <label className="amount-field">Amount in {entryCurrency}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00" autoFocus required/></span></label>
-   <label>Paid in<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{CURRENCIES.map(c=><option key={c} value={c}>{c===tripCurrency?`${c} · the trip currency`:c}</option>)}</select></label>
-   {foreign&&<><label>One {other} is worth, in {tripCurrency}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
-    <p className="helper">{rateOk?(Number.isSafeInteger(typed)&&typed?<>This expense counts as <strong>{formatCurrency(total,tripCurrency)}</strong> in the trip's balances, converted once at {entryRate}. Everything is settled in {tripCurrency}.</>:<>Amounts are converted once at this rate and stored in {tripCurrency}; the balances stay in {tripCurrency}.</>):<>Enter how many {tripCurrency} one {other} is worth, for example 0.92.</>}</p></>}
+   {choices.length>1&&<label>Paid in<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===tripCurrency?`${c} · the trip currency`:c}</option>)}</select></label>}
+   {closed&&<p className="form-error" role="alert">{foreignEntryClosed(entryCurrency)}</p>}
+   {foreign&&!closed&&<><label>One {entryCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
+    <p className="helper">{rateOk?(Number.isSafeInteger(typed)&&typed?<>This expense counts as <strong>{formatCurrency(total,tripCurrency)}</strong> in the trip's balances, converted once at {entryRate}. Everything is settled in {tripCurrency}.</>:<>Amounts are converted once at this rate and stored in {tripCurrency}; the balances stay in {tripCurrency}.</>):<>Enter how many {tripCurrency} one {entryCurrency} is worth, for example 0.92.</>}</p></>}
    <label>What was it?<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Groceries for dinner" required/></label>
    <label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)} disabled={multiPay}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
    <div className="form-row"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label>

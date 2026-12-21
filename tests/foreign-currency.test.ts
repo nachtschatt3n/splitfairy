@@ -125,6 +125,8 @@ describe('server rules for foreign amounts',()=>{
   const trip=store.createTrip(actor,'Winter road trip','2026-03-02','2026-03-09','classic',false,'EUR');
   store.mutate(actor,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'m-f'));
   store.mutate(actor,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'m-p'));
+  // Foreign amounts are only taken while the trip has a rate; the refusals are in foreign-gate.test.ts.
+  store.mutate(actor,trip.id,cmd('trip',{foreignRate:.92},store.getTrip(actor,trip.id).version,'m-open'));
   return trip;
  };
  const expense=(over:Record<string,unknown>)=>({id:'e1',title:'Airport hotel',date:'2026-03-03',category:'stay',

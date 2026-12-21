@@ -1,3 +1,7 @@
-# Code review pending
+# Code review
 
-Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Exercise two real devices, family visibility after contact changes, shared browser sign-out and revoked offline clients. Verify the one-time handling of any unowned legacy drafts.
+**Approved**, no blocking or important finding. The reviewer found no way to record a wrong amount, get a new foreign amount past a cleared rate, or damage a recorded one. Two test gaps were noted: a change of the rate alone, now covered, and a few form branches, still open.
+
+The reviewed branch was then merged with v0.17.4. Every application file is byte-identical to one of the two reviewed versions.
+
+An adversarial money review during development found no way to record a wrong amount and four smaller defects, all corrected on this branch. It was separate from the independent review.

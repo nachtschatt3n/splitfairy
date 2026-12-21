@@ -329,6 +329,7 @@ describe('what the server will keep a foreign reading on',()=>{
   const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
   store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
   store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  store.mutate(owner,trip.id,cmd('trip',{foreignRate:RATE},store.getTrip(owner,trip.id).version,'open'));
   const fresh=store.getTrip(owner,trip.id);
   fresh.receipts.push({id:'r',status:'review',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:'u',currency:'USD'});
   store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(fresh),trip.id);
@@ -453,6 +454,7 @@ describe('guards that only show themselves when something is wrong',()=>{
   const cmd=(entity:any,value:unknown,expectedVersion:number,mutationId:string)=>({entity,value,expectedVersion,mutationId,action:'save' as const});
   store.mutate(owner,trip.id,cmd('family',{id:'f1',name:'Avery',version:0},0,'f1'));
   store.mutate(owner,trip.id,cmd('person',{id:'p1',name:'Robin',familyId:'f1',weight:1,email:'',version:0},0,'p1'));
+  store.mutate(owner,trip.id,cmd('trip',{foreignRate:RATE},store.getTrip(owner,trip.id).version,'open'));
   const split=(amount:number)=>({amount,eventId:null,weights:[{id:'p1',weight:1}],fixed:[],personFixed:[]});
   expect(()=>store.mutate(owner,trip.id,cmd('expense',{id:'ex',title:'X',date:'2026-12-20',category:'food',total:9885,
    payers:[{familyId:'f1',amount:9885}],lines:[{id:'l1',label:'X',amount:9885,splits:[split(5000),split(4885)]}],
@@ -538,6 +540,24 @@ describe('small guards that only matter when something is odd',()=>{
   const trip=tripWith({foreignRate:RATE});
   const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
   expect(restoreDraft({...fresh,rate:42} as any,fresh).rate).toBe('0.9375');
+ });
+ // A rate cleared offline reaches the screens as null until the server has caught up.
+ it.each([null,undefined])('leaves the rate empty while the trip has none (%s), and takes a later one',none=>{
+  const closed=tripWith({foreignRate:none}),receipt=receiptWith({currency:'USD'});
+  const waiting=draftFromReceipt(receipt,closed,'2026-03-03',key);
+  expect(waiting.rate).toBe('');
+  expect(withCurrency(withCurrency(waiting,'EUR',closed),'USD',closed).rate).toBe('');
+  const fresh=draftFromReceipt(receipt,tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...waiting,title:'Edited'},fresh)).toMatchObject({title:'Edited',currency:'USD',rate:'0.9375'});
+ });
+ it.each(['','null','undefined','0','abc'])('fills an unusable saved rate (%j) from the fresh draft',rate=>{
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...fresh,rate},fresh).rate).toBe('0.9375');
+ });
+ it('keeps a usable saved rate, and gives a draft corrected to the trip currency none',()=>{
+  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
+  expect(restoreDraft({...fresh,rate:'0,8'},fresh).rate).toBe('0,8');
+  expect(restoreDraft({...fresh,currency:'EUR',rate:''},fresh)).toMatchObject({currency:'EUR',rate:''});
  });
  it('accepts a posted expense whose shares cancel inside one line',()=>{
   const store=new Store(new DatabaseSync(':memory:'));
