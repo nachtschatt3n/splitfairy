@@ -73,9 +73,11 @@ the compiled `/flock` and `/data`. `dist/server/scripts/` holds just `backup.js`
 `signin-code.js` — all unchanged — and `scripts/engineering/*` never ships.
 
 `package.json` is in the image and PR #93 did change it, so "one file" needed qualifying: the change is
-**five** `"scripts"` entries removed — the four `release:*` ones in PR #93 and `metrics:collect` in
-the review fixes, which had pointed at a file PR #93 deleted — and `receipts:score` added.
-`dependencies` and `"type"` are untouched; `overrides` changed only by the glob bump below. The distroless runtime has no `npm`, so nothing reads those
+**five** `"scripts"` entries removed and **two** added. Removed: the four `release:*` entries in PR #93,
+and `metrics:collect` in the review fixes, which had pointed at a file PR #93 deleted. Added:
+`receipts:score` in PR #93 and `record:check` in the round 4 fixes. `dependencies` and `"type"` are
+untouched; `overrides` changed only by the glob bump below. Verify with
+`git diff v0.17.1..HEAD -- package.json`. The distroless runtime has no `npm`, so nothing reads those
 entries; it is a real file in the image with no reachable effect.
 
 | PR | Lands in the image? |

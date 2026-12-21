@@ -61,13 +61,26 @@ function checkBlobs(file: string, text: string) {
   }
 }
 
-/** A per-review findings table must add up to whatever total the prose claims. */
+/**
+ * A per-review findings table must add up to whatever total the prose claims.
+ *
+ * The first version of this matched a row's count with one anchored pattern and silently matched
+ * NOTHING on the table it was written for, because a cell reads "changes-required, 3" rather than "3".
+ * A check that cannot fail is the defect this whole release was blocked on, so this one takes the LAST
+ * integer in the verdict cell — which is the count in every shape the records use, including
+ * "**runtime clean, 0** / records 6" — and reports when it finds no rows at all rather than passing.
+ */
 function checkFindingTotals(file: string, text: string) {
-  const rows = [...text.matchAll(/^\|\s*[^|]*\|\s*(?:\*\*)?(?:runtime clean, 0(?:\*\*)?\s*\/\s*records\s*)?(\d+)\s*(?:blocking)?[^|]*\|/gm)]
-  const claimed = text.match(/\*\*(\d+) blocking findings(?: as counted per\s*\n?review)?\*\*/)
-  if (!claimed || rows.length < 3) return
-  const sum = rows.reduce((total, row) => total + Number(row[1]), 0)
-  if (sum !== Number(claimed[1])) note(file, `claims ${claimed[1]} blocking findings but its own table sums to ${sum}`)
+  const claimed = text.match(/\*\*(\d+) blocking findings[^*]*\*\*/)
+  if (!claimed) return
+  const counts: number[] = []
+  for (const row of text.matchAll(/^\|\s*[^|]+\|([^|]+)\|/gm)) {
+    const numbers = [...row[1].matchAll(/\d+/g)].map(n => Number(n[0]))
+    if (numbers.length) counts.push(numbers[numbers.length - 1])
+  }
+  if (counts.length < 3) { note(file, `claims ${claimed[1]} blocking findings but no per-review table was found to check it against`); return }
+  const sum = counts.reduce((total, n) => total + n, 0)
+  if (sum !== Number(claimed[1])) note(file, `claims ${claimed[1]} blocking findings but its own table sums to ${sum} (rows: ${counts.join('+')})`)
 }
 
 /** PRs named in a scope table must be exactly those merged since the previous tag. */

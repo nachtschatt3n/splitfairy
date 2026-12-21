@@ -100,3 +100,29 @@ Offline checks that came back clean: every lockfile entry retains an integrity h
 gained an install or postinstall script, no resolved URL moved off the public npm registry, and the
 installed `@modelcontextprotocol/sdk` still validates `inputSchema` before the tool handler runs, which
 is what `get_trip` relies on.
+
+## Round 4 — `1bb2fee` — records only — changes-required, 4 blocking
+
+Two auditors, working separately, found the same three defects; one found a fourth. Every one was a file
+updated without its siblings: the retrospective still said "eight mutations" after the table had grown to
+eleven; its round 2 code row listed round 2 *security's* findings; `improvements.md` cited
+"(v0.18.0 lane D)" when v0.18.0 carries lanes A and C and lane D is v0.20.0; and `progress.md` still
+described a pre-squash commit with the wrong test count.
+
+## Round 5 — `40c11f5` — records only — changes-required, 4 blocking
+
+The last round, and it found the sharpest set:
+
+1. **`npm run record:check` itself failed on this branch.** The `package.json` binding had been corrected
+   on the *roadmap* branch, not here — a split-brain edit. The tool caught what the author's own eyes had
+   signed off, which is the entire argument for having it.
+2. `plan.md` and `progress.md` described the `package.json` diff as five removals and one addition. It is
+   five removals and **two** additions: `record:check` was added by the round 4 fixes themselves.
+3. **Round 4 was absent from this audit trail entirely** — the same omission as "Round 2 — pending", one
+   round later. Fixed by the section above.
+4. **Two checks inside `check-release-record.ts` were broken**, and the claims made for it here overstated
+   what it did. `checkFindingTotals` matched nothing on the very table it was written for, because a cell
+   reads "changes-required, 3" and the pattern expected a bare integer. A check that cannot fail is the
+   defect this release was blocked on four times; writing one into the tool meant to prevent it is worth
+   recording rather than quietly fixing. It now takes the last integer in the verdict cell and reports
+   when it finds no rows at all.

@@ -13,7 +13,9 @@ Shipped in this candidate:
   alongside the six pre-existing MCP cases, thirteen in the file.
 - `skills/splitfairy/SKILL.md` — the rules an agent needed in order not to repeat the misreading, and
   separately (PR #98) the removal of a named deployment from a public repository.
-- `package.json` — `metrics:collect` removed, which had pointed at a file PR #93 deleted.
+- `package.json` — `metrics:collect` removed, which had pointed at a file PR #93 deleted, and
+  `record:check` added for the new release-record checker.
+- `scripts/engineering/check-release-record.ts` — new, and not in the image.
 
 Production was running v0.17.1 at
 `sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6` when this release was cut.
