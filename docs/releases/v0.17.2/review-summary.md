@@ -3,7 +3,12 @@
 Independent reviewer: Antigravity CLI 1.6.1, `gemini-4-neon-high`, in an isolated clone with no
 network, no cluster access and no push.
 
-## Round 1 — `f7ab93c` (code `b65b07e`) — changes-required, 3 blocking
+Round labels below name the branch commit each round actually reviewed. Those commits were squashed
+away when PRs #96 and #97 merged, so they are **pre-squash** and no longer resolvable from `main`; the
+durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces that
+distinction so a later reader is never sent to check something unreachable.
+
+## Round 1 — pre-squash branch commit `f7ab93c`, code `b65b07e` — changes-required, 3 blocking
 
 **1. The ordering regression test could not fail.** The assertion searched the whole response body, so
 `body.indexOf('"expenses"')` matched `summary.expenses` and `body.indexOf('"events"')` matched
@@ -41,7 +46,7 @@ change, all 24 `Trip` fields survive `tripView`, nothing in the repo depends on 
 `activity`, Zod rejects `sections` values outside the list before the handler runs, and compact
 serialisation is safe for all ten tools.
 
-## Round 2 — `9a3b5f7` — changes-required, 4 blocking
+## Round 2 — pre-squash branch commit `9a3b5f7` — changes-required, 4 blocking
 
 The round 1 fixes were verified and then found to be **untested**. Reverting the `sections`
 deduplication and the membership-based `isDefault`, or removing the `.max` cap, left every test

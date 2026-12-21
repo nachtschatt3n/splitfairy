@@ -45,8 +45,8 @@ rather than counted.
 |---|---|---|
 | 1 code | changes-required, 3 | A regression test that could not fail; `draft` counted as `void`; false claims in the record |
 | 1 security | changes-required, 2 | No vulnerability. Two false records, including the image's contents |
-| 2 code | changes-required, 4 | A byte offset impossible for the committed code; record bound to a superseded commit; a stale digest; stale diffstat |
-| 2 security | changes-required, 3 | No vulnerability. Provenance bound to something that moves |
+| 2 code | changes-required, 4 | Three round 1 fixes with no test at all, and a `-1` guard that passed when the key it guarded was removed; a byte offset impossible for the committed code; a stale diffstat; an incomplete `package.json` scope claim |
+| 2 security | changes-required, 3 | No vulnerability. A superseded candidate commit, a mutation digest taken from a scratch copy a later edit invalidated, and a CI pass borrowed from an earlier commit |
 | supply chain | changes-required, 3 | A dependency count missing three production packages; a false claim about `overrides`; an override that silently did not apply |
 | 3 code | **runtime clean, 0** / records 6 | Stale test count; mutation table run against a superseded blob; both review files still "pending"; a false claim about runtime defects; a missing PR; a rollback asserted without its evidence |
 | 3 security | **runtime clean, 0** / records 4 | No vulnerability, proved live: no trip-existence oracle through the `id` alias, and a two-family test showing `summary.counts.gear` inherits the per-family filter. The same record defects, found independently |
@@ -59,8 +59,9 @@ tests green.
 
 I had run a negative control against v0.17.1 and watched the tests fail. **The control was confounded:**
 v0.17.1 has no `summary` at all, so the tests failed on its absence, not on ordering. Two things
-changed at once and a cross-release comparison cannot separate them. Verification is now eight
-single-change mutations of the committed source.
+changed at once and a cross-release comparison cannot separate them. Verification is now eleven
+single-change mutations of the committed source — eight after round 1, and three more once round 2
+found that the `sections` dedupe, the membership check and the `.max` cap had no test at all.
 
 ## The pattern worth carrying forward
 

@@ -1,12 +1,21 @@
 # H16 handover
 
-Merged to main as b65b07e ("Make get_trip survive a client that truncates", PR #96), with the skill
-update 3936aed on the same branch.
+The release record and the code sit on the same candidate; this file describes the candidate, not the
+branch it arrived on. An earlier version named `b65b07e` and the branch commit `3936aed`, which is no
+longer an ancestor of anything after PR #96 and PR #97 were squash-merged.
 
-Changes: `apps/server/src/mcp.ts` (compact serialisation, section ordering, `summary`, `sections`,
-`id` alias, entity-guide corrections for `stay.expenseId` and the absent expense `currency` field),
-`tests/mcp.test.ts` (six regression cases), `skills/splitfairy/SKILL.md` (the rules an agent needed to
-avoid the misreading).
+Shipped in this candidate:
 
-Production was running v0.17.1 at `sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6`
-when this release was cut. Shared implementation usage appears in the [integration record](../integration.md).
+- `apps/server/src/mcp.ts` — compact serialisation, money sections before the itinerary, the leading
+  `summary`, the optional `sections` filter, `id` as an alias for `trip_id`, per-status expense counts,
+  and entity-guide corrections for `stay.expenseId` and the absent expense `currency` field.
+- `tests/mcp.test.ts` — **seven** new cases in the `get_trip survives a client that truncates` block,
+  alongside the six pre-existing MCP cases, thirteen in the file.
+- `skills/splitfairy/SKILL.md` — the rules an agent needed in order not to repeat the misreading, and
+  separately (PR #98) the removal of a named deployment from a public repository.
+- `package.json` — `metrics:collect` removed, which had pointed at a file PR #93 deleted.
+
+Production was running v0.17.1 at
+`sha256:fd8b57b4a41cea6ede9ef98de8bf5e66e27c7ed29070276fb9120039463261a6` when this release was cut.
+The commit and digest that shipped are in [metrics](metrics.json). Shared implementation usage appears
+in the [integration record](../integration.md).

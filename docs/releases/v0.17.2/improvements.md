@@ -26,6 +26,8 @@ Carried in and still open, not bundled here because this release is one file of 
   control does not control: `mcp.ts` refuses a foreign amount when `trip.foreignRate` is unset, the
   REST path does not check at all. A money-path guard, so it needs its own adversarial pass rather
   than riding a release about serialisation.
-- **Deskew receipt images before sending them to the model** (v0.18.0 lane D), with the photo tier of
-  `npm run receipts:score` as the measure.
+- **Deskew receipt images before sending them to the model**, with the photo tier of
+  `npm run receipts:score` as the measure. Receipt capture is lane D, which the committed
+  [master plan](../../roadmap/master-plan.md) places in v0.20.0 — not v0.18.0, which carries lanes A
+  and C. An earlier draft of this line said "v0.18.0 lane D" and was wrong on both halves.
 - **The receipt review screen has no mutation-killing test.**

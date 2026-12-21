@@ -3,7 +3,12 @@
 Independent reviewer: Antigravity CLI 1.6.1, `gemini-4-neon-high`, in an isolated clone with no
 network, no cluster access and no push.
 
-## Round 1 — `f7ab93c` (code `b65b07e`) — changes-required, 2 blocking
+Round labels below name the branch commit each round actually reviewed. Those commits were squashed
+away when PRs #96 and #97 merged, so they are **pre-squash** and no longer resolvable from `main`; the
+durable binding is the blob hashes in [acceptance](acceptance.md). `npm run record:check` enforces that
+distinction so a later reader is never sent to check something unreachable.
+
+## Round 1 — pre-squash branch commit `f7ab93c`, code `b65b07e` — changes-required, 2 blocking
 
 **No security vulnerability was found in the runtime change.** The reviewer checked and cleared, by
 code inspection and live in-memory testing: authorization is preserved when the trip object is
@@ -31,7 +36,7 @@ also missing from the list of what shipped. Both corrected.
 A release record that misstates what is in the image is an audit-chain defect whether or not the file
 matters, and this one was caught independently by both reviewers.
 
-## Round 2 — `9a3b5f7` — changes-required, 3 blocking
+## Round 2 — pre-squash branch commit `9a3b5f7` — changes-required, 3 blocking
 
 **No runtime security vulnerability**, again. All three findings were provenance: the record named
 `b65b07e` as the candidate when the round 1 fixes had superseded it, and the results demonstrably could

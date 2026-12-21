@@ -34,7 +34,8 @@
     "test:offline": "vitest run tests/offline-queue.test.ts tests/overlay.test.ts",
     "test:restore": "vitest run tests/restore.test.ts",
     "restore:dev": "tsx scripts/restore.ts",
-    "receipts:score": "tsx scripts/engineering/score-receipts.ts"
+    "receipts:score": "tsx scripts/engineering/score-receipts.ts",
+    "record:check": "tsx scripts/engineering/check-release-record.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",
