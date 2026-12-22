@@ -168,18 +168,20 @@ it('exports the same CSV in both languages',()=>{
 });
 
 it('explains every amount field, and only leaves out rates, shares and percentages',()=>{
- const src='apps/web/src/',other=['rateText','foreignRate','draft.rate'];let fields=0;
+ const src='apps/web/src/',other=['rateText','foreignRate','draft.rate'];let fields=0,hints=0;
  for(const file of readdirSync(src).filter(f=>f.endsWith('.tsx'))){
-  const text=readFileSync(src+file,'utf8');
+  const text=readFileSync(src+file,'utf8');hints+=text.split('<AmountRead ').length-1;
   for(const {index} of text.matchAll(/inputMode="decimal"/g)){
    const input=text.slice(text.lastIndexOf('<input',index),text.indexOf('/>',index));
    const value=/value=\{(.+?)\} (?:onChange|readOnly|placeholder|inputMode)/.exec(input)?.[1];
    if(!value)throw new Error(`${file}: cannot read ${input}`);
    if(other.includes(value))continue;
-   fields++;expect(text.includes(`<AmountRead value={${value}} `),`${file}: ${value} has no AmountRead`).toBe(true);
+   // The hint of its own, before the next field: two forms in one file can use the same name.
+   const next=text.indexOf('inputMode="decimal"',index+1);
+   fields++;expect(text.slice(index,next<0?undefined:next).includes(`<AmountRead value={${value}} `),`${file}: ${value} has no AmountRead of its own`).toBe(true);
   }
  }
- expect(fields).toBe(10);
+ expect([fields,hints]).toEqual([10,10]);
 });
 
 describe('errors',()=>{

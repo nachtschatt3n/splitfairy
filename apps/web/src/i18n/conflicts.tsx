@@ -206,7 +206,7 @@ export const t=messages({
  gone:'Nicht mehr auf dieser Reise',
  yes:'Ja',
  no:'Nein',
- nothing:'Keine',
+ nothing:'Nichts',
  unknownShares:'Lässt sich nicht berechnen',
  convertedFrom:(amount,paid,rate)=>`${amount} (${paid} zum Kurs ${rate})`,
  booking:{cost:'Buchungskosten',paidBy:'Buchung bezahlt von',sharedBy:'Buchung geteilt von',title:'Buchung eingetragen als',date:'Buchungsdatum',notes:'Notizen zur Buchung'},

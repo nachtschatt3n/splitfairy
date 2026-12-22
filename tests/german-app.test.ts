@@ -9,12 +9,12 @@ const both=(read:()=>string)=>{setLanguage('en');const en=read();setLanguage('de
 
 it('tells activity records in both languages and shows unknown ones as they are',()=>{
  expect(both(()=>app.activity('add expense'))).toEqual(['added an expense','hat eine Ausgabe hinzugefügt']);
- expect(both(()=>app.activity('save trip'))).toEqual(['updated the trip','hat die Reise geändert']);
+ expect(both(()=>app.activity('save trip'))).toEqual(['updated the trip','hat die Reise gespeichert']);
  setLanguage('de');
  expect(app.activity('combined 3 receipt photos into one receipt')).toBe('hat 3 Fotos zu einem Beleg zusammengefügt');
  for(const unknown of ['add castle','constructor trip','add expense twice','weird'])expect(app.activity(unknown)).toBe(unknown);
  for(const action of ['add','save','delete'])for(const entity of ['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip','photo','file'])
-  expect(app.activity(`${action} ${entity}`)).toMatch(/^hat .+ (hinzugefügt|geändert|entfernt)$/);
+  expect(app.activity(`${action} ${entity}`)).toMatch(/^hat .+ (hinzugefügt|gespeichert|entfernt)$/);
  for(const action of ['retry','manual','dismiss'])expect(app.activity(`${action} receipt`)).toMatch(/^hat einen Beleg /);
 });
 it('counts in whole sentences',()=>{

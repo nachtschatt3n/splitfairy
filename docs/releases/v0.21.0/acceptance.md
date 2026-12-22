@@ -8,7 +8,6 @@
 - Emails arrive in the language the recipient chose, and names and titles in them stay escaped.
 - v0.20.0 opens a database with a stored language, and the choice is still there after upgrading again.
 - One word per idea, as in the [glossary](../../engineering/translating.md#words). No label for an action reads as a state.
-- Someone outside the project who grew up with German has read the texts on a real phone.
 - Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit.
 - Independent code and security reviews approve the shipped tree.
 

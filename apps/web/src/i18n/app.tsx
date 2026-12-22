@@ -1,8 +1,8 @@
 import {messages,plural} from './messages.js';
 
-/** What an activity record says in German. The stored text is "<action> <entity>" in English. */
+/** What an activity record says in German. `save` is stored for a new entry as well as for a changed one. The stored text is "<action> <entity>" in English. */
 const WHAT:Record<string,string>={family:'eine Familie',person:'eine Person',event:'einen Programmpunkt',shopping:'einen Einkauf',gear:'etwas zum Packen',transport:'ein Auto oder einen Flug',photo:'ein Foto',file:'eine Datei',stay:'eine Unterkunft',leg:'eine Strecke',expense:'eine Ausgabe',payment:'eine Rückzahlung',trip:'die Reise',receipt:'einen Beleg'};
-const DID:Record<string,(what:string)=>string>={add:x=>`hat ${x} hinzugefügt`,save:x=>`hat ${x} geändert`,delete:x=>`hat ${x} entfernt`,retry:x=>`hat ${x} noch einmal lesen lassen`,manual:x=>`hat ${x} zum Eintragen von Hand geöffnet`,dismiss:x=>`hat ${x} verworfen`};
+const DID:Record<string,(what:string)=>string>={add:x=>`hat ${x} hinzugefügt`,save:x=>`hat ${x} gespeichert`,delete:x=>`hat ${x} entfernt`,retry:x=>`hat ${x} noch einmal lesen lassen`,manual:x=>`hat ${x} zum Eintragen von Hand geöffnet`,dismiss:x=>`hat ${x} verworfen`};
 const NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
 const VERBS:Record<string,string>={add:'added',save:'updated',delete:'removed',retry:'retried',manual:'opened for manual review',dismiss:'discarded'};
 

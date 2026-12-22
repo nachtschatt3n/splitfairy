@@ -6,6 +6,7 @@ This release also takes the work that needs the operator or the deployment, move
 
 - **F09** The recovery and rollback drill. Demonstrate a 24h recovery point and restoration under one hour, from an off-volume copy. The backup, restore and rollback tools of F01–07 exist.
 - **F11** The monitoring alert on a missing or failed backup, configured with the deployment. [v0.20.0](../v0.20.0/plan.md) adds the signal it needs.
+- **L02–06** The German texts, read on a real phone by someone outside the project.
 - **H18** Close the v0.16.9 record: its commit and digest, taken from the registry.
 
 R04, fetching from Wise directly, is not part of this release. It needs a decision by the operator first.

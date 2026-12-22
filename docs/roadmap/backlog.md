@@ -24,7 +24,7 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 | ID | Item | Target |
 |---|---|---|
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
-| L02–06 | [German](../releases/v0.21.0/plan.md). All screens, errors and emails are in German ([decision 013](../architecture/decisions/013-german-and-message-catalogue.md)). Open: the pictures of the sign-in tour still show the English app, and a native speaker outside the project has not read the texts. | v0.21.0 |
+| L02–06 | [German](../releases/v0.21.0/plan.md). All screens, errors and emails are in German ([decision 013](../architecture/decisions/013-german-and-message-catalogue.md)). Open: the pictures of the sign-in tour still show the English app, and a native speaker outside the project has not read the texts, which is part of the [v1.0.0 acceptance](../releases/v1.0.0/acceptance.md). | v0.21.0 |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | M02–03 | An account screen. The web app has no account page; v0.17.4 made only the name sheet reachable from the trip list. | v0.23.0 |
 | B24 | Currencies beyond EUR and USD. The trip holds a single rate, so this needs one rate per currency and a migration. Receipt reading must then tell `CA$` or `A$` from `$`, and the MCP amounts are named per currency. B23, its prerequisite, shipped in v0.18.0. | v0.23.0 |
