@@ -7,8 +7,8 @@ The coordinator fixes the domain contract before parallel edits. Land H01–10 f
 None of these waits for the operator.
 
 - v0.21.0: German (L02–06) touches every screen and stores the language on the account. It goes before the work that adds screens, so that new texts are written in both languages from the start.
-- v0.22.0: N, Q and R01–03. See the lanes below.
-- v0.23.0: B24 changes stored data. Test the migration on a restored backup first. The account screen (M02–03) takes over the language setting from the name sheet.
+- v0.22.0: N, Q and R01–03. See the lanes below. B24 adds optional fields and no migration; its receipt reader must not be released before its web screens.
+- v0.23.0: The account screen (M02–03) takes over the language setting from the name sheet.
 
 ## v1.0.0
 

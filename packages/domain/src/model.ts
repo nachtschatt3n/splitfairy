@@ -39,6 +39,14 @@ export const shoppingSchema=z.object({id,text:z.string().trim().min(1).max(200),
 /** The ledger currency of a trip. Fixed when the trip is created. */
 export const CURRENCIES=['EUR','USD'] as const;
 export type Currency=typeof CURRENCIES[number];
+/** What an amount can be paid in besides the EUR/USD pair. These live in `rates`, `paid` and `reading`,
+ *  because v0.19.0 crashes on a third currency in the older fields (decision 015). */
+export const EXTRA_CURRENCIES=['GBP','CHF','CAD','AUD','SEK','NOK','DKK','PLN','CZK'] as const;
+export type ExtraCurrency=typeof EXTRA_CURRENCIES[number];
+/** All have two decimals, so "cents" keeps its meaning. */
+export const PAID_CURRENCIES=[...CURRENCIES,...EXTRA_CURRENCIES] as const;
+export type PaidCurrency=typeof PAID_CURRENCIES[number];
+export const isExtra=(currency:unknown):currency is ExtraCurrency=>(EXTRA_CURRENCIES as readonly unknown[]).includes(currency);
 /**
  * How many trip-currency units one unit of a foreign entry currency is worth, e.g. 0.92 when a
  * trip settles in EUR and the expense was paid in USD. Six decimal places is finer than any
@@ -139,19 +147,24 @@ export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:mon
  * never holds mixed currencies, so balances and settle-up stay exact. `entryCurrency` records what
  * was actually typed in, with `entryTotal` in that currency and the `entryRate` used to convert it.
  * An expense saved in the trip's own currency carries none of the three, so legacy rows are unchanged.
+ * `paid` is the same statement for the currencies outside the EUR/USD pair. A command may send null to
+ * say that nothing foreign was paid; null is never stored. Read either spelling with `entryOf`.
  */
 export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),notes:z.string().max(2000).default(''),receiptIds:list(id,10).default([]),status:z.enum(['draft','posted','void']),
- entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),version})
+ entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),
+ paid:z.object({currency:z.enum(EXTRA_CURRENCIES),total:money,rate}).nullable().optional(),version})
  .superRefine((expense,ctx)=>{
   const present=[expense.entryCurrency,expense.entryTotal,expense.entryRate].filter(v=>v!==undefined).length;
   if(present!==0&&present!==3)ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_INCOMPLETE});
-  if(expense.entryTotal===undefined||expense.entryRate===undefined)return;
+  if(present&&expense.paid)ctx.addIssue({code:'custom',message:ERRORS.PAID_ONE_CURRENCY});
+  const total=expense.paid?.total??expense.entryTotal,factor=expense.paid?.rate??expense.entryRate;
+  if(total===undefined||factor===undefined)return;
   // Zod still runs an object-level check when one of its fields already failed, so a rate of 0 or
   // 1e21 would reach convertCents and throw out of validation — a 500 where the answer is plainly
   // a 400. The field's own error is already recorded; stop here and let it speak.
-  if(!rate.safeParse(expense.entryRate).success||!money.safeParse(expense.entryTotal).success)return;
-  if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_SIGN});
-  if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_MISMATCH});
+  if(!rate.safeParse(factor).success||!money.safeParse(total).success)return;
+  if(Math.sign(total)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_SIGN});
+  if(convertCents(total,factor)!==expense.total)ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_MISMATCH});
  });
 // Trips saved before these fields existed simply lack them.
 export type Family=Omit<z.infer<typeof familySchema>,'solo'>&{solo?:boolean};
@@ -175,13 +188,15 @@ export type Leg=z.infer<typeof legSchema>;
 export type ExpenseInput=z.infer<typeof expenseSchema>;
 export type Allocation={personId:string|null;familyId:string;amount:number};
 export type Split=z.infer<typeof splitSchema>;
-export type Expense=ExpenseInput & {allocations:Allocation[];authorId:string};
+export type Expense=Omit<ExpenseInput,'paid'> & {paid?:NonNullable<ExpenseInput['paid']>;allocations:Allocation[];authorId:string};
 export type Payment={id:string;from:string;to:string;amount:number;date:string;authorId:string;version:number};
 export type ReceiptStatus='queued'|'processing'|'review'|'failed'|'posted'|'dismissed';
 /** `pages`: how many photos the receipt has (a long one in several parts); 1 when missing. */
 /** `currency`: what the receipt is printed in, read off the paper rather than assumed from the
- *  trip. Absent on receipts scanned before this was recorded, which are read as the trip currency. */
-export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;currency?:Currency;error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
+ *  trip. Absent on receipts scanned before this was recorded, which are read as the trip currency.
+ *  `reading`: a scan in another currency than EUR or USD, or in one that could not be determined (then
+ *  without `currency`). The older fields stay empty beside it. Read it with `receiptReading`. */
+export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;currency?:Currency;reading?:{printed:string;currency?:ExtraCurrency;total:number;items:{label:string;amount:number}[];pages:number};error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
 /** A picture of a place (a stay); the image lives on the server, next to the receipts. */
 /** A document attached to a stay, such as a booking confirmation. */
 export type StayFile={id:string;stayId:string;name:string;mime:string;size:number;authorId:string;author:string;at:string};
@@ -192,13 +207,30 @@ export type TripTheme=typeof TRIP_THEMES[number];
 /** `foreignRate`: the organizer's default rate for the other currency, prefilled on each foreign expense
  *  and overridable per expense. Without one, no path takes a new or changed foreign reading; recorded
  *  ones can still be edited, voided, restored or put into the trip currency. A foreign expense queued
- *  offline is then refused, and stays on the device for review until a rate is set or it is discarded. */
-export type Trip={currency?:Currency;foreignRate?:number;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
+ *  offline is then refused, and stays on the device for review until a rate is set or it is discarded.
+ *  `rates`: the same for each currency outside the EUR/USD pair. */
+export type Trip={currency?:Currency;foreignRate?:number;rates?:Partial<Record<ExtraCurrency,number>>;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
 /** Whether NEW amounts may be entered in a currency other than the trip's own. The organizer's rate is
  *  the switch: clearing it turns foreign entry off. Null is what a rate cleared offline looks like
  *  until the server has caught up. Expenses already recorded are not affected either way. */
-export const foreignEntryOpen=(trip:{foreignRate?:number|null}):boolean=>!!trip.foreignRate;
-export const foreignEntryClosed=(currency:Currency)=>errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
+export const foreignEntryOpen=(trip:{foreignRate?:number|null}):boolean=>rate.safeParse(trip.foreignRate).success;
+export const foreignEntryClosed=(currency:PaidCurrency)=>errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
+type Rates={currency?:Currency;foreignRate?:number|null;rates?:{[K in ExtraCurrency]?:number|null}|null};
+/** The trip's rate for a currency, which is also the switch for new amounts in it. A damaged one counts
+ *  as none, and so does the trip currency, which needs none. */
+export function tripRate(trip:Rates,currency:PaidCurrency):number|undefined{
+ if(currency===(trip.currency??'EUR'))return;
+ return rate.safeParse(isExtra(currency)?trip.rates?.[currency]:trip.foreignRate).data;
+}
+/** The trip currency and every currency with a rate. */
+export const currenciesInUse=(trip:Rates):PaidCurrency[]=>PAID_CURRENCIES.filter(c=>c===(trip.currency??'EUR')||tripRate(trip,c)!==undefined);
+/** What was handed over for an expense, if that was not the trip currency: one answer for both spellings. */
+export function entryOf(e:Pick<ExpenseInput,'entryCurrency'|'entryTotal'|'entryRate'|'paid'>):{currency:PaidCurrency;total:number;rate:number}|undefined{
+ if(e.paid)return {currency:e.paid.currency,total:e.paid.total,rate:e.paid.rate};
+ if(e.entryCurrency!==undefined&&e.entryTotal!==undefined&&e.entryRate!==undefined)return {currency:e.entryCurrency,total:e.entryTotal,rate:e.entryRate};
+}
+/** v0.19.0 combines photos without knowing `reading`, so one made from fewer photos no longer counts. */
+export const receiptReading=(receipt:Receipt)=>receipt.reading?.pages===(receipt.pages??1)?receipt.reading:undefined;
 /** The currencies an amount may be stated in. `stated` are those already in use on the form or the
  *  record: dropping one would relabel its amount as the trip's own money. */
 export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|null},...stated:(Currency|undefined)[]):Currency[]{
@@ -230,6 +262,5 @@ export function sameExpenseSplit(a:ExpenseInput,b:ExpenseInput):boolean{
  * total (7950 USD at 0.92 and 7314 USD at 1 both make 7314), so this is a separate question from
  * whether the split changed: re-stating one is an ordinary edit, but void and restore must not. */
 export function sameExpenseEntry(a:ExpenseInput,b:ExpenseInput):boolean{
- const entry=(e:ExpenseInput)=>[e.entryCurrency??null,e.entryTotal??null,e.entryRate??null];
- return JSON.stringify(entry(a))===JSON.stringify(entry(b));
+ return JSON.stringify(entryOf(a))===JSON.stringify(entryOf(b));
 }

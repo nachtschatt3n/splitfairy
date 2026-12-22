@@ -1,13 +1,11 @@
-import type {Currency} from './model.js';
+import {PAID_CURRENCIES,type PaidCurrency} from './model.js';
 import type {Language} from './language.js';
 
-const formatter=(locale:string,currency:Currency)=>new Intl.NumberFormat(locale,{style:'currency',currency});
-const formatters:Record<Language,Record<Currency,Intl.NumberFormat>>={
- en:{EUR:formatter('en-IE','EUR'),USD:formatter('en-US','USD')},
- de:{EUR:formatter('de-DE','EUR'),USD:formatter('de-DE','USD')},
-};
+const formatters=(locale:string,euro=locale)=>Object.fromEntries(PAID_CURRENCIES.map(currency=>[currency,new Intl.NumberFormat(currency==='EUR'?euro:locale,{style:'currency',currency})])) as Record<PaidCurrency,Intl.NumberFormat>;
+/** Dollars other than USD keep their letters: CA$ and A$, or AU$ in German. Those without a sign of their own show the code. */
+const FORMATS:Record<Language,Record<PaidCurrency,Intl.NumberFormat>>={en:formatters('en-US','en-IE'),de:formatters('de-DE')};
 
 /** The one way an amount is written, on screen and in email. Amounts in cents. */
-export function formatCurrency(cents:number,currency:Currency|undefined,language:Language='en'){
- return formatters[language][currency??'EUR'].format(cents/100);
+export function formatCurrency(cents:number,currency:PaidCurrency|undefined,language:Language='en'){
+ return FORMATS[language][currency??'EUR'].format(cents/100);
 }

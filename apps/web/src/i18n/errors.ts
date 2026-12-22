@@ -1,5 +1,5 @@
 import {ERRORS,errorMessage,inputCode,isErrorCode,type ErrorCode,type ErrorParams} from '../../../../packages/domain/src/errors.js';
-import type {Currency} from '../../../../packages/domain/src/model.js';
+import type {PaidCurrency} from '../../../../packages/domain/src/model.js';
 import {getLanguage} from '../language.js';
 import {plural} from './messages.js';
 
@@ -84,6 +84,9 @@ const DE:German<typeof ERRORS>={
  NAME_REQUIRED:'Bitte gib einen Namen ein.',
  THEME_UNKNOWN:'Dieses Aussehen gibt es nicht.',
  RATE_INVALID:'Der Wechselkurs ist ungültig.',
+ RATES_INVALID:'Die Wechselkurse sind ungültig.',
+ RATES_CURRENCY:({currency})=>`Für ${currency} lässt sich kein Wechselkurs eintragen.`,
+ RATES_VALUE:({currency})=>`Der Wechselkurs für ${currency} ist ungültig.`,
  TRIP_HAS_MONEY:'Reisen mit Ausgaben oder Rückzahlungen kannst du archivieren, aber nicht löschen.',
  INVITATION_INVALID:'Diese Einladung ist ungültig.',
  ALREADY_MEMBER:'Diese Person ist schon dabei.',
@@ -123,6 +126,8 @@ const DE:German<typeof ERRORS>={
  FOREIGN_CURRENCY_SAME:'Ein Fremdbetrag braucht eine andere Währung als die der Reise.',
  FOREIGN_ENTRY_CLOSED:({currency})=>`Diese Reise nimmt keine Beträge in ${currency} an: Es ist kein Wechselkurs hinterlegt. Ein Organisator kann ihn in den Reiseeinstellungen eintragen.`,
  FOREIGN_NOT_SIMPLE:'Einen Fremdbetrag kann nur eine Ausgabe mit einer Position oder ein gescannter Beleg haben.',
+ PAID_NOT_STATED:({currency})=>`Diese Ausgabe wurde in ${currency} bezahlt. Aktualisiere die App, um den Betrag zu ändern.`,
+ RECEIPT_CURRENCY_NOT_STATED:'Es fehlt, in welcher Währung dieser Beleg bezahlt wurde. Aktualisiere die App, um ihn einzutragen.',
  PAYER_UNKNOWN:'Die Familie, die bezahlt hat, gibt es nicht mehr.',
  RECEIPT_EXPENSE_DRAFT:'Bestätige die Ausgabe zum Beleg, statt einen Entwurf zu speichern.',
  PAYERS_MISMATCH:'Die bezahlten Beträge ergeben nicht die Summe.',
@@ -169,6 +174,7 @@ const DE:German<typeof ERRORS>={
  PRIVATE_ITEM_NO_FAMILY:'Private Sachen brauchen eine Familie.',
  RATE_DECIMALS:'Der Wechselkurs darf höchstens 6 Stellen nach dem Komma haben.',
  FOREIGN_INCOMPLETE:'Ein Fremdbetrag braucht Währung, Betrag und Wechselkurs.',
+ PAID_ONE_CURRENCY:'Ein Betrag kann nur in einer Währung bezahlt sein.',
  FOREIGN_SIGN:'Fremdbetrag und Summe müssen beide eine Ausgabe oder beide eine Erstattung sein.',
  FOREIGN_MISMATCH:'Der umgerechnete Betrag passt nicht zur Summe.',
  ARRIVAL_WHO:'Wähle eine Familie oder eine Person.',
@@ -240,6 +246,6 @@ export const storedError=(error:unknown):{error:string;code?:string;params?:Erro
  return {error:message,...(typeof code==='string'?{code}:{}),...(params?{params}:{})};
 };
 /** The refusal of a foreign amount, before it is sent. */
-export const foreignClosed=(currency:Currency)=>getLanguage()==='de'?DE.FOREIGN_ENTRY_CLOSED({currency}):errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
+export const foreignClosed=(currency:PaidCurrency)=>getLanguage()==='de'?DE.FOREIGN_ENTRY_CLOSED({currency}):errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
 /** For tests: every German text, to check against the English ones. */
 export const GERMAN_ERRORS={...DE,...LOCAL_DE} as Record<ErrorCode|LocalErrorCode,string|((params:never)=>string)>;

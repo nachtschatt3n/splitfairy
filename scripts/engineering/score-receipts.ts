@@ -33,6 +33,7 @@ import {DatabaseSync} from 'node:sqlite';
 import sharp from 'sharp';
 import {Store} from '../../apps/server/src/store.js';
 import {claimReceipt,processReceipt} from '../../apps/server/src/receipt.js';
+import {receiptReading} from '../../packages/domain/src/model.js';
 import {FIXTURES,receiptSvg,type Fixture,type ExpectedItem} from '../../tests/receipts/fixtures.js';
 
 const url=process.env.OLLAMA_URL??'http://192.168.30.111:11434';
@@ -99,6 +100,7 @@ async function readOne(fixture:Fixture,dataDir:string){
  const trip=store.createTrip(actor,'Scoring','2026-03-02','2026-03-09','classic',false,'EUR');
  const row=store.db.prepare('SELECT data FROM trips WHERE id=?').get(trip.id) as {data:string};
  const value=JSON.parse(row.data);
+ if(fixture.rates)value.rates=fixture.rates;
  value.receipts.push({id:'r',status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:actor.id});
  store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(value),trip.id);
  await mkdir(join(dataDir,'receipts',trip.id),{recursive:true});
@@ -108,7 +110,9 @@ async function readOne(fixture:Fixture,dataDir:string){
  const job=claimReceipt(store)!;
  const started=Date.now();
  await processReceipt(store,dataDir,url,model,job);
- const receipt=store.getTrip(actor,trip.id).receipts[0];
+ const scanned=store.getTrip(actor,trip.id).receipts[0],reading=receiptReading(scanned);
+ // A currency outside the EUR/USD pair is kept beside the older fields.
+ const receipt={...scanned,currency:scanned.currency??null,...(reading?{currency:reading.currency??null,total:reading.total,items:reading.items}:{})};
  db.close();
  return {receipt,seconds:Math.round((Date.now()-started)/1000)};
 }
@@ -136,7 +140,7 @@ for(const fixture of chosen){
  const items=scoreItems(want.items,receipt.items);
  tally.items+=items.matched;tally.itemsPossible+=items.total;
  console.log(`${fixture.id}  (${seconds}s)`);
- console.log(`  currency ${currencyOk?'ok':`WRONG: expected ${want.currency}, read ${receipt.currency??'none'}`}`);
+ console.log(`  currency ${currencyOk?'ok':`WRONG: expected ${want.currency??'none'}, read ${receipt.currency??'none'}`}`);
  console.log(`  date     ${dateOk?'ok':`WRONG: expected ${want.date}, read ${receipt.date||'none'}`}`);
  console.log(`  total    ${totalOk?'ok':`WRONG: expected ${want.total}, read ${receipt.total}`}`);
  console.log(`  items    ${items.matched}/${items.total}`);

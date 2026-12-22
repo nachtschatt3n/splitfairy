@@ -1,12 +1,12 @@
 import {formatCurrency as format} from '../../../packages/domain/src/currency.js';
-import type {Currency} from '../../../packages/domain/src/model.js';
+import type {PaidCurrency} from '../../../packages/domain/src/model.js';
 import {getLanguage} from './language.js';
 
 /** Everything that is written differently per language: amounts, numbers, dates, times and lists. */
 const german=()=>getLanguage()==='de';
 const locale=()=>german()?'de-DE':'en-GB';
 /** An amount in cents with its currency: €1,234.50 or 1.234,50 €. */
-export const formatCurrency=(cents:number,currency:Currency|undefined)=>format(cents,currency,getLanguage());
+export const formatCurrency=(cents:number,currency:PaidCurrency|undefined)=>format(cents,currency,getLanguage());
 /** A plain number, e.g. a rate or a percentage: 0.92 or 0,92. Also for filling in a field, which reads both. */
 export const number=(n:number)=>german()?String(n).replace('.',','):String(n);
 /** An amount in cents as it stands in an input or a placeholder: 1234.50 or 1234,50. Never grouped. */
