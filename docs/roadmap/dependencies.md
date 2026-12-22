@@ -11,7 +11,7 @@ v0.22.0 does not wait for the operator.
 
 ## v0.24.0
 
-B25, expenses that were entered twice. It waits for nothing and comes before v1.0.0, so that the integrated acceptance covers it. It uses `entryOf` from B24 and adds one optional field to the trip and no migration. The domain rule and the server commands come first; the screens and the assistant tools need both. See [decision 016](../architecture/decisions/016-expenses-entered-twice.md).
+B25, expenses that were entered twice. Released, before v1.0.0, so that the integrated acceptance covers it. It uses `entryOf` from B24 and adds one optional field to the trip and no migration. The domain rule and the server commands come first; the screens and the assistant tools need both. See [decision 016](../architecture/decisions/016-expenses-entered-twice.md).
 
 ## v1.0.0
 
