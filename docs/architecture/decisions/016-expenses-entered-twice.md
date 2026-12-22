@@ -1,6 +1,6 @@
 # 016. Expenses entered twice
 
-**Status** Proposed for v0.24.0 (B25). Not built. Extends [002](002-integer-cents.md), [005](005-offline-isolation.md) and [006](006-receipt-review.md), whose rules all still apply.
+**Status** Proposed for v0.24.0 (B25). The rule, the server and the assistants are built; the app is not. Extends [002](002-integer-cents.md), [005](005-offline-isolation.md) and [006](006-receipt-review.md), whose rules all still apply.
 
 Two people can enter the same dinner, by hand, from a receipt photo or through an assistant. Both records are valid, so nothing notices, and every family pays its share twice. This is about two **different** expense records. Two edits of the **same** expense are already compared under Sync & history.
 
@@ -39,7 +39,7 @@ Titles play no part. Two people rarely choose the same one, and a recurring cost
 
 **Known misses.** 58.50 EUR typed from the bill and 58.93 EUR typed from the card statement; a tip that only one person included; dates two or more days apart; one person who enters a payment twice on neighbouring days without a receipt; the same amount with neither payer nor category in common. **Known false alarm.** Two people of one family who take turns entering the same daily cost are asked for each pair of days. A looser rule would ask about ordinary days, and people would stop reading the question.
 
-Three equal expenses are three pairs. Expenses are grouped by amount and sorted by date, so only equal amounts at most a day apart are compared. At most 100 pairs are returned, because equal expenses make far more pairs than expenses.
+Three equal expenses are three pairs. Expenses are grouped by amount and sorted by date, so only equal amounts at most a day apart are compared. The latest come first, and at most 100 pairs are returned, because equal expenses make far more pairs than expenses.
 
 ## What is stored
 
@@ -67,7 +67,7 @@ No new route, entity or tool. `POST /trips/:tripId/commands` with `entity: 'expe
 {entity:'expense', action:'resolve', expectedVersion, value, pair:{answer:'both'|'one'|'merge', id, version}}
 ```
 
-`value` is the expense to keep, complete, and `expectedVersion` is its version. `pair` names the other one. For `both` it does not matter which is which. All three answers need both expenses posted, at the given versions, similar and not answered. Otherwise the server answers 409 `DUPLICATE_CHANGED` and writes nothing. The one exception is `both` for a pair already answered that way, which succeeds and changes nothing.
+`value` is the expense to keep, complete, and `expectedVersion` is its version. `pair` names the other one. For `both` it does not matter which is which. All three answers need both expenses posted, at the given versions, similar and not answered. Otherwise the server answers 409 `DUPLICATE_CHANGED` and writes nothing. The one exception is `both` for a pair already answered that way, which succeeds and changes nothing, also at other versions, as long as both are posted and the answer still counts.
 
 | Answer | In one transaction |
 | --- | --- |
@@ -75,8 +75,8 @@ No new route, entity or tool. `POST /trips/:tripId/commands` with `entity: 'expe
 | `one` | Voids the other through `prepareExpense`, as today: its previous version is recorded and its receipts return to the inbox. The kept one is not touched. |
 | `merge` | Voids the other the same way. Then saves the kept one through `prepareExpense`, with the receipts of both and the notes from `value`. Its version always goes up. |
 
-- **From `value` the server uses the ID, and for a merge the notes. Everything else comes from its own copy.** So no client can change an amount, a payer or a split with an answer, and nothing needs to be compared.
-- A merge adds the server's own list of receipts of the other expense. `RECEIPT_LINK_FIXED` is relaxed for exactly this call. More than ten receipts are refused.
+- **From `value` the server uses the ID, and for a merge the notes (without any, the kept expense keeps its own). Everything else comes from its own copy.** So no client can change an amount, a payer or a split with an answer, and nothing needs to be compared.
+- A merge adds the server's own list of receipts of the other expense. `RECEIPT_LINK_FIXED` is relaxed for exactly this call. More than ten receipts are refused with `EXPENSE_RECEIPTS_LIMIT`.
 - Because the version of the kept expense is checked too, two people who keep different ones cannot void both. The second is refused.
 - The same mutation ID again returns the trip and does nothing.
 - An answer may use the space kept free for voiding in a full trip. It is no free pass like `delete`: `saveTrip` must not treat every action other than `save` as one.
@@ -164,8 +164,8 @@ On a shared device nothing is queued. An answer needs a connection, as every cha
 
 ## Assistants
 
-- `add_expense`, and `save_item` for an expense, add `possible_duplicates` to the answer if the saved expense is in an open pair: id, title, date, amount and payer of at most five, and a sentence that the user has to decide. Without any, the answer is exactly as today. The expense is saved in either case, so an old client that ignores the field loses nothing.
-- Both tools take an optional `not_duplicate_of`, a list of expense IDs, for "keep both". The tool fills in date and total from the trip it has just read and ignores unknown IDs.
+- `add_expense`, and `save_item` for an expense, add `possible_duplicates` to the answer if the saved expense is in an open pair: id, title, date, amount and payer of at most five. `possible_duplicates_note` beside it says that the user has to decide. Amounts are in whole currency units, as in the answer of `add_expense`. Without any, the answer is exactly as today. The expense is saved in either case, so an old client that ignores the field loses nothing.
+- Both tools take an optional `not_duplicate_of`, a list of expense IDs, for "keep both". The tool fills in date and total from the trip it has just read and ignores unknown IDs. `save_item` takes it beside `item` and refuses it for anything but an expense.
 - "Keep only one" is `delete_item`, which already voids. It does not check the other expense, so the assistant reads the trip again first. The stay and Wise links stay with the voided one.
 - Merging is left to the app. A new tool name would need a change in the deployment.
 

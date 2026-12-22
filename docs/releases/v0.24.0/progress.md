@@ -1,12 +1,23 @@
 # B25 handover
 
-Designed on 22 December 2026 on `release/v0.24.0`, which contains the released v0.23.0. Nothing is built.
+Designed on 22 December 2026 on `release/v0.24.0`, which contains the released v0.23.0. The rule, the server and the assistants are built. The offline part and the screens are not.
 
-Before choosing where to store an answer, the code of v0.21.0, v0.22.0 and v0.23.0 was run from the tags against a trip with the planned data: settings, edits, voiding, deleting a plan, a merged pair with its receipt and stay, a backup, and the first form of the new commands. The results are in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md#old-and-new-together). That was a throwaway script. It did not restore a backup and did not open the web screens apart from the refused change, so the rollback gate in [acceptance](acceptance.md) still needs its test.
+Before choosing where to store an answer, the code of v0.21.0, v0.22.0 and v0.23.0 was run from the tags against a trip with the planned data: settings, edits, voiding, deleting a plan, a merged pair with its receipt and stay, a backup, and the first form of the new commands. The results are in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md#old-and-new-together). That was a throwaway script. It did not restore a backup and did not open the web screens apart from the refused change. `tests/duplicate-rollback.test.ts` now does both.
 
 The design was then challenged against the code, and corrected. The answers became one action, `resolve`. It was run against the same three tags: refused as a whole, shown without a crash in English and German. The same run showed that a stay cannot be saved while its cost has a receipt of one item, which a merge would have made common.
 
-Next: the rule in `packages/domain/src/duplicates.ts` with the examples of the decision as its first tests.
+Built so far:
+
+| Part | Code | Tests |
+|---|---|---|
+| Rule and stored answer | `packages/domain/src/duplicates.ts`, `commandSchema` | `tests/duplicates.test.ts` |
+| Answers | `resolvePair` and `mutate` in `apps/server/src/store.ts` | `tests/duplicate-answers.test.ts` |
+| Rollback to v0.21.0, v0.22.0 and v0.23.0 | none | `tests/duplicate-rollback.test.ts` |
+| Assistants | `apps/server/src/mcp.ts`, the skill | `tests/mcp.test.ts` |
+
+Finding the pairs among 2,000 expenses of one amount and day took 156 ms on the development Mac when every two had to be compared and none matched, and 1 ms when all matched.
+
+Next: the overlay, the outbox and refused answers, then the screens. The app does not send or show any of this yet, and the overlay still treats `resolve` as an edit. The activity log needs German words for "keep" and "merge".
 
 To know before building:
 

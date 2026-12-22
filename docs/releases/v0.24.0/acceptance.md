@@ -1,6 +1,14 @@
 # Open acceptance criteria
 
-Nothing is built yet, so no gate is met. A gate names the test that proves it when it is.
+The server part is built. The screens and the offline part are not, so their gates are open. These are met on the server:
+
+| Gate | Test |
+|---|---|
+| The rule; nothing moves by itself | `tests/duplicates.test.ts` |
+| Only the void moves money; atomic and repeatable; only the server's amounts; stale answers; keep both writes no expense; nothing is lost in a merge; permissions on the server | `tests/duplicate-answers.test.ts` |
+| Stay and Wise links follow the payment, except the new stay form | `tests/duplicate-answers.test.ts`, `tests/duplicate-rollback.test.ts` |
+| Assistants, comparing the fields of the answers and not yet their bytes with v0.23.0 | `tests/mcp.test.ts` |
+| Rollback | `tests/duplicate-rollback.test.ts` |
 
 - **The rule.** Every example in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md) is a test, asked or not asked, in both orders of the pair. So are each paid currency, two paid amounts that convert to one total, refunds, zero, drafts, voided expenses, month and year ends, several payers and several plans.
 - **Nothing moves by itself.** Property test: finding pairs and "keep both" leave every total, payer, split, allocation and balance as they were.
