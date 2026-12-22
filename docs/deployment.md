@@ -34,4 +34,6 @@ lock used by the backup script (`flock -n 3`).
 Refresh both Dockerfile digests when updating Node or Debian. BuildKit runs
 the runtime check against the assembled image, including SQLite, sharp and
 backup lock contention. Scan the same image used by the smoke test before
-promotion. For a local image, run `trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 splitfairy:local`.
+promotion. For a local image, run `trivy image --scanners vuln --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 splitfairy:local`.
+Exceptions follow the [release gate](engineering/release-gate.md).
+Do not set `LOCPATH` or mount locale data in a deployment: the present exception relies on their absence.

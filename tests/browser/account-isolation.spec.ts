@@ -231,6 +231,7 @@ test('review regression C16 another tab sees trust only after successful snapsho
  for(const tab of [page,otherTab]){
   await setup(tab);
   await tab.getByRole('button',{name:'People & settings'}).click();
+  await tab.getByRole('button',{name:'Open your account'}).click();
  }
  const toggle=(tab:Page)=>tab.getByRole('checkbox',{name:/Allow offline access/});
  await toggle(page).click();await expect(toggle(page)).not.toBeChecked();
@@ -279,9 +280,11 @@ test('review regression C17 dependent edits keep order through a second tab, clo
 test('review regression D07 a shared device retains the family editor after a refused write',async({page})=>{
  const state=await setup(page);
  await page.getByRole('button',{name:'People & settings'}).click();
+ await page.getByRole('button',{name:'Open your account'}).click();
  const toggle=page.getByRole('checkbox',{name:/Allow offline access/});
  await toggle.click();
  await expect(toggle).not.toBeChecked();
+ await page.getByRole('button',{name:/^Back to /}).click();
  state.commandStatus=503;
  await page.getByRole('button',{name:'Add family',exact:true}).click();
  const editor=page.getByRole('dialog');

@@ -169,7 +169,7 @@ it('exports the same CSV in both languages',()=>{
 });
 
 it('explains every amount field, and only leaves out rates, shares and percentages',()=>{
- const src='apps/web/src/',other=['rateText','foreignRate','draft.rate'];let fields=0,hints=0;
+ const src='apps/web/src/',other=['rateText','foreignRate','rateText(draft,trip)'];let fields=0,hints=0;
  for(const file of readdirSync(src).filter(f=>f.endsWith('.tsx'))){
   const text=readFileSync(src+file,'utf8');hints+=text.split('<AmountRead ').length-1;
   for(const {index} of text.matchAll(/inputMode="decimal"/g)){

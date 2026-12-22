@@ -1,11 +1,12 @@
 import {errorText} from './i18n/errors.js';
 import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
-import {expenseSchema,type Command,type Trip,type TripView} from '../../../packages/domain/src/model.js';
+import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
 import {describeExpense,describeItem,differences,propose} from './compare.js';
 import {getLanguage} from './language.js';
 import {discardRefused,replaceRefused,retryRefused,trusted,type Pending} from './offline.js';
 import {formatCurrency} from './currency.js';
+import {number} from './format.js';
 import {uid} from './common.js';
 import {t} from './i18n/conflicts.js';
 
@@ -21,7 +22,7 @@ function readOnly({entity}:Command,{role,trip}:TripView):string|null{
 /** The words of a refused expense. English still shows the stored record (docs/roadmap/backlog.md). */
 const readable=()=>getLanguage()==='de';
 function wholeExpense(value:unknown,trip:Trip):string{
- const {entryCurrency,entryTotal,entryRate,...rest}=describeExpense(value??{},trip),paid=(value as {entryCurrency?:string}|null)?.entryCurrency?[entryTotal,entryRate]:[];
+ const {entryCurrency,entryTotal,entryRate,...rest}=describeExpense(value??{},trip),paid=entryOf((value??{}) as ExpenseInput)?[entryTotal,entryRate]:[];
  return [...Object.values(rest),...paid].filter(([,text])=>text).map(([label,text])=>`${label}: ${text.includes('\n')?'\n':''}${text}`).join('\n');
 }
 
@@ -88,13 +89,20 @@ function ReviewExpense({command,trip,refresh}:{command:Command;trip:Trip;refresh
  return <ExpenseProposal key={current?.version??0} draft={draft} command={command} trip={trip} refresh={refresh}/>;
 }
 
+/** What was paid, under the same three names for every currency. */
+const stated=<E extends Pick<ExpenseInput,'entryCurrency'|'entryTotal'|'entryRate'|'paid'>>(e:E)=>{const paid=entryOf(e);return {...e,entryCurrency:paid?.currency,entryTotal:paid?.total,entryRate:paid?.rate};};
 function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof expenseSchema.parse>;command:Command;trip:Trip;refresh:()=>void}){
  const [title,setTitle]=useState(draft.title),[error,setError]=useState('');
  const current=trip.expenses.find(e=>e.id===draft.id);
  const money=(n:number)=>formatCurrency(n,trip.currency);
- const next=structuredClone(draft);
+ const total=(e:Pick<ExpenseInput,'total'|'entryCurrency'|'entryTotal'|'entryRate'|'paid'>)=>{const paid=entryOf(e);return paid?t.convertedFrom(money(e.total),formatCurrency(paid.total,paid.currency),number(paid.rate)):money(e.total);};
+ const next=structuredClone(draft),kept=withPaidKept(draft,current).paid;
+ // Sent along, so that the comparison and the server speak of the same amount.
+ if(kept)next.paid=kept;
  next.title=title.trim();
  let reason='';
+ // From a version that does not know this currency, with another amount: the server cannot tell what was paid.
+ if(current?.paid&&next.paid===undefined&&!next.entryCurrency&&next.total!==current.total)reason=t.paidUnknown(current.paid.currency);
  for(const line of next.lines)for(const split of line.splits){
   if(!split.eventId)continue;
   const event=trip.events.find(e=>e.id===split.eventId);
@@ -112,9 +120,9 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
   }catch(e){setError(errorText(e,t.couldNotQueueProposal));}
  };
  return <details><summary>{t.compareExpense}</summary>
-  <p>{t.onServer(current?current.title+' '+money(current.total):t.newExpense)}</p>
+  <p>{t.onServer(current?current.title+' '+total(current):t.newExpense)}</p>
   <label>{t.proposedTitle}<input value={title} onChange={e=>setTitle(e.target.value)}/></label>
-  <p>{t.proposedTotal(money(next.total))}</p>
+  <p>{t.proposedTotal(total(next))}</p>
   {trip.families.map(f=>{
    const net=(rows:typeof allocations,payers:typeof next.payers)=>payers.filter(p=>p.familyId===f.id).reduce((n,p)=>n+p.amount,0)-rows.filter(a=>a.familyId===f.id).reduce((n,a)=>n+a.amount,0);
    return <p key={f.id}>{t.net(f.name,money(net(current?.allocations??[],current?.payers??[])),money(net(allocations,next.payers)))}</p>;
@@ -125,9 +133,9 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
    return before===after?null:<p key={person.id}>{t.share(person.name,money(before),money(after))}</p>;
   })}
   {current&&(['date','category','notes','receiptIds','payers','lines','status','entryCurrency','entryTotal','entryRate'] as const).map(field=>{
-   let before=JSON.stringify(current[field],null,2),after=JSON.stringify(next[field],null,2);
+   let before=JSON.stringify(stated(current)[field],null,2),after=JSON.stringify(stated(next)[field],null,2);
    if(before===after)return null;
-   if(readable()){
+   if(field.startsWith('entry')||readable()){
     before=describeExpense(current,trip)[field][1]||t.nothing;after=describeExpense(next,trip)[field][1]||t.nothing;
     // The split also stores the version of its plan. Nothing people can read about it, or pay, has changed then.
     if(field==='lines'&&before===after)return null;

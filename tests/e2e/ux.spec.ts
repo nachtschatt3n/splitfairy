@@ -2,7 +2,7 @@ import {test,expect,type Page,type TestInfo} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import sharp from 'sharp';
 import {ADMIN} from './env.js';
-import {isPhone,openSection,shot,signInAsAdmin,switchTrip,tripList,unique,openExpenseForm,iso} from './helpers.js';
+import {closeAccount,isPhone,openAccount,openSection,shot,signInAsAdmin,switchTrip,tripList,unique,openExpenseForm,iso} from './helpers.js';
 
 /** Builds a realistic trip through the public API, as the signed-in organizer. */
 async function seedTrip(page:Page,name:string){
@@ -107,6 +107,8 @@ for(const scheme of ['light','dark'] as const){
    {name:'receipt-review',scope:'[role=dialog]',open:async p=>{await openSection(p,'Spend');await p.getByRole('button',{name:'Review',exact:true}).click();}},
    {name:'settle',open:p=>openSection(p,'Settle')},
    {name:'people',open:p=>openSection(p,'People')},
+   {name:'account',open:openAccount},
+   {name:'account-back',open:closeAccount},
    {name:'add-new',scope:'[role=dialog]',open:p=>p.getByRole('button',{name:'Add new'}).click()},
    {name:'scan',scope:'[role=dialog]',open:async p=>{await p.getByRole('button',{name:'Add new'}).click();await p.getByRole('dialog').getByRole('button',{name:/Scan a receipt/}).click();}},
    {name:'invite',scope:'[role=dialog]',open:async p=>{await openSection(p,'People');await p.getByRole('button',{name:'Invite someone'}).click();}},

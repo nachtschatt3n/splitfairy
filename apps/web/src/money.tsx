@@ -8,9 +8,10 @@ import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {AmountRead,expenseCents} from './amount.js';
 import {deviceDateTime,number} from './format.js';
 import {formatCurrency} from './currency.js';
+import {rateExample,rateField} from './paid-in.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
-import {convertCents,entryCurrencies,foreignEntryOpen,money as validCents,rate,type Currency,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,entryFields,entryOf,money as validCents,rate,tripRate,type Currency,type Expense,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {Button,Sheet,cents,fmt,list,money,today,uid,type Remove,type Save} from './common.js';
 
 const CATEGORIES:Expense['category'][]=['food','activity','transport','stay','other'];
@@ -18,13 +19,11 @@ const familyName=(trip:Trip,id:string)=>trip.families.find(f=>f.id===id)?.name??
 /** What currency an edit form is currently stating an amount in: null for the trip's own currency,
  *  'invalid' when a foreign currency is chosen but its rate cannot be used. Never guess a rate — a
  *  foreign amount read as trip currency would silently move the ledger total. */
-export function readEntry(tripCurrency:Currency,entryCurrency:Currency,rateText:string):{currency:Currency;rate:number}|'invalid'|null{
+export function readEntry(tripCurrency:Currency,entryCurrency:PaidCurrency,rateText:string):{currency:PaidCurrency;rate:number}|'invalid'|null{
  if(entryCurrency===tripCurrency)return null;
  const value=Number(rateText.replace(',','.'));
  return Number.isFinite(value)&&value>0&&rate.safeParse(value).success?{currency:entryCurrency,rate:value}:'invalid';
 }
-/** A rate as text for its field, empty when there is none. */
-const rateField=(rate:number|null|undefined)=>rate===null||rate===undefined?'':number(rate);
 export const canChange=(trip:Trip,user:User|null|undefined,role:string,item:{authorId:string})=>!trip.archived&&role!=='viewer'&&(role==='organizer'||(!!user&&item.authorId===user.id));
 
 /** A single-line, single-split expense (not from a receipt) can be edited completely, split options included; anything richer keeps its split. */
@@ -37,7 +36,9 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  const split=simpleSplit(expense),singlePayer=expense.payers.length===1;
  const [failure,setFailure]=useState('');
  const [notes,setNotes]=useState(expense.notes??''),[title,setTitle]=useState(expense.title),[date,setDate]=useState(expense.date),[category,setCategory]=useState(expense.category);
- const [amount,setAmount]=useState(money(Math.abs(expense.entryTotal??expense.total))),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
+ // What was handed over, if that was not the trip currency.
+ const stated=entryOf(expense),recordedAmount=()=>money(Math.abs((stated??expense).total));
+ const [amount,setAmount]=useState(recordedAmount),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
  const [eventId,setEventId]=useState(split?.eventId??''),[splitState,setSplitState]=useState<SplitState>(()=>initialSplit(trip,trip.people,split));
  const [originalSplit,setOriginalSplit]=useState(splitState);
  const [editSplit,setEditSplit]=useState(false),[editPayers,setEditPayers]=useState(!singlePayer);
@@ -45,21 +46,24 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  // An expense is edited in the currency it was paid in. The currency and rate are editable, so an
  // amount entered in the wrong currency can be re-stated later; the conversion still happens once,
  // on save, and the stored trip-currency total is always what the foreign amount converts to.
- const [entryCurrency,setEntryCurrency]=useState<Currency>(expense.entryCurrency??currency);
- const [rateText,setRateText]=useState(rateField(expense.entryRate??trip.foreignRate));
+ const [entryCurrency,setEntryCurrency]=useState<PaidCurrency>(stated?.currency??currency);
+ // Each currency keeps the rate typed for it. Before that, it is the recorded one or the trip's, never that of another currency.
+ const [rates,setRates]=useState<Partial<Record<PaidCurrency,string>>>({});
+ const rateText=rates[entryCurrency]??rateField(stated?.currency===entryCurrency?stated.rate:tripRate(trip,entryCurrency));
  const reading=readEntry(currency,entryCurrency,rateText);
  const foreign=reading!==null;
  const entry=reading==='invalid'?null:reading;
- // Without a trip rate the server takes no new reading, so an expense keeps the one it has: its amount
- // and rate are shown but not editable, and the only other choice is the trip's own currency.
- const open=foreignEntryOpen(trip),choices=entryCurrencies(trip,expense.entryCurrency,entryCurrency);
+ // Without a trip rate for a currency the server takes no new reading in it, so an expense keeps the one
+ // it has: its amount and rate are shown but not editable, and only the other currencies can be chosen.
+ const takes=(c:PaidCurrency)=>c===currency||tripRate(trip,c)!==undefined;
+ const open=takes(entryCurrency),choices=entryCurrencies(trip,stated?.currency,entryCurrency);
  const typedCents=expenseCents(amount);
- const recorded=!!entry&&entry.currency===expense.entryCurrency&&entry.rate===expense.entryRate&&typedCents!==null&&sign*typedCents===expense.entryTotal;
- const chooseCurrency=(next:Currency)=>{
+ const recorded=!!entry&&entry.currency===stated?.currency&&entry.rate===stated.rate&&typedCents!==null&&sign*typedCents===stated.total;
+ const chooseCurrency=(next:PaidCurrency)=>{
   setEntryCurrency(next);
   // Back to the currency it was recorded in, the trip's own included: what was typed meanwhile was in
   // the other currency, and nothing can convert it now.
-  if(!open&&next===(expense.entryCurrency??currency)){setAmount(money(Math.abs(expense.entryTotal??expense.total)));setRateText(rateField(expense.entryRate));}
+  if((!open||!takes(next))&&next===(stated?.currency??currency)){setAmount(recordedAmount());setRates({...rates,[next]:undefined});}
  };
  const initialContributions=()=>Object.fromEntries(trip.families.map(f=>[f.id,money(sign*paidBy(expense,f.id))]));
  // The payer contributions below are in the TRIP currency, so seeding them from the amount box means
@@ -73,8 +77,8 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  const [contributions,setContributions]=useState(initialContributions);
  const startEdit=()=>{
   setNotes(expense.notes??'');setTitle(expense.title);setDate(expense.date);setCategory(expense.category);
-  setAmount(money(Math.abs(expense.entryTotal??expense.total)));setPayer(expense.payers[0]?.familyId??'');setContributions(initialContributions());
-  setEntryCurrency(expense.entryCurrency??currency);setRateText(rateField(expense.entryRate??trip.foreignRate));
+  setAmount(recordedAmount());setPayer(expense.payers[0]?.familyId??'');setContributions(initialContributions());
+  setEntryCurrency(stated?.currency??currency);setRates({});
   const original=initialSplit(trip,trip.people,split);
   setEventId(split?.eventId??'');setSplitState(original);setOriginalSplit(original);setEditSplit(false);setEditPayers(!singlePayer);
   setOpened(expense);setEditing(true);
@@ -84,7 +88,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
   if(foreign&&!open&&!recorded)return {error:foreignClosed(entryCurrency)};
   if(reading==='invalid')return {error:spend.enterRate(currency,entryCurrency)};
   const parsedAmount=expenseCents(amount);
-  const typedTotal=split&&parsedAmount!==null?sign*parsedAmount:(expense.entryTotal??expense.total);
+  const typedTotal=split&&parsedAmount!==null?sign*parsedAmount:(stated??expense).total;
   const total=split&&parsedAmount!==null?(entry?convertCents(sign*parsedAmount,entry.rate):sign*parsedAmount):expense.total;
   const splitChanged=editSplit||eventId!==(split?.eventId??'')||(!eventId&&JSON.stringify(splitState)!==JSON.stringify(originalSplit));
   const recalculate=!!split&&(splitChanged||total!==expense.total);
@@ -130,10 +134,11 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  const submit=async(e:FormEvent)=>{
   e.preventDefault();
   if(!editable||!candidate||'error' in candidate)return;
-  const {allocations:_a,authorId:_b,entryCurrency:_c,entryRate:_d,entryTotal:_e,...value}=expense;
+  const {allocations:_a,authorId:_b,entryCurrency:_c,entryRate:_d,entryTotal:_e,paid,...value}=expense,fields=entryFields(entry?{...entry,total:candidate.entryTotal}:undefined);
   await persist({...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
    total:candidate.total,payers:candidate.payers,lines:candidate.lines,
-   ...(entry?{entryCurrency:entry.currency,entryRate:entry.rate,entryTotal:candidate.entryTotal}:{})});
+   // Left out, the server would take the recorded one as still true. Null says it no longer is.
+   ...(paid?{paid:null}:{}),...fields});
  };
  const persist=async(value:unknown)=>{
   if(!editable)return;
@@ -146,7 +151,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
   {failure&&<p role="alert">{failure}</p>}
   {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">{t.missingShares}</p>}
   {!editing||!editable?<div className="detail">
-   <dl className="facts"><div><dt>{t.amount}</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{expense.entryCurrency&&expense.entryRate&&expense.entryTotal!==undefined&&<div><dt>{t.paidIn(expense.entryCurrency)}</dt><dd>{formatCurrency(expense.entryTotal,expense.entryCurrency)} <small>{t.atRate(number(expense.entryRate))}</small></dd></div>}<div><dt>{common.date}</dt><dd>{fmt(expense.date)}</dd></div><div><dt>{spend.paidBy}</dt><dd>{list(expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`))}</dd></div><div><dt>{spend.category}</dt><dd>{spend.categories[expense.category]}</dd></div><div className="wide"><dt>{t.split}</dt><dd>{describeSplit(trip,expense,true)}</dd></div></dl>
+   <dl className="facts"><div><dt>{t.amount}</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{stated&&<div><dt>{t.paidIn(stated.currency)}</dt><dd>{formatCurrency(stated.total,stated.currency)} <small>{t.atRate(number(stated.rate))}</small></dd></div>}<div><dt>{common.date}</dt><dd>{fmt(expense.date)}</dd></div><div><dt>{spend.paidBy}</dt><dd>{list(expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`))}</dd></div><div><dt>{spend.category}</dt><dd>{spend.categories[expense.category]}</dd></div><div className="wide"><dt>{t.split}</dt><dd>{describeSplit(trip,expense,true)}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
    {expense.lines.length>1&&<div className="detail-block"><h3>{t.items}</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s,true)).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>{t.whoPays}</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
@@ -162,9 +167,9 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
    <label>{common.notesOptional}<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder={spend.notesExample}/></label>
    {split&&<><label>{expense.total<0?t.refundIn(entryCurrency):spend.amountIn(entryCurrency)}<input inputMode="decimal" value={amount} readOnly={!open&&recorded} onChange={e=>setAmount(e.target.value)} required/></label>
     <AmountRead value={amount} currency={entryCurrency} read={expenseCents}/>
-    {choices.length>1&&<label>{spend.paidIn}<select value={entryCurrency} onChange={e=>chooseCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===currency?spend.tripCurrency(c):c}</option>)}</select></label>}
-    {foreign&&<><label>{spend.oneIsWorth(entryCurrency,currency)}<input inputMode="decimal" value={rateText} readOnly={!open&&recorded} onChange={e=>setRateText(e.target.value)} placeholder={number(.92)} required/></label>
-     <p className="helper">{entry?t.countsAs(formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency),number(entry.rate),currency):spend.enterRateExample(currency,entryCurrency,number(.92))}</p>
+    {choices.length>1&&<label>{spend.paidIn}<select value={entryCurrency} onChange={e=>chooseCurrency(e.target.value as PaidCurrency)}>{choices.map(c=><option key={c} value={c}>{c===currency?spend.tripCurrency(c):c}</option>)}</select></label>}
+    {foreign&&<><label>{spend.oneIsWorth(entryCurrency,currency)}<input inputMode="decimal" value={rateText} readOnly={!open&&recorded} onChange={e=>setRates({...rates,[entryCurrency]:e.target.value})} placeholder={rateExample(trip,entryCurrency)} required/></label>
+     <p className="helper">{entry?t.countsAs(formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency),number(entry.rate),currency):spend.enterRateExample(currency,entryCurrency,rateExample(trip,entryCurrency))}</p>
      {!open&&recorded&&<p className="helper">{t.noRate(entryCurrency)}</p>}</>}</>}
    {editPayers?<fieldset className="split-editor"><legend>{t.contributions}</legend>
     {trip.families.map(f=><Fragment key={f.id}><label>{spend.familyPaidIn(f.name,currency)}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder={money(0)}/></label><AmountRead value={contributions[f.id]??''} currency={currency} read={expenseCents}/></Fragment>)}
@@ -175,7 +180,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
      <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>{t.useShares}</Button>
     </>}</>}
-   {!split&&<p className="helper">{expense.receiptIds.length?(expense.entryCurrency&&!open?t.receiptNoRate(expense.entryCurrency):t.receiptItems):t.severalItems}</p>}
+   {!split&&<p className="helper">{expense.receiptIds.length?(stated&&!takes(stated.currency)?t.receiptNoRate(stated.currency):t.receiptItems):t.severalItems}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
    <Button type="submit" disabled={busy||!candidate||'error' in candidate}>{common.saveChanges} <ArrowRight size={17}/></Button>
@@ -202,15 +207,15 @@ function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
   <Button kind="ghost" onClick={()=>{setOpen(!open);setRows(null);setFailed(false);}}>{open?t.hideHistory:t.viewHistory}</Button>
   {open&&(failed?<p role="alert">{t.historyUnavailable}</p>:
    !rows?<p role="status">{t.loadingHistory}</p>:!rows.length?<p>{t.noHistory}</p>:
-   rows.map(({expense:e,changedAt,changedBy})=><details key={e.version}>
-    <summary>{t.version(e.version)} · {t.status[e.status]} · {formatCurrency(e.total,trip.currency)}{e.entryCurrency?` · ${t.wasPaidIn(e.entryCurrency)}`:''}</summary>
+   rows.map(({expense:e,changedAt,changedBy})=>{const paid=entryOf(e);return <details key={e.version}>
+    <summary>{t.version(e.version)} · {t.status[e.status]} · {formatCurrency(e.total,trip.currency)}{paid?` · ${t.wasPaidIn(paid.currency)}`:''}</summary>
     <p>{e.title} · {fmt(e.date)} · {t.categories[e.category]}</p>
-    {e.entryCurrency&&e.entryRate&&e.entryTotal!==undefined&&<p>{t.paidIn(e.entryCurrency)} · {formatCurrency(e.entryTotal,e.entryCurrency)} <small>{t.atRate(number(e.entryRate))}</small></p>}
+    {paid&&<p>{t.paidIn(paid.currency)} · {formatCurrency(paid.total,paid.currency)} <small>{t.atRate(number(paid.rate))}</small></p>}
     {e.notes&&<p>{e.notes}</p>}
     <p className="helper">{t.replaced(changedBy===FORMER?t.formerMember:changedBy,deviceDateTime(changedAt))}</p>
     {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{t.paid(familyName(trip,p.familyId))}</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}
     {Array.from(new Set((e.allocations??[]).map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{t.share(familyName(trip,id))}</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
-   </details>))}
+   </details>;}))}
  </section>;
 }
 

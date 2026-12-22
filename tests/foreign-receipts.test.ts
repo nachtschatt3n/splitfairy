@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {Store} from '../apps/server/src/store.js';
 import {claimReceipt,processReceipt,readReceiptCurrency} from '../apps/server/src/receipt.js';
 import {convertAmounts,convertCents,expenseSchema} from '../packages/domain/src/model.js';
-import {draftFromReceipt,expenseFromDraft,restoreDraft,reviewSummary,withCurrency,CUSTOM,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {draftFromReceipt,expenseFromDraft,rateText,restoreDraft,reviewSummary,withCurrency,CUSTOM,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
 
 /** A restaurant bill of the shape that exposed every one of these defects: printed in dollars on a
  *  trip whose ledger is in euros, with an automatic gratuity and sales tax added AFTER the items,
@@ -191,7 +191,7 @@ describe('turning a scanned dollar receipt into an expense',()=>{
  it('starts from what the receipt was printed in and the trip rate',()=>{
   const draft=build();
   expect(draft.currency).toBe('USD');
-  expect(draft.rate).toBe('0.9375');
+  expect(rateText(draft,trip)).toBe('0.9375');
   expect(draft.total).toBe('105.44');
  });
  it('converts once and records what was actually handed over',()=>{
@@ -263,16 +263,16 @@ describe('turning a scanned dollar receipt into an expense',()=>{
   expect(expense.total).toBe(1000);
  });
  it('reads a receipt scanned before the currency was recorded as the trip currency',()=>{
-  const old=draftFromReceipt(receiptWith({currency:undefined}),tripWith({foreignRate:RATE}),'2026-03-03',key);
+  const trip=tripWith({foreignRate:RATE}),old=draftFromReceipt(receiptWith({currency:undefined}),trip,'2026-03-03',key);
   expect(old.currency).toBe('EUR');
-  expect(old.rate).toBe('');
+  expect(rateText(old,trip)).toBe('');
  });
  it('fills in a draft saved before the currency was recorded',()=>{
   const fresh=build();
   const saved={...fresh,currency:undefined,rate:undefined} as unknown as ReceiptDraft;
   const restored=restoreDraft(saved,fresh);
   expect(restored.currency).toBe('USD');
-  expect(restored.rate).toBe('0.9375');
+  expect(rateText(restored,trip)).toBe('0.9375');
  });
 });
 
@@ -281,17 +281,18 @@ describe('correcting a currency the scan got wrong',()=>{
  it('can be switched to the other currency, keeping the trip rate',()=>{
   const draft=draftFromReceipt(receiptWith({currency:'EUR'}),trip,'2026-03-03',key);
   expect(draft.currency).toBe('EUR');
-  const fixed=withCurrency(draft,'USD',trip);
+  const fixed=withCurrency(draft,'USD');
   expect(fixed.currency).toBe('USD');
-  expect(fixed.rate).toBe('0.9375');
+  expect(rateText(fixed,trip)).toBe('0.9375');
  });
  it('drops the rate when it is switched back to the trip currency',()=>{
   const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
-  expect(withCurrency(draft,'EUR',trip)).toMatchObject({currency:'EUR',rate:''});
+  const back=withCurrency({...draft,rate:'0.8'},'EUR');
+  expect(back.currency).toBe('EUR');expect(rateText(back,trip)).toBe('');
  });
  it('builds a plain trip-currency expense once the currency is corrected',()=>{
   const draft=draftFromReceipt(receiptWith({currency:'USD',total:1000,items:[{label:'Coffee',amount:1000}]}),trip,'2026-03-03',key);
-  const corrected=withCurrency({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},'EUR',trip);
+  const corrected=withCurrency({...draft,payer:'f1',items:draft.items.map(i=>({...i,target:'',needsTarget:false}))},'EUR');
   const expense=expenseFromDraft(corrected,trip,'r',key);
   expect(expense.entryCurrency).toBeUndefined();
   expect(expense.total).toBe(1000);
@@ -534,30 +535,30 @@ describe('small guards that only matter when something is odd',()=>{
  it('keeps a rate someone typed when the currency is chosen again',()=>{
   const trip=tripWith({foreignRate:RATE});
   const draft=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
-  expect(withCurrency({...draft,rate:'0.8'},'USD',trip).rate).toBe('0.8');
+  expect(withCurrency({...draft,rate:'0.8'},'USD').rate).toBe('0.8');
  });
- it('replaces a stored rate that is not even text',()=>{
+ it('takes the trip rate for a stored one that is not even text',()=>{
   const trip=tripWith({foreignRate:RATE});
   const fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
-  expect(restoreDraft({...fresh,rate:42} as any,fresh).rate).toBe('0.9375');
+  expect(rateText(restoreDraft({...fresh,rate:42} as any,fresh),trip)).toBe('0.9375');
  });
  // A rate cleared offline reaches the screens as null until the server has caught up.
  it.each([null,undefined])('leaves the rate empty while the trip has none (%s), and takes a later one',none=>{
   const closed=tripWith({foreignRate:none}),receipt=receiptWith({currency:'USD'});
   const waiting=draftFromReceipt(receipt,closed,'2026-03-03',key);
-  expect(waiting.rate).toBe('');
-  expect(withCurrency(withCurrency(waiting,'EUR',closed),'USD',closed).rate).toBe('');
-  const fresh=draftFromReceipt(receipt,tripWith({foreignRate:RATE}),'2026-03-03',key);
-  expect(restoreDraft({...waiting,title:'Edited'},fresh)).toMatchObject({title:'Edited',currency:'USD',rate:'0.9375'});
+  expect(rateText(waiting,closed)).toBe('');
+  expect(rateText(withCurrency(withCurrency(waiting,'EUR'),'USD'),closed)).toBe('');
+  const open=tripWith({foreignRate:RATE}),fresh=draftFromReceipt(receipt,open,'2026-03-03',key),restored=restoreDraft({...waiting,title:'Edited'},fresh);
+  expect(restored).toMatchObject({title:'Edited',currency:'USD'});expect(rateText(restored,open)).toBe('0.9375');
  });
- it.each(['','null','undefined','0','abc'])('fills an unusable saved rate (%j) from the fresh draft',rate=>{
-  const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
-  expect(restoreDraft({...fresh,rate},fresh).rate).toBe('0.9375');
+ it.each(['','null','undefined','0','abc'])('takes the trip rate for an unusable saved one (%j)',rate=>{
+  const trip=tripWith({foreignRate:RATE}),fresh=draftFromReceipt(receiptWith({currency:'USD'}),trip,'2026-03-03',key);
+  expect(rateText(restoreDraft({...fresh,rate},fresh),trip)).toBe('0.9375');
  });
  it('keeps a usable saved rate, and gives a draft corrected to the trip currency none',()=>{
   const fresh=draftFromReceipt(receiptWith({currency:'USD'}),tripWith({foreignRate:RATE}),'2026-03-03',key);
   expect(restoreDraft({...fresh,rate:'0,8'},fresh).rate).toBe('0,8');
-  expect(restoreDraft({...fresh,currency:'EUR',rate:''},fresh)).toMatchObject({currency:'EUR',rate:''});
+  const corrected=restoreDraft({...fresh,currency:'EUR',rate:''},fresh);expect(corrected.currency).toBe('EUR');expect(corrected.rate).toBeUndefined();
  });
  it('accepts a posted expense whose shares cancel inside one line',()=>{
   const store=new Store(new DatabaseSync(':memory:'));

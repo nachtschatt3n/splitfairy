@@ -5,9 +5,12 @@ import {t} from './i18n/common.js';
 /** The app bundle this page runs, e.g. "/assets/index-AbC123.js". */
 const running=()=>{const src=document.querySelector<HTMLScriptElement>('script[type=module][src*="/assets/index-"]')?.src;return src?new URL(src).pathname:null;};
 
+/** The same as a short name to read out, or null in development. */
+export const runningBuild=()=>running()?.match(/index-([\w-]+)\.js$/)?.[1]??null;
+
 /** Asks the server which bundle is current; a query string keeps the offline cache out of it. */
 async function latest(){
- try{const html=await (await fetch(`/?version-check=${Date.now()}`,{cache:'no-store'})).text();return html.match(/\/assets\/index-[\w-]+\.js/)?.[0]??null;}catch{return null;}
+ try{const html=await (await fetch(`/?version-check=${Date.now()}`,{cache:'no-store',signal:AbortSignal.timeout(15_000)})).text();return html.match(/\/assets\/index-[\w-]+\.js/)?.[0]??null;}catch{return null;}
 }
 
 /**
@@ -34,6 +37,10 @@ async function fetchUpdate(){
  }catch{/* reload anyway */}
 }
 
+export type UpdateCheck='current'|'newer'|'unreachable';
+export async function checkForUpdate():Promise<UpdateCheck>{const next=await latest();return !next?'unreachable':next===running()?'current':'newer';}
+export const applyUpdate=()=>fetchUpdate().then(()=>location.reload());
+
 /**
  * A home-screen app can stay open for days on an old version, or start from an old offline copy. Check at
  * the start, when it comes back to the front and every half hour; update right away if nothing is open,
@@ -48,8 +55,8 @@ export function useAppUpdate(busy:boolean,beforeReload:()=>void){
  useEffect(()=>{
   const current=running();if(!current)return;
   let newer:string|null=null,applying=false;
-  // Never reload under someone's fingers: an open sheet or a half-typed field waits for the button.
-  const inUse=()=>busyRef.current||!!document.querySelector('[role=dialog]')||document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
+  // Never reload under someone's fingers: an open sheet, a half-typed field, an unsaved form or a token that is shown only once waits for the button.
+  const inUse=()=>busyRef.current||!!document.querySelector('[role=dialog],[data-unsaved],.token-fresh')||document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
   const check=async(atStart=false)=>{
    if(document.visibilityState!=='visible')return;
    if(!newer){const next=await latest();if(next&&next!==current)newer=next;}
@@ -77,5 +84,5 @@ export function useAppUpdate(busy:boolean,beforeReload:()=>void){
 
 export function UpdateBanner(){
  const [busy,setBusy]=useState(false);
- return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>{t.updateReady}</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void fetchUpdate().then(()=>location.reload());}}>{busy?t.updating:t.updateNow}</button></div>;
+ return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>{t.updateReady}</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void applyUpdate();}}>{busy?t.updating:t.updateNow}</button></div>;
 }

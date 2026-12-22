@@ -777,3 +777,28 @@ input[type=date]{min-width:150px}
 .event-bill .btn,.form-stack>.btn-secondary{white-space:normal}
 /* "Als bezahlt eintragen" does not fit beside the names and the amount on a phone. */
 @media(max-width:740px){:lang(de) .transfer-row{flex-wrap:wrap;row-gap:0}:lang(de) .transfer-row .row-action{flex-basis:100%;justify-content:flex-end}}
+
+/* Rates per currency in the trip settings; the example is what shows a rate typed the wrong way round. */
+.rate-form{gap:10px}.rate-form .rate-example{font-size:14px;font-weight:800;color:var(--ink)}.rate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}.rate-actions .text-button{white-space:normal;text-align:left;flex:0 1 auto}
+.settings-block>.text-button{margin-top:10px}
+/* The one question a receipt with an unclear currency starts with. */
+.currency-question{display:grid;gap:10px;min-width:0;border:2px solid var(--link);border-radius:14px;padding:12px 14px}.currency-question legend{font-size:15px;color:var(--ink)!important;margin:0;padding:0 6px}
+.currency-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.currency-choices .btn{white-space:normal;padding:10px}
+.currency-read{overflow-wrap:anywhere}
+.row-amount small{white-space:normal}.row-amount:has(small){text-align:right}@media(max-width:740px){.row-amount:has(small){max-width:42%}}
+.check-tag{white-space:nowrap}
+.conflict .text-button:disabled{opacity:.5;cursor:not-allowed}
+/* ---- Your account ---- */
+.account-page>.card,.account-page>.two-column{margin-top:21px}
+.account-page .page-heading{margin-bottom:0}.account-page h1:focus{outline:none}
+.account-column{display:grid;gap:21px;align-content:start;min-width:0}
+.account-page .card>p,.account-page .card strong,.account-page .card code{overflow-wrap:anywhere}
+.account-page .card>p{margin:8px 0}.account-page .card>.helper{margin:8px 0 14px}
+.account-page .account-row{margin-top:0}
+.account-page>.notice{margin:21px 0 0}.account-page .card>p code{font-size:14px;background:var(--surface-2);padding:1px 5px;border-radius:5px}
+.account-page .notice .text-button{margin-left:auto;flex:none}
+.account-back,.sidebar .small-user{min-height:44px;text-align:left}
+.account-page .card>.form-stack{margin-top:14px}.account-page .card>.helper:last-child{margin-bottom:0}
+.sidebar .small-user{display:flex}
+/* A problem reported from the bottom of the page must be seen there. */
+.account-note{position:sticky;top:12px;z-index:5}.account-note .toast{box-shadow:0 6px 20px #0b24282e}

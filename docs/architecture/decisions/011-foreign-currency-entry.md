@@ -4,7 +4,8 @@
 
 Amend [002](002-integer-cents.md): an expense may be entered in the trip's other supported currency,
 converted once when it is saved. The ledger itself stays single-currency, so mixed-currency ledgers
-remain out of scope and no stored balance is ever reinterpreted.
+remain out of scope and no stored balance is ever reinterpreted. [015](015-more-currencies.md) extends
+this to more currencies.
 
 An expense keeps `total`, `payers`, `lines` and `allocations` in trip-currency cents. A foreign entry
 adds `entryCurrency`, `entryTotal` and `entryRate`, and the server refuses the record unless
@@ -44,8 +45,9 @@ several items keeps its split, and is corrected by voiding it and adding it agai
 a foreign reading on such an expense rather than leaving the rule to the screens: once stored, no
 screen could correct or clear it, so every member would see a claim about what was paid that nobody
 can edit or undo. A stay's booking
-cost is edited in Spend once it has been re-stated, because the plan's own form knows only the
-trip-currency cost and rebuilding the expense from it would drop the foreign reading.
+cost is edited in Spend once it has been re-stated, because rebuilding the
+expense from the plan's own form would drop the foreign reading. A new cost can be entered there in any
+currency with a rate ([015](015-more-currencies.md)).
 
 The foreign reading is part of what an expense claims, so it is covered by the same protections as the
 amount: the revision history shows the currency, foreign amount and rate of every version, the offline

@@ -1,10 +1,11 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
-import {sameExpenseSplit,type Command,type Expense,type Trip} from '../../../packages/domain/src/model.js';
+import {entryOf,isExtra,PAID_CURRENCIES,sameExpenseSplit,withPaidKept,type Command,type Expense,type ExtraCurrency,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
 import {fmt,fmtTime,number,weightLabel} from './common.js';
 import {formatCurrency} from './currency.js';
 import {t as common} from './i18n/common.js';
 import {t as spend} from './i18n/expenses.js';
 import {t} from './i18n/conflicts.js';
+import {readingOf} from './receipt-draft.js';
 import {restoredId,sameOrigin} from './restored.js';
 import {describeSplit} from './split.js';
 
@@ -42,13 +43,14 @@ function costShares(cost:any,trip:Trip):Expense['allocations']{
  return prior&&sameExpenseSplit(prior,cost)?prior.allocations:allocateExpense({total:cost.total,payers:cost.payers,splits:cost.lines.flatMap((l:any)=>l.splits)},trip.people);
 }
 function costRows(stay:any,trip:Trip):Row[]{
- const cost=stay.bookingExpense?(stay.bookingExpense.status==='posted'?stay.bookingExpense:undefined):linkedCost(stay,trip);
- if(!cost)return [[t.booking.cost,t.nothing]];
+ const sent=stay.bookingExpense?(stay.bookingExpense.status==='posted'?stay.bookingExpense:undefined):linkedCost(stay,trip);
+ if(!sent)return [[t.booking.cost,t.nothing]];
+ const cost:any=withPaidKept(sent,trip.expenses.find(e=>e.id===sent.id)),paid=entryOf(cost);
  let shares:string;
  try{shares=lines(shareTexts(costShares(cost,trip),trip,cents=>formatCurrency(cents,trip.currency)));}
  catch{shares=t.unknownShares;}
  return [
-  [t.booking.cost,cost.entryCurrency?t.convertedFrom(formatCurrency(cost.total,trip.currency),formatCurrency(cost.entryTotal,cost.entryCurrency),number(cost.entryRate)):formatCurrency(cost.total,trip.currency)],
+  [t.booking.cost,paid?t.convertedFrom(formatCurrency(cost.total,trip.currency),formatCurrency(paid.total,paid.currency),number(paid.rate)):formatCurrency(cost.total,trip.currency)],
   [t.booking.paidBy,lines(cost.payers.map((p:any)=>`${name(trip.families,p.familyId)} ${formatCurrency(p.amount,trip.currency)}`))],
   [t.booking.sharedBy,shares],[t.booking.title,cost.title],[t.booking.date,fmt(cost.date)],[t.booking.notes,cost.notes??''],
  ];
@@ -73,7 +75,8 @@ export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
   case 'trip':return ([
    ['name',common.name,v.name],['start',t.firstDay,fmt(v.start??'')],['end',t.lastDay,fmt(v.end??'')],['theme',t.look,word(Object.fromEntries(Object.entries(common.themes).map(([id,[label]])=>[id,label])),v.theme??'classic')],
    ['foreignRate',t.exchangeRate,v.foreignRate?number(v.foreignRate):t.notSet],['archived',t.archive,yes(v.archived)],['reminders',t.reminders,yes(v.reminders)],
-  ] as [string,string,string][]).filter(([key])=>key in v).map(([,label,text])=>[label,text]);
+  ] as [string,string,string][]).filter(([key])=>key in v).map(([,label,text]):Row=>[label,text])
+   .concat(PAID_CURRENCIES.filter(c=>isExtra(c)&&c in (v.rates??{})).map((c):Row=>[t.rateOf(c),v.rates[c]?number(v.rates[c]):t.notSet]));
  }
 }
 
@@ -85,15 +88,15 @@ function itemShares(line:Expense['lines'][number],trip:Trip,amount:(cents:unknow
 }
 /** Everything a queued expense says, by the name of its field. Amounts are in the trip's currency unless they were paid in another. */
 export function describeExpense(v:any,trip:Trip):Record<string,Row>{
- const amount=(cents:unknown,currency=trip.currency)=>Number.isSafeInteger(cents)?formatCurrency(cents as number,currency):'';
+ const paid=entryOf(v),amount=(cents:unknown,currency:PaidCurrency|undefined=trip.currency)=>Number.isSafeInteger(cents)?formatCurrency(cents as number,currency):'';
  const items:Expense['lines']=v.lines??[];
  return {
   title:[t.title,v.title??''],date:[t.day,fmt(v.date??'')],category:[spend.category,word(spend.categories,v.category)],total:[t.total,amount(v.total)],
-  entryCurrency:[spend.paidIn,v.entryCurrency??trip.currency??'EUR'],entryTotal:[t.paidAmount,v.entryCurrency?amount(v.entryTotal,v.entryCurrency):amount(v.total)],entryRate:[t.exchangeRate,v.entryRate?number(v.entryRate):''],
+  entryCurrency:[spend.paidIn,paid?.currency??trip.currency??'EUR'],entryTotal:[t.paidAmount,paid?amount(paid.total,paid.currency):amount(v.total)],entryRate:[t.exchangeRate,paid?number(paid.rate):''],
   payers:[spend.paidBy,lines((v.payers??[]).map((p:any)=>`${name(trip.families,p.familyId)} ${amount(p.amount)}`))],
   lines:[t.items,lines(items.map(line=>`${line.label} ${amount(line.amount)} · ${describeSplit(trip,{...v,lines:[line]})} · ${itemShares(line,trip,amount)}`))],
   notes:[t.notes,v.notes??''],
-  receiptIds:[t.receipts,(v.receiptIds??[]).map((id:string)=>{const r=trip.receipts.find(r=>r.id===id);return r?[r.merchant||spend.receiptPhoto,r.total==null?'':formatCurrency(r.total,r.currency??trip.currency)].filter(Boolean).join(' '):t.gone;}).join(', ')],
+  receiptIds:[t.receipts,(v.receiptIds??[]).map((id:string)=>{const r=trip.receipts.find(r=>r.id===id),read=r&&readingOf(r,trip);return read?[r.merchant||spend.receiptPhoto,read.total===null?'':formatCurrency(read.total,read.currency)].filter(Boolean).join(' '):t.gone;}).join(', ')],
   status:[t.status,word(t.statuses,v.status)],
  };
 }
@@ -132,6 +135,8 @@ function rebaseCost(v:any,current:any,trip:Trip,newId:string):string|undefined{
  if(!linked&&prior?.status==='posted')return t.costSeparate;
  v.bookingExpense={...cost,id:linked?.id??(prior?newId:cost.id),version:linked?.version??0,receiptIds:[]};
  v.expenseId=v.bookingExpense.id;
+ // From before the cost was restated in this currency, or from a version that does not know it: as for any other expense.
+ if(linked?.paid&&cost.paid===undefined&&!cost.entryCurrency&&cost.total!==linked.total)return t.paidUnknown(linked.paid.currency);
  if(v.bookingExpense.payers.some((p:any)=>!has(trip.families,p.familyId)))return t.costPayerGone;
  try{costShares(v.bookingExpense,trip);}catch{return t.costSharerGone;}
 }
@@ -155,6 +160,7 @@ export function propose(command:Command,trip:Trip,newId:string):Proposal|null{
  const {entity,action}=command,value=command.value as any;
  if(entity==='trip'){
   const now:any={name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null,archived:trip.archived,reminders:!trip.remindersOff};
+  if(value.rates)now.rates=Object.fromEntries(Object.keys(value.rates).map(c=>[c,trip.rates?.[c as ExtraCurrency]??null]));
   return {current:Object.fromEntries(Object.keys(value).filter(key=>key in now).map(key=>[key,now[key]])),next:value,expectedVersion:trip.version};
  }
  const list=(trip[LISTS[entity]]??[]) as any[],id=String(value?.id),exact=list.find(row=>row.id===id);

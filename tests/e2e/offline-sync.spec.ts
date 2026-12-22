@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createTrip, invite, iso, openSection, operatorCode, signInAsAdmin, unique } from './helpers.js';
+import { closeAccount, createTrip, invite, iso, openAccount, openSection, operatorCode, signInAsAdmin, unique } from './helpers.js';
 
 test.use({ trace: 'off', screenshot: 'off' });
 for (const scenario of ['membership revoked', 'conflicting edits', 'a reviewed resubmission'] as const) {
@@ -58,10 +58,11 @@ for (const scenario of ['membership revoked', 'conflicting edits', 'a reviewed r
       await reader.goto('/');
       await reader.getByRole('button', { name: 'Accept invitation' }).click();
       await reader.getByRole('button', { name: new RegExp(name) }).click();
-      await openSection(reader, 'People');
+      await openAccount(reader);
       const toggle = reader.getByRole('checkbox', { name: /Allow offline access/ });
       await toggle.click();
       await expect(toggle).toBeChecked();
+      await closeAccount(reader);
       await openSection(reader, 'Shop');
       async function count(item: string) {
         const response = await page.request.get(path);
@@ -101,10 +102,11 @@ for (const scenario of ['membership revoked', 'conflicting edits', 'a reviewed r
         return;
       }
       await page.reload();
-      await openSection(page, 'People');
+      await openAccount(page);
       const adminToggle = page.getByRole('checkbox', { name: /Allow offline access/ });
       await adminToggle.click();
       await expect(adminToggle).toBeChecked();
+      await closeAccount(page);
       await openSection(page, 'Shop');
       for (const [p, item] of [
         [page, 'FirstEdit'],

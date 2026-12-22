@@ -3,14 +3,14 @@ import {t} from './i18n/people.js';
 import {t as common} from './i18n/common.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {RefusedChange} from './conflicts.js';
-import {AccessTokens} from './tokens.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
-import {CURRENCIES,rate,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
-import {DeviceSettings} from './access.js';
+import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
+import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
+import {currencyName,exampleRate,formatCurrency} from './currency.js';
+import {rateField} from './paid-in.js';
 import {builtBy,builtLike} from './overlay.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
@@ -99,8 +99,9 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
  </Sheet>;
 }
 
-type TripSettings={name:string;start:string;end:string;theme:string;foreignRate:number|null};
-const settingsOf=(trip:Trip):TripSettings=>({name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null});
+type TripSettings={name:string;start:string;end:string;theme:string;foreignRate:number|null}&Record<ExtraCurrency,number|null>;
+const settingsOf=(trip:Trip):TripSettings=>({name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null,
+ ...Object.fromEntries(EXTRA_CURRENCIES.map(c=>[c,trip.rates?.[c]??null])) as Record<ExtraCurrency,number|null>});
 /**
  * What saving a trip form sends: only the settings changed in it, so the others stay as they are by now.
  * If someone else changed one of the same settings since the form opened, the edit goes out against the
@@ -112,35 +113,73 @@ function tripEdit(opened:Trip,trip:Trip,form:Partial<TripSettings>){
  // The form opened on a change of this device that was still waiting. If that was refused, saving the form asks for it again.
  if(!changed.length&&builtBy(opened))changed=differing;
  const clash=changed.some(key=>now[key]!==was[key]);
- return {value:Object.fromEntries(changed.map(key=>[key,form[key]])),base:builtLike({version:(clash?opened:trip).version},opened),any:changed.length>0};
+ const rates=changed.filter(isExtra);
+ return {value:{...Object.fromEntries(changed.filter(key=>!isExtra(key)).map(key=>[key,form[key]])),...(rates.length?{rates:Object.fromEntries(rates.map(c=>[c,form[c]]))}:{})},base:builtLike({version:(clash?opened:trip).version},opened),any:changed.length>0};
+}
+
+const rounded=(value:number,places:number)=>Math.round(value*10**places)/10**places;
+/** The other way round, as a rate that can be stored: one euro is 24.75 crowns, so one crown is 0.040404 euros. */
+const inverse=(value:number)=>value>0?rounded(1/value,RATE_PLACES):NaN;
+/** A stored rate turned round, with no more decimals than it takes to get back to it: 24.75, not 24.750025. */
+const turnedRate=(value:number)=>[0,1,2,3,4,5,6].map(places=>rounded(1/value,places)).find(short=>inverse(short)===value)??inverse(value);
+/**
+ * The trip's rate for one currency. Until someone types here, the field shows the rate as it is now, and saving it does nothing.
+ * It can be typed in either direction. Turning it round keeps what was typed, because a rate typed the wrong way is the reason to.
+ */
+function RateForm({trip,currency,save,busy,onTyped,onSaved}:{trip:Trip;currency:PaidCurrency;save:Save;busy:boolean;onTyped:()=>void;onSaved:()=>void}){
+ const own=trip.currency??'EUR',current=tripRate(trip,currency),key=isExtra(currency)?currency:'foreignRate';
+ const [typed,setTyped]=useState<{text:string;opened:Trip}|null>(null),[error,setError]=useState(''),[turned,setTurned]=useState(false);
+ const rateText=typed?.text??rateField(turned&&current?turnedRate(current):current),entered=Number(rateText.trim().replace(',','.'));
+ const value=typed?rateText.trim()?turned?inverse(entered):entered:null:current??null,valid=value!==null&&rate.safeParse(value).success;
+ const [one,worth]=turned?[own,currency]:[currency,own],rough=exampleRate(currency,own),example=number(turned?rounded(1/rough,2):rough);
+ const send=async(next:number|null,opened:Trip)=>{
+  setError('');
+  const edit=tripEdit(opened,trip,{[key]:next});
+  if(edit.any&&!await save('trip',edit.value,edit.base))return;
+  setTyped(null);onSaved();
+ };
+ const submit=async(e:FormEvent)=>{
+  e.preventDefault();
+  if(!typed)return;
+  if(value!==null&&!valid){setError(t.trip.rateInvalid(worth,one,example));return;}
+  await send(value,typed.opened);
+ };
+ return <form className="inline-form rate-form" aria-label={currency} onSubmit={submit}>
+  <label>{t.trip.rateLabel(one,worth)}<input inputMode="decimal" value={rateText} onChange={e=>{setTyped({text:e.target.value,opened:typed?.opened??trip});setError('');onTyped();}} placeholder={example}/></label>
+  {valid&&<p className="rate-example" role="status">{t.trip.rateExample(`100 ${currency}`,formatCurrency(convertCents(100_00,value),own))}</p>}
+  {error&&<p className="form-error" role="alert">{error}</p>}
+  <div className="rate-actions"><Button kind="secondary" type="submit" disabled={busy}>{rateText.trim()||current===undefined?t.trip.saveRate:t.trip.turnOff}</Button>
+   <button type="button" className="text-button" onClick={()=>{setTurned(!turned);setError('');}}>{t.trip.turnRound(worth,one)}</button>
+   {current!==undefined&&!!rateText.trim()&&<button type="button" className="text-button" disabled={busy} onClick={()=>void send(null,trip)}>{t.trip.turnOff}</button>}</div>
+ </form>;
+}
+/** Which currencies the trip takes besides its own. One is shown to start with; others are there only once somebody asks for them. */
+function RateSettings({trip,save,busy}:{trip:Trip;save:Save;busy:boolean}){
+ const own=trip.currency??'EUR',pair=CURRENCIES.find(c=>c!==own)!;
+ const [added,setAdded]=useState<PaidCurrency[]>([]),[adding,setAdding]=useState(false);
+ const used=PAID_CURRENCIES.filter(c=>c!==own&&(tripRate(trip,c)!==undefined||added.includes(c))),shown=used.length?used:[pair];
+ const others=PAID_CURRENCIES.filter(c=>c!==own&&!shown.includes(c)),add=(c:PaidCurrency)=>setAdded(list=>list.includes(c)?list:[...list,c]);
+ return <div className="settings-block">
+  <h3>{shown.length>1?t.trip.payingInOthers:t.trip.payingIn(shown[0])}</h3>
+  <p>{shown.length>1?t.trip.ratesHint(own):t.trip.rateHint(shown[0],own)}</p>
+  {shown.map(c=><RateForm key={c} trip={trip} currency={c} save={save} busy={busy} onTyped={()=>add(c)} onSaved={()=>setAdded(list=>list.filter(x=>x!==c))}/>)}
+  {others.length>0&&(adding?<div className="inline-form"><label>{t.trip.addWhich}<select value="" autoFocus onChange={e=>{add(e.target.value as PaidCurrency);setAdding(false);}}><option value="" disabled>{t.trip.choose}</option>{others.map(c=><option key={c} value={c}>{c} · {currencyName(c)}</option>)}</select></label></div>
+   :<button type="button" className="text-button" onClick={()=>setAdding(true)}><Plus size={15}/> {t.trip.addCurrency}</button>)}
+ </div>;
 }
 
 function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;onDeleted:()=>void;onMessage:(m:string)=>void}){
  const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
  const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
  const tripCurrency=trip.currency??'EUR';
- // Every currency but the trip's own, by name: the one trip rate applies to whatever is not settled in.
- const otherCurrency=t.trip.either(CURRENCIES.filter(c=>c!==tripCurrency));
- // Until someone types here, the field shows the trip's rate as it is now, and saving it does nothing.
- const [typedRate,setTypedRate]=useState<{text:string;opened:Trip}|null>(null),[rateError,setRateError]=useState('');
- const foreignRate=typedRate?.text??(trip.foreignRate?number(trip.foreignRate):'');
  const [opened]=useState(trip);
  const submit=async(e:FormEvent)=>{
   e.preventDefault();setError('');
   if(end<start){setError(t.trip.endBeforeStart);return;}
-  const edit=tripEdit(opened,trip,{name:name.trim()||opened.name,start,end,theme}),dates={start:trip.start,end:trip.end,...edit.value};
+  const edit=tripEdit(opened,trip,{name:name.trim()||opened.name,start,end,theme}),dates:{start:string;end:string}={start:trip.start,end:trip.end,...edit.value};
   if(dates.end<dates.start){setError('end' in edit.value?t.trip.startChanged(fmt(trip.start)):t.trip.endChanged(fmt(trip.end)));return;}
   if(edit.any&&!await save('trip',edit.value,edit.base))return;
   onClose();
- };
- const submitRate=async(e:FormEvent)=>{
-  e.preventDefault();setRateError('');
-  if(!typedRate)return;
-  const text=foreignRate.trim().replace(',','.'),value=text?Number(text):null;
-  if(value!==null&&!rate.safeParse(value).success){setRateError(t.trip.rateInvalid(tripCurrency,otherCurrency,number(.92)));return;}
-  const edit=tripEdit(typedRate.opened,trip,{foreignRate:value});
-  if(edit.any&&!await save('trip',edit.value,edit.base))return;
-  setTypedRate(null);
  };
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
@@ -154,15 +193,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{t.trip.save} <ArrowRight size={17}/></Button>
   </form>
-  <div className="settings-block">
-   <h3>{t.trip.payingIn(otherCurrency)}</h3>
-   <p>{t.trip.rateHint(otherCurrency,tripCurrency)}</p>
-   <form className="inline-form" onSubmit={submitRate}>
-    <label>{t.trip.rateLabel(otherCurrency,tripCurrency)}<input inputMode="decimal" value={foreignRate} onChange={e=>setTypedRate({text:e.target.value,opened:typedRate?.opened??trip})} placeholder={number(.92)}/></label>
-    {rateError&&<p className="form-error" role="alert">{rateError}</p>}
-    <Button kind="secondary" type="submit" disabled={busy}>{foreignRate.trim()?t.trip.saveRate:t.trip.turnOff}</Button>
-   </form>
-  </div>
+  <RateSettings trip={trip} save={save} busy={busy}/>
   <div className="settings-block">
    <h3>{trip.archived?t.trip.archived:t.trip.archive}</h3>
    <p>{trip.archived?t.trip.archivedHint:t.trip.archiveHint}</p>
@@ -213,7 +244,7 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  </div>;
 }
 
-export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;onDisplay:(next:DisplaySettings)=>void;trip:Trip;view:TripView;user:User|null|undefined;onRename:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
+export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}};
  const organizer=view.role==='organizer',members=view.members??[];
@@ -259,19 +290,13 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
     </div>;})}
     {organizer&&<Button kind="ghost" onClick={onInvite}><Mail size={17}/> {t.invite}</Button>}
     {organizer&&<div className="settings-block"><span className="eyebrow">{t.trip.title}</span><h3>{trip.name}{trip.archived?` · ${t.archivedTrip}`:''}</h3><p>{fmt(trip.start)} – {fmt(trip.end)}</p><Button kind="secondary" onClick={()=>setTripSheet(true)}><Settings2 size={16}/> {t.editTrip}</Button></div>}
-    <div className="settings-block display-block"><span className="eyebrow">{t.display.title}</span>
-     <div className="form-stack"><div className="form-row">
-      <label>{t.display.dates}<select value={getDisplay().date} onChange={e=>onDisplay({...getDisplay(),date:e.target.value as DisplaySettings['date']})}>{(['dmy','written','iso'] as const).map(x=><option key={x} value={x}>{t.display.dateStyles[x]}</option>)}</select></label>
-      <label>{t.display.times}<select value={getDisplay().time} onChange={e=>onDisplay({...getDisplay(),time:e.target.value as DisplaySettings['time']})}>{(['24h','12h'] as const).map(x=><option key={x} value={x}>{t.display.timeStyles[x]}</option>)}</select></label>
-     </div></div></div>
     {user?.admin&&<UsagePanel key={user.id} accountId={user.id}/>}
     {user?.admin&&<SignupSetting onChange={onSignupChange}/>}
     {user?.admin&&<MagicLinkTool trip={trip}/>}
-    <AccessTokens/>
-    <div className="settings-block account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button className="text-button" onClick={onRename}>{t.changeName}</button><button className="text-button" onClick={onLogout}>{t.signOut}</button></span></div></div>
    </section>
    <section className="card">
-    <DeviceSettings view={view}/><div className="settings-block first"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
+    <div className="settings-block first account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button type="button" className="text-button" data-account-link="" onClick={onAccount}>{t.openAccount}</button><button type="button" className="text-button" onClick={onLogout}>{t.signOut}</button></span></div><p>{t.accountHint}</p></div>
+    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
      {failedPhotos.map(photo=><div key={photo.id} className="conflict">
       <strong>{t.sync.photoFailed}</strong><span>{errorText(photo)}</span>
       <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>

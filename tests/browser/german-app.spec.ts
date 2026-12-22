@@ -45,8 +45,10 @@ test('people, access and the trip settings speak German; a rate typed with a com
  await expect(page.locator('.activity-row')).toContainText('Ben hat 2 Fotos zu einem Beleg zusammengefügt');await fits(page);
  await page.getByRole('button',{name:'Ben bearbeiten'}).click();
  await expect(page.getByRole('dialog')).toContainText('Ben ist an 1 Ausgabe beteiligt');await page.getByRole('button',{name:'Schließen'}).click();
+ await page.getByRole('button',{name:'Konto öffnen'}).click();
  await page.getByRole('button',{name:'Token erstellen'}).click();await expect(page.getByText('Kopiere dein neues Zugriffstoken jetzt')).toBeVisible();
  expect(sent.at(-1)).toEqual({path:'/me/tokens',body:{name:'Assistent'}});await expect(page.locator('.snippet').first()).toHaveText(/^export SPLITFAIRY_PAT=…  # das Token von oben\nclaude mcp add --transport http splitfairy \S+\/mcp \\\n  --header "Authorization: Bearer \$SPLITFAIRY_PAT"$/);
+ await fits(page);await page.getByRole('button',{name:'Zurück zu Herbst am See'}).click();
  await page.getByRole('button',{name:'Reise bearbeiten'}).click();
  const rate=page.getByLabel('Ein USD ist so viele EUR wert');await expect(rate).toHaveAttribute('placeholder','0,92');await fits(page);
  await rate.fill('viel');await page.getByRole('button',{name:'Kurs speichern'}).click();await expect(page.getByRole('alert')).toHaveText('Gib ein, wie viele EUR ein USD wert ist, zum Beispiel 0,92.');

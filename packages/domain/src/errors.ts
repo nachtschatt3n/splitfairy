@@ -1,4 +1,4 @@
-import type {Currency} from './model.js';
+import type {ExtraCurrency,PaidCurrency} from './model.js';
 /**
  * Every refusal a person can read, by a stable code. The English text is what the API and MCP have always
  * sent. The app translates by code (apps/web/src/i18n/errors.ts), so a code never changes its meaning;
@@ -48,6 +48,9 @@ export const ERRORS={
  NAME_REQUIRED:'Name required',
  THEME_UNKNOWN:'Unknown theme',
  RATE_INVALID:'Invalid exchange rate',
+ RATES_INVALID:'Invalid exchange rates',
+ RATES_CURRENCY:({currency}:{currency:string})=>`Invalid currency for an exchange rate: ${currency}`,
+ RATES_VALUE:({currency}:{currency:ExtraCurrency})=>`Invalid exchange rate for ${currency}`,
  TRIP_HAS_MONEY:'Trips with expenses or repayments can be archived, not deleted',
  INVITATION_INVALID:'Invalid invitation',
  ALREADY_MEMBER:'Already a member',
@@ -87,8 +90,10 @@ export const ERRORS={
  EXPENSE_NOT_DRAFT:'Posted and void expenses cannot return to draft',
  EXPENSE_NEW_VOID:'Cannot void a new expense',
  FOREIGN_CURRENCY_SAME:'A foreign amount needs a currency other than the trip currency',
- FOREIGN_ENTRY_CLOSED:({currency}:{currency:Currency})=>`This trip is not taking ${currency} amounts: no exchange rate is set. An organizer can set one in trip settings.`,
+ FOREIGN_ENTRY_CLOSED:({currency}:{currency:PaidCurrency})=>`This trip is not taking ${currency} amounts: no exchange rate is set. An organizer can set one in trip settings.`,
  FOREIGN_NOT_SIMPLE:'Only a single-item expense or a scanned receipt can record a foreign amount',
+ PAID_NOT_STATED:({currency}:{currency:ExtraCurrency})=>`This expense was paid in ${currency}. Update the app to change its amount`,
+ RECEIPT_CURRENCY_NOT_STATED:'Say which currency this receipt was paid in. Update the app to post it',
  PAYER_UNKNOWN:'Unknown payer',
  RECEIPT_EXPENSE_DRAFT:'Confirm a receipt expense instead of saving a draft',
  PAYERS_MISMATCH:'Payers do not match total',
@@ -138,6 +143,7 @@ export const ERRORS={
  PRIVATE_ITEM_NO_FAMILY:'A private item belongs to a family',
  RATE_DECIMALS:'Use at most 6 decimal places',
  FOREIGN_INCOMPLETE:'A foreign amount needs its currency, amount and rate',
+ PAID_ONE_CURRENCY:'An amount is paid in one currency only',
  FOREIGN_SIGN:'The foreign amount must have the same sign as the total',
  FOREIGN_MISMATCH:'The converted amount does not match the total',
  ARRIVAL_WHO:'Choose a family or a person',

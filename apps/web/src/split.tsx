@@ -1,5 +1,5 @@
 import {Fragment} from 'react';
-import type {Currency,Expense,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import type {Expense,PaidCurrency,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {AmountRead,cents,money,number} from './common.js';
@@ -71,7 +71,7 @@ export function initialSplit(trip:Trip,people:Person[],split?:Split|null,mode:Sp
 }
 
 /** Turns the editor into weights and fixed amounts for `total` (cents, negative for refunds), or explains what is missing. */
-export function compileSplit(state:SplitState,people:Person[],total:number,trip:Trip,currency:Currency=trip.currency??'EUR'):CompiledSplit|{error:string}{
+export function compileSplit(state:SplitState,people:Person[],total:number,trip:Trip,currency:PaidCurrency|''=trip.currency??'EUR'):CompiledSplit|{error:string}{
  const sign=Math.sign(total)||1,absolute=Math.abs(total),ids=people.map(p=>p.id);
  const base={mode:state.mode,weights:[] as CompiledSplit['weights'],fixed:[] as CompiledSplit['fixed'],personFixed:[] as CompiledSplit['personFixed']};
  switch(state.mode){
@@ -120,7 +120,7 @@ function preview(trip:Trip,compiled:CompiledSplit|{error:string},total:number){
 }
 
 /** Splitwise-style split options: equally, exact amounts, percentages, shares, adjustments, or equally by family. */
-export function SplitEditor({trip,people,total,value,onChange,legend=t.legend,currency=trip.currency??'EUR'}:{trip:Trip;people:Person[];total:number;value:SplitState;onChange:(next:SplitState)=>void;legend?:string;currency?:Currency}){
+export function SplitEditor({trip,people,total,value,onChange,legend=t.legend,currency=trip.currency??'EUR'}:{trip:Trip;people:Person[];total:number;value:SplitState;onChange:(next:SplitState)=>void;legend?:string;currency?:PaidCurrency|''}){
  const valid=Number.isSafeInteger(total)&&total!==0;
  const compiled=compileSplit(value,people,valid?total:0,trip,currency),shown=preview(trip,compiled,valid?total:0);
  const set=(patch:Partial<SplitState>)=>onChange({...value,...patch});
@@ -148,7 +148,7 @@ export function SplitEditor({trip,people,total,value,onChange,legend=t.legend,cu
   {value.mode==='families'?<div className="split-rows">{trip.families.map(f=><label key={f.id} className="split-row"><span className="split-name">{f.name}{shown.families[f.id]!==undefined&&<small>{formatCurrency(shown.families[f.id],currency)}</small>}</span><input type="checkbox" checked={value.families.includes(f.id)} onChange={()=>set({families:value.families.includes(f.id)?value.families.filter(x=>x!==f.id):[...value.families,f.id]})}/></label>)}</div>
   :value.mode==='equal'?<><div className="chip-actions"><button type="button" className="text-button" onClick={()=>set({people:people.map(p=>p.id)})}>{t.everyone}</button><button type="button" className="text-button" onClick={()=>set({people:[]})}>{t.nobody}</button></div>
    <div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=><label key={p.id} className="split-row"><span className="split-name">{p.name}{owes(p.id)}</span><input type="checkbox" checked={value.people.includes(p.id)} onChange={()=>set({people:value.people.includes(p.id)?value.people.filter(x=>x!==p.id):[...value.people,p.id]})}/></label>)}</div>)}</div></>
-  :<div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=>{const key=value.mode as 'exact'|'percent'|'shares'|'adjust';const unit=key==='percent'?'%':key==='shares'?t.shareUnit:'';const symbol=currencySymbol[currency];const prefix=key==='adjust'?`+ ${symbol}`:key==='exact'?symbol:'';
+  :<div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=>{const key=value.mode as 'exact'|'percent'|'shares'|'adjust';const unit=key==='percent'?'%':key==='shares'?t.shareUnit:'';const symbol=currency&&currencySymbol[currency];const prefix=key==='adjust'?`+ ${symbol}`:key==='exact'?symbol:'';
    return <Fragment key={p.id}><label className="split-row"><span className="split-name">{p.name}{key!=='exact'&&owes(p.id)}</span><span className="split-input">{prefix&&<i aria-hidden="true">{prefix}</i>}<input inputMode="decimal" aria-label={t.field[key](p.name)} value={value[key][p.id]??''} placeholder={key==='shares'?'0':key==='percent'?'0':money(0)} onChange={e=>field(key,p.id,e.target.value)}/>{unit&&<i aria-hidden="true">{unit}</i>}</span></label>{(key==='exact'||key==='adjust')&&<AmountRead value={value[key][p.id]??''} currency={currency}/>}</Fragment>;})}</div>)}</div>}
   <p className="split-footer" aria-live="polite">{footer}</p>
   {'error' in compiled&&valid&&value.mode!=='equal'&&value.mode!=='families'&&touched(value.mode)&&<p className="helper split-warning" role="status">{compiled.error}</p>}

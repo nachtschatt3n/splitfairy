@@ -7,7 +7,7 @@ import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 import {CodedError,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {isLanguage,type Language} from '../../../packages/domain/src/language.js';
-import {sameExpenseSplit,sameExpenseEntry,foreignEntryOpen,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRate,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=409;}
 export class AccessError extends CodedError<'ACCESS_DENIED'>{statusCode=403;constructor(){super('ACCESS_DENIED');}}
@@ -252,7 +252,7 @@ export class Store{
    if(trip.archived)throw new InputError('TRIP_ARCHIVED');
    const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('RECEIPT_NOT_FOUND');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('RECEIPT_RETRY_FAILED_ONLY');receipt.status='queued';receipt.error=null;}
+   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('RECEIPT_RETRY_FAILED_ONLY');receipt.status='queued';receipt.error=null;delete receipt.reading;}
    else if(action==='manual'){if(receipt.status!=='failed')throw new InputError('RECEIPT_MANUAL_FAILED_ONLY');receipt.status='review';receipt.error=null;}
    else{if(!['failed','review'].includes(receipt.status))throw new InputError('RECEIPT_NOT_DISMISSIBLE');receipt.status='dismissed';}
    receipt.version++;trip.version++;
@@ -287,7 +287,7 @@ export class Store{
    }
    // The combined photos are read from scratch, so the currency read from the old scan goes with
    // everything else: left behind, it would follow a failed re-read into manual entry.
-   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,error:null,pages,version:target.version+1});
+   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,reading:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
    this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
@@ -425,14 +425,23 @@ export class Store{
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
   if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('FOREIGN_CURRENCY_SAME');
+  // A client that does not know `paid` leaves it out. That is no statement that the trip currency was
+  // paid, so it keeps the recorded amount or is refused. Only null removes it.
+  if(e.paid===undefined&&e.entryCurrency===undefined){
+   if(old?.paid){
+    if(e.total!==old.total)throw new InputError('PAID_NOT_STATED',{currency:old.paid.currency});
+    e.paid=old.paid;
+   }else if(!old&&trip.receipts.some(r=>e.receiptIds.includes(r.id)&&receiptReading(r)))throw new InputError('RECEIPT_CURRENCY_NOT_STATED');
+  }
   // What the expense claims was handed over is checked separately from the split: re-stating it is an
   // ordinary edit that goes through the conversion rules above, but void, restore and recovering a
   // missing split must leave it exactly as it was. Both guards would otherwise pass on a rewrite,
   // because two readings can convert to the same trip-currency total.
+  const {paid,...input}=e,recorded={...input,...(paid?{paid}:{})},entry=entryOf(e);
   const sameEntry=old&&sameExpenseEntry(old,e);
   // Without a trip rate no NEW reading is taken, whichever way it arrives: every write path ends here.
   // One already recorded stays as it is, so the expense can still be edited, voided and restored.
-  if(e.entryCurrency!==undefined&&!sameEntry&&!foreignEntryOpen(trip))throw new InputError('FOREIGN_ENTRY_CLOSED',{currency:e.entryCurrency});
+  if(entry&&!sameEntry&&tripRate(trip,entry.currency)===undefined)throw new InputError('FOREIGN_ENTRY_CLOSED',{currency:entry.currency});
   // A foreign reading may only be stored where some screen can still correct it (decision 011);
   // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
   // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
@@ -440,7 +449,7 @@ export class Store{
   // where its currency, its rate and its amounts can all be corrected before it is posted again.
   // A hand-made expense with several ITEMS has no such screen, so it still cannot carry one;
   // several payers on a single item are fine, because that form can re-state them.
-  if(e.entryCurrency!==undefined&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
+  if(entry&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
    throw new InputError('FOREIGN_NOT_SIMPLE');
   for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('PAYER_UNKNOWN');
   if(e.status==='draft'&&e.receiptIds.length)throw new InputError('RECEIPT_EXPENSE_DRAFT');
@@ -500,7 +509,7 @@ export class Store{
    if(receipt.status!==next.status||receipt.expenseId!==next.expenseId){Object.assign(receipt,next);receipt.version++;}
   }
   if(old)this.recordRevision(tripId,old,actor);
-  return {...e,allocations,authorId:old?.authorId??actor.id};
+  return {...recorded,allocations,authorId:old?.authorId??actor.id};
  }
  mutate(actor:User,tripId:string,raw:Command):Trip{
   const command=commandSchema.parse(raw);const role=this.writeRole(actor,tripId);
@@ -528,6 +537,17 @@ export class Store{
     if(v.foreignRate!==undefined){
      if(v.foreignRate===null)delete trip.foreignRate;
      else{const parsed=rateSchema.safeParse(v.foreignRate);if(!parsed.success)throw new InputError('RATE_INVALID');trip.foreignRate=parsed.data;}
+    }
+    // Only the rates sent change, so a client that knows fewer currencies cannot turn the others off.
+    if(v.rates!==undefined){
+     if(typeof v.rates!=='object'||!v.rates)throw new InputError('RATES_INVALID');
+     const rates={...trip.rates};
+     for(const [currency,value] of Object.entries(v.rates)){
+      if(!isExtra(currency))throw new InputError('RATES_CURRENCY',{currency:currency.slice(0,10)});
+      if(value===null){delete rates[currency];continue;}
+      const parsed=rateSchema.safeParse(value);if(!parsed.success)throw new InputError('RATES_VALUE',{currency});rates[currency]=parsed.data;
+     }
+     if(Object.keys(rates).length)trip.rates=rates;else delete trip.rates;
     }
     if(typeof v.name==='string'&&v.name.trim())trip.name=v.name.trim().slice(0,160);
     if(v.archived===true&&!trip.archived){

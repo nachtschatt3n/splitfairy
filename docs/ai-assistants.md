@@ -4,7 +4,7 @@ Splitfairy can be used from Claude, Codex, OpenClaw or any MCP client. Everythin
 
 ## 1. Create a personal access token
 
-In the app: **People & settings → AI assistants & access tokens → Create token**. Copy it right away; it is shown once. A token acts as you (your trips, your role) and can be revoked there at any time. Tokens cannot create other tokens.
+In the app: **Your account → AI assistants & access tokens → Create token**. Copy it right away; it is shown once. A token acts as you (your trips, your role) and can be revoked there at any time. Tokens cannot create other tokens.
 
 Keep it in an environment variable:
 

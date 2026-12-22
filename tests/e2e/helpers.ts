@@ -62,6 +62,16 @@ export async function openSection(page:Page,section:'Today'|'Plan'|'Pack'|'Shop'
  else await page.locator('.sidebar .nav').getByRole('button',{name:{Today:'Today',Plan:'The plan',Lists:'Lists',Spend:'Expenses',Settle:'Balances',People:'People & settings'}[tab]}).click();
  if(list)await page.getByRole('group',{name:'Lists'}).getByRole('button',{name:list}).click();
 }
+/** From an open trip to the account page, and back to where it was opened. */
+export async function openAccount(page:Page){
+ await openSection(page,'People');
+ await page.getByRole('button',{name:'Open your account'}).click();
+ await expect(page).toHaveURL(/\/account$/);await expect(page.getByRole('heading',{name:'Your account',level:1})).toBeVisible();
+}
+export async function closeAccount(page:Page){
+ await page.getByRole('button',{name:/^Back to /}).click();
+ await expect(page.getByRole('button',{name:'Open your account'})).toBeVisible();
+}
 export async function switchTrip(page:Page,name:string){
  const chip=page.getByRole('button',{name:/Switch trip/}),card=page.locator('.trip-card',{hasText:name});
  // Wait until the app shows either the trip list or an open trip before choosing how to switch.

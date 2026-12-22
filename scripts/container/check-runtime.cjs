@@ -8,6 +8,13 @@ assert.equal(process.getgid(), 1000)
 for (const path of ['/bin/sh', '/usr/bin/apt', '/usr/local/bin/npm', '/usr/local/lib/node_modules/npm', '/usr/local/bin/yarn']) {
   assert.equal(existsSync(path), false, 'Unexpected runtime file ' + path)
 }
+// .trivyignore.yaml accepts a glibc fault that needs a locale. Without these the C library only has its built-in ones.
+for (const path of ['/usr/lib/locale', '/usr/share/i18n', '/usr/share/locale']) {
+  assert.equal(existsSync(path), false, 'Unexpected locale data ' + path)
+}
+for (const name of Object.keys(process.env)) {
+  assert.equal(/^(LANG|LANGUAGE|LOCPATH|LC_.*)$/.test(name), false, 'Unexpected locale setting ' + name)
+}
 require('sharp')
 new (require('node:sqlite').DatabaseSync)(':memory:').close()
 

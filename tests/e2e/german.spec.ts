@@ -73,11 +73,12 @@ test.describe('on a German device',()=>{
 
   // The choice belongs to the account: it survives a reload, and the emails follow it.
   const account=page.locator('.account-row');
-  await openTab(page,'Personen');await account.getByRole('button',{name:'Namen ändern'}).click();
-  await sheet.getByLabel('Sprache').selectOption('en');await sheet.getByRole('button',{name:'Name speichern'}).click();
+  await openTab(page,'Personen');await account.getByRole('button',{name:'Konto öffnen'}).click();
+  await page.getByLabel('Sprache').selectOption('en');await page.getByRole('button',{name:'Speichern',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Your account'})).toBeVisible();await page.getByRole('button',{name:`Back to ${name}`}).click();
   await expect(page.getByRole('heading',{name:'Your people'})).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await page.reload();await account.getByRole('button',{name:'Change name'}).click();await sheet.getByLabel('Language').selectOption('de');await sheet.getByRole('button',{name:'Save name'}).click();
-  await expect(page.getByRole('heading',{name:'Eure Gruppe'})).toBeVisible();await account.getByRole('button',{name:'Abmelden'}).click();
+  await page.reload();await account.getByRole('button',{name:'Open your account'}).click();await page.getByLabel('Language').selectOption('de');await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByRole('button',{name:`Zurück zu ${name}`}).click();await expect(page.getByRole('heading',{name:'Eure Gruppe'})).toBeVisible();await account.getByRole('button',{name:'Abmelden'}).click();
   await expect(page.getByRole('heading',{name:/Gute Reisen/})).toBeVisible();await signIn();await expect(page.getByRole('heading',{name:/^Hallo, Ada|Eure Gruppe/}).first()).toBeVisible();
   // The first code went to an address without an account, so in English.
   const subjects=mailsTo(email).filter(m=>/\d{6}/.test(m.subject)).sort((a,b)=>a.at.localeCompare(b.at)).map(m=>m.subject.replace(/\d/g,'0'));
@@ -94,7 +95,7 @@ test.describe('on an English device',()=>{
   const verify=(email:string,name:string)=>page.request.post('/api/v1/auth/verify',{data:{email,code:operatorCode(email),name}});
   await expect(await verify(email,'Ada')).toBeOK();await expect(await page.request.put('/api/v1/me',{data:{name:'Ada',language:'de'}})).toBeOK();
   await page.goto('/');await page.getByRole('button',{name:'Einladung annehmen'}).click();await page.locator('.trip-card',{hasText:name}).click();
-  await openTab(page,'Personen');const allow=page.getByRole('checkbox',{name:'Offline-Zugriff auf diesem persönlichen Gerät erlauben'});await allow.click();await expect(allow).toBeChecked();
+  await openTab(page,'Personen');await page.getByRole('button',{name:'Konto öffnen'}).click();const allow=page.getByRole('checkbox',{name:'Offline-Zugriff auf diesem persönlichen Gerät erlauben'});await allow.click();await expect(allow).toBeChecked();await page.getByRole('button',{name:`Zurück zu ${name}`}).click();
   // From the second start on, the service worker serves the app.
   await page.evaluate(()=>navigator.serviceWorker.ready);await page.reload();await expect(page.getByText(`Das steht an: ${name}.`).or(page.getByRole('heading',{name:'Eure Gruppe'}))).toBeVisible();
   await page.context().setOffline(true);await page.reload();

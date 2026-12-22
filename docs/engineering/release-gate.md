@@ -56,4 +56,6 @@ Use GitHub's rules API for both branches and inspect the active tag rulesets. Re
 
 Inspect `release` in GitHub Environments. Only tags matching `v*` should be eligible. Disable administrator bypass. Leave the GitHub reviewer list empty. The branch pull request requires automated checks and zero GitHub approvals. Before creating a version tag, verify the target commit already includes the evidence gate. Never test this by publishing a real version.
 
-The image job resolves the running container's image ID after its smoke test, verifies the scanner archive checksum and fails on any high or critical Trivy finding. A failed scan blocks test publication and main digest evidence. Investigate medium, low and unknown findings separately.
+The image job resolves the running container's image ID after its smoke test, verifies the scanner archive checksum and fails on any high or critical Trivy finding that is not in `.trivyignore.yaml`. A failed scan blocks test publication and main digest evidence. Investigate medium, low and unknown findings separately.
+
+An exception in `.trivyignore.yaml` needs the operator's explicit yes and an independent review. Use one only when no fixed version exists and the fault cannot be reached in the image. It names one finding, the exact package version and an expiry date, after which the scan fails again. Where possible the image build checks the reason. The scan log lists what was accepted. Remove the entry as soon as a base image with a fix exists.

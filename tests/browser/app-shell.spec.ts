@@ -199,25 +199,25 @@ test('C15 an offline cold start still reopens the last trip',async({page})=>{
 
 test.describe('on a phone',()=>{
  test.use({viewport:{width:393,height:659},hasTouch:true});
- test('M01 your name and email are reachable from the trip list by keyboard and screen reader',async({page})=>{
+ test('M01 M02 your name and email are reachable from the trip list by keyboard and screen reader',async({page})=>{
   await setup(page,{});
   await page.goto('/trips');
   await expect(page.locator('.trip-card')).toHaveCount(2);
   await expect(page.locator('.sidebar')).toBeHidden();
-  const account=page.getByRole('banner').getByRole('button',{name:/Alice Example.*alice@example\.invalid.*change your name/i});
+  const account=page.getByRole('banner').getByRole('button',{name:/Alice Example.*alice@example\.invalid.*your account$/i});
   await expect(account).toBeInViewport();
   await expect(account.getByText('Alice Example')).toBeVisible();
   await expect(account.getByText('alice@example.invalid')).toBeVisible();
   const box=(await account.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
   await account.focus();await page.keyboard.press('Enter');
-  const sheet=page.getByRole('dialog',{name:'Your name'}),field=sheet.getByLabel('Your name');
-  // StrictMode in this dev server moves the first focus to Close; routes.spec.ts checks the field in the real build.
-  await expect(sheet.locator(':focus')).toHaveCount(1);await expect(field).toHaveValue('Alice Example');
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);await expect(account).toBeFocused();
-  await account.click();await field.fill('Alicia Example');await sheet.getByRole('button',{name:'Save name'}).click();
-  await expect(sheet).toHaveCount(0);
+  const field=page.getByLabel('Your name');
+  await expect(page).toHaveURL(/\/account$/);await expect(page.getByRole('heading',{name:'Your account'})).toBeFocused();await expect(field).toHaveValue('Alice Example');
+  await page.goBack();
+  await expect(field).toHaveCount(0);await expect(page).toHaveURL(/\/trips$/);await expect(account).toBeFocused();
+  await account.click();await field.fill('Alicia Example');await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(page.getByRole('status').getByText('Saved.')).toBeVisible();
+  await page.getByRole('button',{name:'Back to your trips'}).click();
   await expect(page.getByRole('banner').getByRole('button',{name:/Alicia Example/})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Hello, Alicia.'})).toBeVisible();
   await expect(page).toHaveURL(/\/trips$/);
@@ -227,7 +227,7 @@ test.describe('on a phone',()=>{
   const state=await setup(page,{});
   state.user={...alice,name:'Maximiliana Featherstonehaugh-Longname',email:'maximiliana.featherstonehaugh@example.invalid'};
   await page.goto('/trips');
-  const box=(await page.getByRole('banner').getByRole('button',{name:/change your name/i}).boundingBox())!;
+  const box=(await page.getByRole('banner').getByRole('button',{name:/your account$/i}).boundingBox())!;
   expect(box.x+box.width).toBeLessThanOrEqual(320);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   const brand=(await page.locator('.topbar .brand').boundingBox())!;

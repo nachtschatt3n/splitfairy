@@ -112,6 +112,21 @@ it('shows the money a stale booking change would move and applies it to the curr
  expect(saved.expenses).toMatchObject([{id:'cost',total:20001,version:3,allocations:[{personId:'alex',amount:10001},{personId:'jordan',amount:10000}]}]);
  expect(saved.stays).toMatchObject([{expenseId:'cost',version:3}]);
 });
+// 10000 was queued before the cost was restated in pounds, 12000 by an app that shows its trip-currency amount only.
+it.each([10000,12000])('says why a queued cost of %i cannot replace one that was paid in another currency',total=>{
+ const cost=(total:number,over={})=>({id:'cost',title:'Cabin',date:'2026-05-01',category:'stay',total,payers:[{familyId:'cedar',amount:total}],
+  lines:[{id:'l',label:'Cabin',amount:total,splits:[{amount:total,eventId:null,weights:[{id:'alex',weight:1},{id:'jordan',weight:1}],fixed:[],personFixed:[]}]}],notes:'',receiptIds:[],status:'posted',version:0,...over});
+ send('trip',{rates:{GBP:1.17}},get().version);send('stay',cabin(cost(10000)));
+ const paid={currency:'GBP',total:10250,rate:1.17};send('expense',cost(11993,{paid,version:1}),1);
+ const queued=(value:object)=>propose(command('stay',cabin(value,{name:'Lodge'}),1),get(),'fresh')!,mine=cost(total,{version:1});
+ expect(queued(mine).blocked).toMatch(/paid in GBP.*does not say how much/);
+ // It is what the server would answer.
+ expect(()=>send('stay',{...queued(mine).next},1)).toThrow(/paid in GBP/);
+ // Everything that does say it, or changes no amount, can still be sent.
+ for(const said of [{...mine,paid:null},cost(7020,{version:1,paid:{...paid,total:6000}}),cost(11993,{version:1})])expect(queued(said).blocked).toBeUndefined();
+ reapply(command('stay',cabin(cost(11993,{version:1}),{name:'Lodge'}),0));
+ expect(get().stays![0].name).toBe('Lodge');expect(get().expenses[0]).toMatchObject({total:11993,paid});
+});
 it('keeps the server’s booking cost when the stale edit did not touch money',()=>{
  send('stay',cabin());
  const mine=command('stay',cabin(undefined,{note:'Key box'}),1);

@@ -1,16 +1,19 @@
-import {convertAmounts,convertCents,CURRENCIES,isoDate,money as validCents,rate as rateSchema,type Currency,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
+import {convertAmounts,convertCents,CURRENCIES,currenciesInUse,entryFields,isoDate,money as validCents,PAID_CURRENCIES,rate as rateSchema,receiptReading,tripRate,type Expense,type ExpenseInput,type PaidCurrency,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {parseCents} from './amount.js';
 import {formatCurrency,list,money,number} from './format.js';
+import {rateField} from './paid-in.js';
+import type {SplitState} from './split.js';
 import {t} from './i18n/receipts.js';
 export {parseCents};
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
 /** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split). */
 export type DraftItem={key:string;label:string;amount:string;target:string;needsTarget?:boolean;suggested?:boolean;custom?:CustomSplit};
-/** `currency` is what the receipt is PRINTED in, which need not be the trip's. Every amount in the
+/** `currency` is what the receipt is PRINTED in, which need not be the trip's; '' while nobody has said which it is. Every amount in the
  *  draft — items and total alike — is in that currency, exactly as typed, and is converted once when
- *  the expense is built. `rate` is how many trip-currency units one of them buys, as typed. */
-export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:Currency;rate:string;items:DraftItem[]};
+ *  the expense is built. `rate` is how many trip-currency units one of them buys, only once somebody typed it:
+ *  until then the trip's rate counts, also when it is corrected while the review waits (`rateText`). */
+export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:PaidCurrency|'';rate?:string;items:DraftItem[]};
 export type TargetTotal={target:string;name:string;people:number;amount:number;items:number};
 export function parseRate(value:string):number|null{
  const normalized=value.trim().replace(',','.');
@@ -19,23 +22,39 @@ export function parseRate(value:string):number|null{
  const parsed=Number(normalized);
  return rateSchema.safeParse(parsed).success?parsed:null;
 }
-/** The trip's rate as text, empty when there is none. A rate cleared offline is null, not undefined. */
-const tripRate=(trip:Trip)=>trip.foreignRate?number(trip.foreignRate):'';
 export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
 const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?money(value):'';
 export const receiptDate=(date:string)=>isoDate.safeParse(date).success?date:'';
+/** What the scan read, wherever it is stored. Receipts scanned before the printed currency was recorded carry
+ *  none, and are read as the trip's, which is how they were read at the time. A currency of '' was printed in
+ *  a way only a person can answer. */
+export function readingOf(receipt:Receipt,trip:Trip):{currency:PaidCurrency|'';total:number|null;items:Receipt['items']}{
+ const reading=receiptReading(receipt);
+ return reading?{currency:reading.currency??'',total:receiptCents(reading.total),items:reading.items}
+  :{currency:receipt.currency??trip.currency??'EUR',total:receiptCents(receipt.total),items:receipt.items};
+}
+/** The sign as it stood on the paper, for a sentence about it. The reader writes "none" or "N/A" where there was none. */
+export const printedSign=(printed='')=>/^(none|null|n\/?a|unknown)?$/i.test(printed.trim())?'':printed.trim();
+/** The currencies to ask about when the receipt does not say: first those the printed sign can stand for, the
+ *  ones this trip takes before the others; without such a sign, the ones this trip takes and the one the scan
+ *  `read`. The rest is for a list. */
+export function currencyChoices(printed:string,trip:Trip,read:PaidCurrency|''=''):{likely:PaidCurrency[];others:PaidCurrency[]}{
+ const sign=printed.toUpperCase().replace(/[^A-Z$]/g,''),used=currenciesInUse(trip);
+ const meant:readonly PaidCurrency[]=/^(\$|DOLLARS?)$/.test(sign)?['USD','CAD','AUD']:sign==='KR'?['SEK','NOK','DKK']:[];
+ const likely=meant.length?[...meant.filter(c=>used.includes(c)),...meant.filter(c=>!used.includes(c))]:read&&!used.includes(read)?[...used,read]:used;
+ return {likely,others:PAID_CURRENCIES.filter(c=>!likely.includes(c))};
+}
 export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,makeKey:()=>string):ReceiptDraft{
  const date=receiptDate(receipt.date);
- const tripCurrency=trip.currency??'EUR';
- // Receipts scanned before the printed currency was recorded carry none, and are read as the trip's
- // — which is exactly how they were read at the time, so nothing changes under them.
- const currency=receipt.currency??tripCurrency;
+ const {currency,total,items}=readingOf(receipt,trip);
  const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));
  const target=sameDay.length===1?sameDay[0].id:'';
- return {title:receipt.merchant||t.receipt,date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
-  currency,rate:currency===tripCurrency?'':tripRate(trip),
-  items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
+ return {title:receipt.merchant||t.receipt,date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(total),
+  currency,
+  items:items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
 }
+/** The rate of a draft for its field: as typed, else the trip's. Empty in the trip's own currency, without a rate and while the currency is open. */
+export const rateText=({rate,currency}:ReceiptDraft,trip:Trip)=>rate??(currency?rateField(tripRate(trip,currency)):'');
 const FAMILY='family:',PERSON='person:';
 export const CUSTOM='custom';
 export const familyTarget=(familyId:string)=>`${FAMILY}${familyId}`;
@@ -58,31 +77,45 @@ export function targetName(trip:Trip,target:string){
 }
 /** A draft saved before the receipt's own currency was recorded carries neither currency nor rate.
  *  Restored as it stands, its missing currency would read as "not the trip's" and the review would
- *  demand a conversion rate for a receipt that never needed one, so the gaps are filled from a
- *  freshly built draft for the same receipt. So is a rate that cannot be used, such as the empty one
- *  of a foreign draft saved while the trip had none. A draft corrected to the other currency takes no
- *  rate from it: the fresh one belongs to the currency that was read. */
-export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft):ReceiptDraft{
- const currency=(CURRENCIES as readonly string[]).includes(saved.currency)?saved.currency:fresh.currency;
- const usable=typeof saved.rate==='string'&&parseRate(saved.rate)!==null;
- return {...saved,currency,rate:usable?saved.rate:currency===fresh.currency?fresh.rate:''};
+ *  demand a conversion rate for a receipt that never needed one, so it is filled from a
+ *  freshly built draft for the same receipt. A rate that cannot be used, such as the empty one
+ *  of a foreign draft saved while the trip had none, counts as not typed. `allowed` is what the stored place may hold. */
+export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft,allowed:readonly string[]=CURRENCIES):ReceiptDraft{
+ const currency=allowed.includes(saved.currency)?saved.currency:fresh.currency,{rate,...rest}=saved;
+ return {...rest,currency,...(typeof rate==='string'&&parseRate(rate)!==null?{rate}:{})};
+}
+/** A review as it is kept on the device. v0.19.0 replaces a currency it does not know with the trip's and keeps
+ *  the amounts, which would turn £40.00 into €40.00. So for it, a review in another currency is an empty one,
+ *  and the real one stands beside it in `foreign`. A receipt with a reading always has it, whatever was answered. */
+export type ReceiptReviewState={draft:ReceiptDraft;foreign?:ReceiptDraft;splits:Record<string,SplitState>};
+export function storedReview(draft:ReceiptDraft,splits:Record<string,SplitState>,receipt:Receipt,trip:Trip):ReceiptReviewState{
+ const known=(CURRENCIES as readonly string[]).includes(draft.currency);
+ if(known&&!receiptReading(receipt))return {draft,splits};
+ return {draft:known?draft:{...draft,currency:trip.currency??'EUR',rate:'',total:'',items:[]},foreign:draft,splits};
+}
+export function restoreReview(saved:ReceiptReviewState,fresh:ReceiptDraft,receipt:Receipt):ReceiptDraft{
+ if(saved.foreign)return restoreDraft(saved.foreign,fresh,[...PAID_CURRENCIES,'']);
+ if(!receiptReading(receipt))return restoreDraft(saved.draft,fresh);
+ // Written by a version that could not show the reading and called every amount the trip's currency. Whoever typed
+ // some there copied them off the paper or converted them first. Only a person can say, so the review asks.
+ const {rate:_,...kept}=saved.draft,untouched=!kept.items.length&&!kept.total.trim();
+ return untouched?{...kept,currency:fresh.currency,total:fresh.total,items:fresh.items}:{...kept,currency:''};
 }
 /** Correcting the currency by hand. The scan reads what it believes was printed, but it can be
  *  wrong in both directions — a bare '$' in a promo line, or a dollar receipt whose symbol never
  *  made it off the paper — so a person has to be able to say otherwise. Switching back to the
- *  trip's own currency drops the rate with it, because there is then nothing to convert. */
-export function withCurrency(draft:ReceiptDraft,currency:Currency,trip:Trip):ReceiptDraft{
- const tripCurrency=trip.currency??'EUR';
- if(currency===tripCurrency)return {...draft,currency,rate:''};
- return {...draft,currency,rate:draft.rate||tripRate(trip)};
+ *  trip's own currency drops a typed rate with it, because there is then nothing to convert, and another
+ *  currency brings its own. */
+export function withCurrency({rate,...draft}:ReceiptDraft,currency:PaidCurrency):ReceiptDraft{
+ return {...draft,currency,...(currency===draft.currency&&rate?{rate}:{})};
 }
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  // Everything here is checked in the currency the receipt was PRINTED in. Conversion happens once,
  // afterwards, in expenseFromDraft: converting first and checking second would make an inconsistent
  // set add up on its own and quietly change what each family owes.
  const tripCurrency=trip.currency??'EUR';
- const foreign=draft.currency!==tripCurrency;
- const rate=foreign?parseRate(draft.rate):null;
+ const foreign=!!draft.currency&&draft.currency!==tripCurrency;
+ const rate=foreign?parseRate(rateText(draft,trip)):null;
  const invalid=draft.items.filter(i=>i.label.trim()===''||parseCents(i.amount)===null).map(i=>i.key);
  const reviewed=draft.items.reduce((n,i)=>n+(parseCents(i.amount)??0),0);
  const total=parseCents(draft.total);
@@ -102,6 +135,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  const problems:string[]=[];
  // Where the missing rate is in the list: a trip that takes no foreign amounts does not ask for one.
  let missingRate=-1;
+ if(!draft.currency)problems.push(t.chooseCurrency);
  if(!draft.items.length)problems.push(t.addItemFirst);
  if(draft.items.some(i=>i.needsTarget))problems.push(t.assignAll);
  if(invalid.length)problems.push(t.invalidItems(money(499)));
@@ -114,7 +148,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(!trip.families.some(f=>f.id===draft.payer))problems.push(t.choosePayer);
  if(!receiptDate(draft.date))problems.push(t.chooseDate);
  if(!draft.title.trim())problems.push(t.enterName);
- if(foreign){
+ if(foreign&&draft.currency){
   if(rate===null)missingRate=problems.push(t.enterRate(draft.currency,tripCurrency))-1;
   // The server checks the converted amount against the same bounds. Checking here too means the
   // screen says what is wrong instead of the confirm failing after it is sent.
@@ -149,6 +183,9 @@ export function expenseFromDraft(draft:ReceiptDraft,trip:Trip,receiptId:string,m
   if(item.target===CUSTOM&&item.custom&&!('error' in item.custom)){const {mode,weights,fixed,personFixed}=item.custom;return {id:makeId(),label:item.label.trim(),amount,splits:[{amount,eventId:null,mode,weights,fixed,personFixed}]};}
   return {id:makeId(),label:item.label.trim(),amount,splits:[{amount,eventId:event?.id??null,eventVersion:event?.version,weights:sharers(trip,item.target),fixed:[],personFixed:[]}]};
  });
+ const entry=summary.foreign&&draft.currency?{currency:draft.currency,total:summary.total!,rate:summary.rate!}:undefined;
+ // A receipt that was not read in EUR or USD needs a statement either way, or the server takes the command for an old app's.
+ const read=trip.receipts.some(r=>r.id===receiptId&&receiptReading(r));
  return {id:makeId(),title:draft.title.trim(),date:draft.date,category:draft.category,total,payers:[{familyId:draft.payer,amount:total}],lines,notes:'',receiptIds:[receiptId],status:'posted',version:0,
-  ...(summary.foreign?{entryCurrency:draft.currency,entryTotal:summary.total!,entryRate:summary.rate!}:{})};
+  ...entryFields(entry),...(read&&!entry?{paid:null}:{})};
 }

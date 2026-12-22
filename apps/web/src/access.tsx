@@ -32,7 +32,8 @@ export function Invitations({reload}:{reload:()=>Promise<void>}){
  </div>)}{error&&<p role="alert">{error}</p>}</section>;
 }
 
-export function DeviceSettings({view}:{view:TripView}){
+/** Personal or shared device. An open trip is saved right away; without one the first trip opened is. */
+export function DeviceSettings({view}:{view:TripView|null}){
  const [enabled,setEnabled]=useState(trusted),[error,setError]=useState('');
  useEffect(()=>{
   const update=()=>setEnabled(trusted());
@@ -45,18 +46,19 @@ export function DeviceSettings({view}:{view:TripView}){
     const owner=localStorage.getItem(trustedKey);
     if(owner&&owner!==localDb.owner)throw new Error(t.accountChanged);
     const db=localDb;
-    await saveTrip(view,true);
+    if(view)await saveTrip(view,true);
     if(db!==localDb||localStorage.getItem(trustedKey)!==owner)throw new Error(t.accountChanged);
     localStorage.setItem(trustedKey,db.owner);
-    localStorage.setItem(lastTripKey(),view.trip.id);
+    if(view)localStorage.setItem(lastTripKey(),view.trip.id);
    }else{
     await clearOffline(true);
    }
    setEnabled(on);setError('');
   }catch(e){setError(errorText(e,t.couldNotUpdate));}
  }
- return <div className="settings-block"><h3>{t.thisDevice}</h3>
-  <label className="check-label"><input type="checkbox" checked={enabled} onChange={e=>void change(e.target.checked)}/>{t.allowOffline}</label>
+ return <div className="settings-block first">
+  <p id="device-kind">{enabled?t.personal:t.shared}</p>
+  <label className="check-label"><input type="checkbox" aria-describedby="device-kind" checked={enabled} onChange={e=>void change(e.target.checked)}/>{t.allowOffline}</label>
   <p>{t.offlineHint}</p>
   {error&&<p role="alert">{error}</p>}</div>;
 }

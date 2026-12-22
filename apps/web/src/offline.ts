@@ -5,10 +5,8 @@ import {overlay} from './overlay.js';
 import {LocalError,notKept,storedError} from './i18n/errors.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {relink} from './restored.js';
-import type {ReceiptDraft} from './receipt-draft.js';
-import type {SplitState} from './split.js';
+import type {ReceiptReviewState} from './receipt-draft.js';
 
-export type ReceiptReviewState={draft:ReceiptDraft;splits:Record<string,SplitState>};
 type ReceiptDraftKey=[tripId:string,receiptId:string,version:number];
 type ReceiptDraftRecord={tripId:string;receiptId:string;version:number;state:ReceiptReviewState};
 /** conflict: someone changed the item first, or this change builds on a refused one. It needs a comparison. rejected: the server refused the change (e.g. it depends on a change that was itself refused). */
