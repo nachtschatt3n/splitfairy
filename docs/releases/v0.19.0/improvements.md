@@ -1,3 +1,7 @@
-# Follow-up owner
+# Follow-ups
 
-Lane B and C owns the following evidence before sign-off. Reconcile concurrent edits from two devices. Check per-person changes, legacy payment replay conflicts and recovery after an upgrade. Record defects and automate a regression for each reproducible failure. Recheck at the next release.
+- Run conflict recovery on two real devices.
+- Score real receipt photos, taken with consent and kept outside the repository.
+- Find out why level photos lose the leading quantity.
+- Decide whether the server should refuse the ID of a removed item from other API clients.
+- Carry B22 and B06–12 to a later plan or close them.

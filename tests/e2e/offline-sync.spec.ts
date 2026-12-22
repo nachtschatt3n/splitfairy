@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createTrip, invite, iso, openSection, operatorCode, signInAsAdmin, unique } from './helpers.js';
 
 test.use({ trace: 'off', screenshot: 'off' });
-for (const scenario of ['membership revoked', 'conflicting edits'] as const) {
+for (const scenario of ['membership revoked', 'conflicting edits', 'a reviewed resubmission'] as const) {
   test('offline sync followed by ' + scenario, async ({ page, browser }, info) => {
     test.setTimeout(90_000);
     await signInAsAdmin(page);
@@ -128,6 +128,17 @@ for (const scenario of ['membership revoked', 'conflicting edits'] as const) {
       await expect(reader.locator('.conflict pre')).toContainText('SecondEdit');
       expect(await count('SecondEdit')).toBe(0);
       expect(await count('FirstEdit')).toBe(1);
+      if (scenario === 'a reviewed resubmission') {
+        await reader.getByText('Compare with the server').click();
+        await expect(reader.locator('.conflict dl')).toContainText('On server · FirstEdit');
+        await expect(reader.locator('.conflict dl')).toContainText('Yours · SecondEdit');
+        reader.once('dialog', (d) => d.accept());
+        await reader.getByRole('button', { name: 'Save my version' }).click();
+        await expect.poll(() => count('SecondEdit')).toBe(1);
+        expect(await count('FirstEdit')).toBe(0);
+        await expect.poll(() => readLocalRecords(reader, 'outbox')).toBe(0);
+        return;
+      }
       reader.once('dialog', (d) => d.accept());
       await reader.getByText('Discard my local change').click();
       await expect.poll(() => readLocalRecords(reader, 'outbox')).toBe(0);

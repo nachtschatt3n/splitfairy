@@ -20,7 +20,7 @@ import {People} from './people.js';
 import {Packing} from './packing.js';
 import {ExpenseSheet,RepaymentList,RepaymentSheet,canChange} from './money.js';
 import {Loading} from './recovery.js';
-import {overlay} from './overlay.js';
+import {builtBy,overlay} from './overlay.js';
 import type {Command,Event,Expense,Payment,Person,Receipt,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 const blankTrip:Trip={id:'',name:'',start:'',end:'',version:0,archived:false,families:[],people:[],events:[],shopping:[],gear:[],transport:[],stays:[],legs:[],expenses:[],payments:[],receipts:[],activity:[]};
 const ACTIVITY_NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
@@ -105,19 +105,20 @@ export function App(){
   if(previous&&previous!==u.id)await lockDevice(previous);
   openAccount(u.id);
   const last=coldStart.current&&trusted()?localStorage.getItem(lastTripKey()):null;
-  coldStart.current=false;
+  landing.current=coldStart.current;coldStart.current=false;
   setView(null);setTrips([]);setSignedOut(false);
   // With a trip to reopen, the start screen stays until it is clear where to land.
   if(!last)setUser(u);
   const db=localDb;
   // Invitation emails link to "/", so a waiting invitation comes before the last trip.
-  const [rows,invites]=await Promise.all([api.trips(),last?api.invitations().catch(()=>[]):[]]);
+  const [rows,invites]=await Promise.all([api.trips(),last?api.invitations().catch(()=>[]):[]]).catch(error=>{landing.current=false;throw error;});
+  landing.current=false;
   if(db!==localDb)return;
   if(last&&!selectedRef.current){
    if(!rows.some(t=>t.id===last))localStorage.removeItem(lastTripKey());
    else if(!invites.length){reopening.current=last;selectedRef.current=last;setSelected(last);}
   }
-  landing.current=false;setUser(u);setTrips(rows);
+  setUser(u);setTrips(rows);
   if(trusted()){
    for(const id of await db.snapshots.toCollection().primaryKeys()){
     if(localDb!==db||!trusted())return;
@@ -156,7 +157,8 @@ export function App(){
     }
    }
    setUser(null);
-  });
+  // However the start ended, an update after it must bring back the section that is open by then.
+  }).finally(()=>{if(live)landing.current=false;});
   return()=>{live=false;};
  },[]);
 
@@ -198,10 +200,10 @@ export function App(){
   const db=localDb,cached=await cachedTrip(id),items=await pendingFor(id),photos=await photoCount(id);
   if(db!==localDb||selectedRef.current!==id)return;
   if(cached)setView({...cached,trip:overlay(cached.trip,items.filter(e=>e.state==='pending').map(e=>e.command))});
-  setPending(items.length+photos);
+  setPending(items.length+photos);setConflicts(items.filter(i=>i.state!=='pending').length);
  };
  // Quiet saves (a tick that lands a moment later) leave open dialogs, the busy state and the note alone.
- const run=async(command:Command,quiet=false,requireSuccess=false)=>{
+ const run=async(command:Command,shown:unknown[],quiet=false,requireSuccess=false)=>{
   const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
   const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);return false;};
   if(!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable('Reopen the trip to save.');
@@ -209,15 +211,17 @@ export function App(){
   if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable('Resolve invalid balances before recording a payment.');
   const id=selected,db=localDb;
   if(!quiet){setBusy(true);setMessage('');}
+  let sent=true;
   try{
-   if(trusted()){await queue(id,command);await showLocal(id);}
+   if(trusted()){sent=await queue(id,command,shown.flatMap(item=>builtBy(item)??[]));await showLocal(id);}
    else{
     const next=await api.command(id,command);
     if(db!==localDb||selectedRef.current!==id)return false;
     setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
    }
    if(db!==localDb||selectedRef.current!==id)return false;
-   if(!quiet||offline)setMessage(offline?'Saved on this device. It will sync when you reconnect.':'Saved.');
+   if(!sent)setMessage('Kept on this device, not sent: an earlier change to this was refused. Open People & settings to compare.');
+   else if(!quiet||offline)setMessage(offline?'Saved on this device. It will sync when you reconnect.':'Saved.');
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
    setMessage(error instanceof Error?error.message:'Could not save');
@@ -227,8 +231,8 @@ export function App(){
   finally{if(!quiet)setBusy(false);}
   void refresh(id);return true;
  };
- const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},opts?.quiet,opts?.requireSuccess);
- const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}});
+ const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:{quiet?:boolean;mutationId?:string;requireSuccess?:boolean})=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value},[existing,value?.bookingExpense],opts?.quiet,opts?.requireSuccess);
+ const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}},[existing]);
  // Place photos go straight to the server (they are not queued offline like receipts).
  const photoActions:PhotoActions={userId:user?.id??'',organizer:view?.role==='organizer',
   add:async(place,files)=>{if(!selected)return;if(!navigator.onLine)throw new Error('Adding photos needs a connection. Try again when you are back online.');

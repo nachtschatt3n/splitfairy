@@ -2,16 +2,18 @@ import Dexie,{type Table} from 'dexie';
 import type {Command,TripView} from '../../../packages/domain/src/model.js';
 import {api,ApiError,bindAccount} from './api.js';
 import {overlay} from './overlay.js';
+import {relink} from './restored.js';
 import type {ReceiptDraft} from './receipt-draft.js';
 import type {SplitState} from './split.js';
 
 export type ReceiptReviewState={draft:ReceiptDraft;splits:Record<string,SplitState>};
 type ReceiptDraftKey=[tripId:string,receiptId:string,version:number];
 type ReceiptDraftRecord={tripId:string;receiptId:string;version:number;state:ReceiptReviewState};
-/** conflict: someone changed the item first. rejected: the server refused the change (e.g. it depends on a change that was itself refused). */
+/** conflict: someone changed the item first, or this change builds on a refused one. It needs a comparison. rejected: the server refused the change (e.g. it depends on a change that was itself refused). */
 export type Pending={id:string;tripId:string;command:Command;state:'pending'|'conflict'|'rejected';error?:string;seq?:number};
 class OfflineDb extends Dexie{
- snapshots!:Table<{id:string;view:TripView},string>;
+ /** refused: changes the server refused that have since left the outbox. A form may still be open on one of them. */
+ snapshots!:Table<{id:string;view:TripView;refused?:string[]},string>;
  outbox!:Table<Pending,string>;
  photos!:Table<{id:string;tripId:string;file:File;more?:File[];error?:string},string>;
  receiptDrafts!:Table<ReceiptDraftRecord,ReceiptDraftKey>;
@@ -84,7 +86,8 @@ export async function saveTrip(view:TripView,enabling=false){
  const versions=new Map(trip.archived||view.role==='viewer'?[]:trip.receipts.filter(r=>r.status==='review').map(r=>[r.id,r.version]));
  await db.transaction('rw',db.snapshots,db.receiptDrafts,async()=>{
   if(db!==localDb||(!enabling&&!trusted()))throw new SessionExpired();
-  await db.snapshots.put({id:trip.id,view});
+  const refused=(await db.snapshots.get(trip.id))?.refused;
+  await db.snapshots.put({id:trip.id,view,...(refused?{refused}:{})});
   await db.receiptDrafts.where('tripId').equals(trip.id).filter(r=>versions.get(r.receiptId)!==r.version).delete();
  });
 }
@@ -116,25 +119,97 @@ export function receiptDraftStorage(tripId:string,receiptId:string,version:numbe
   },
  };
 }
-export async function queue(tripId:string,command:Command){
+const BUILDS_ON='It builds on an earlier change to the same item that was not saved.';
+/**
+ * Adds a change to the outbox. `sources` are the queued changes it was made on top of. If one of them was
+ * refused, its version number may by now be someone else's edit, so the change waits for review instead
+ * of being sent. Returns whether it will be sent.
+ */
+export async function queue(tripId:string,command:Command,sources:string[]=[]):Promise<boolean>{
  if(!trusted())throw new Error('Offline saving requires a personal device.');
  const db=localDb;
- await db.transaction('rw',db.outbox,async()=>{
+ return db.transaction('rw',db.outbox,db.snapshots,async()=>{
   if(db!==localDb||!trusted())throw new SessionExpired();
   // IndexedDB serializes writers across tabs. Preserve retry order even if the device clock moved back.
   const prior=await db.outbox.get(command.mutationId);
   if(prior){
    if(prior.tripId!==tripId||JSON.stringify(prior.command)!==JSON.stringify(command))throw new Error('Retry does not match the queued change.');
-   return;
+   return prior.state==='pending';
   }
   const last=await db.outbox.orderBy('seq').last();
   const seq=Math.max(nextSeq(),(last?.seq??0)+1);
   if(!Number.isSafeInteger(seq))throw new Error('Invalid offline sequence.');
-  await db.outbox.add({id:command.mutationId,tripId,command,state:'pending',seq});
+  const retired=sources.length?(await db.snapshots.get(tripId))?.refused??[]:[];
+  // A source that is no longer queued and was not refused has been saved, so its version is the server's.
+  const parked=(await db.outbox.bulkGet(sources)).some((source,i)=>source?source.state!=='pending':retired.includes(sources[i]));
+  await db.outbox.add({id:command.mutationId,tripId,command,seq,...(parked?{state:'conflict',error:BUILDS_ON}:{state:'pending'})});
+  return !parked;
  });
 }
 export async function pendingFor(tripId:string){if(!trusted())return [];return replayOrder(await localDb.outbox.where('tripId').equals(tripId).toArray());}
 export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new Error('Reconnect to upload on a shared device.');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});});}
+/** One change to a refused entry. Whatever is not refused any more was handled elsewhere, e.g. in another tab. */
+async function settleRefused(id:string,sending:boolean,work:(db:OfflineDb,entry:Pending)=>Promise<unknown>){
+ const db=localDb;
+ await db.transaction('rw',db.outbox,db.snapshots,async()=>{
+  if(db!==localDb||!trusted())throw new SessionExpired();
+  const entry=await db.outbox.get(id);
+  if(!entry||entry.state==='pending')throw new Error('Already handled. Refresh to see the latest change.');
+  const view=(await db.snapshots.get(entry.tripId))?.view;
+  if(sending&&(!view||view.role==='viewer'||view.trip.archived&&entry.command.entity!=='trip'))throw new Error('This trip is read-only.');
+  await work(db,entry);
+ });
+}
+/** Sends a refused change again as it was. Only for refusals that can pass later; a version conflict will not. */
+export const retryRefused=(id:string)=>settleRefused(id,true,(db,entry)=>{
+ if(entry.state==='conflict')throw new Error('This item changed. Compare it with the server first.');
+ return db.outbox.update(id,{state:'pending',error:undefined});
+});
+async function retire(db:OfflineDb,{id,tripId}:Pending){
+ await db.outbox.delete(id);
+ await db.snapshots.where('id').equals(tripId).modify(row=>{row.refused=[...row.refused??[],id].slice(-200);});
+}
+export const discardRefused=(id:string)=>settleRefused(id,false,retire);
+/**
+ * Swaps a refused change for a reviewed one under a new mutation ID, in its old place in the queue, all or
+ * nothing. If the item comes back under a new ID, the other queued changes follow it: those to the item
+ * itself wait for review, and those that only refer to it point at the new one.
+ */
+export const replaceRefused=(id:string,command:Command)=>settleRefused(id,true,async(db,entry)=>{
+ const mutationId=crypto.randomUUID();
+ await db.outbox.add({...entry,id:mutationId,state:'pending',error:undefined,command:{...command,mutationId}});
+ await retire(db,entry);
+ const {entity,action}=command,from=(entry.command.value as {id?:string}|null)?.id,to=(command.value as {id?:string}|null)?.id;
+ if(action!=='save'||!from||!to||from===to)return;
+ for(const other of await db.outbox.where('tripId').equals(entry.tripId).toArray()){
+  if(other.id===mutationId)continue;
+  const value=other.command.value as {id?:string}|null;
+  if(other.command.entity===entity&&value?.id===from){
+   await db.outbox.update(other.id,{command:{...other.command,value:{...value,id:to}},state:'conflict',error:BUILDS_ON});continue;
+  }
+  const linked=relink(other.command,entity,from,to);
+  // An expense on a restored plan stays safe: the server refuses it unless the plan's participants are the ones it was split by.
+  if(JSON.stringify(linked)!==JSON.stringify(other.command))await db.outbox.update(other.id,{command:linked});
+ }
+});
+/** The records a command writes. A stay can carry its booking cost, which is an expense. */
+const writes=({entity,value}:Command)=>{
+ const v=value as {id?:string;bookingExpense?:{id:string}}|null;
+ return [entity==='trip'?'trip':`${entity}:${v?.id}`,...(entity==='stay'&&v?.bookingExpense?['expense:'+v.bookingExpense.id]:[])];
+};
+/**
+ * The later queued changes that build on a refused one. Each expects the version the refused change
+ * would have produced. If someone else's edit produced that version instead, sending them would
+ * overwrite it without anyone noticing, so they wait for review too.
+ */
+export function buildingOn(refused:Pending,queued:Pending[]):Pending[]{
+ const touched=new Set(writes(refused.command)),later=replayOrder(queued);
+ return later.slice(later.findIndex(e=>e.id===refused.id)+1).filter(e=>{
+  if(e.state!=='pending'||!writes(e.command).some(key=>touched.has(key)))return false;
+  for(const key of writes(e.command))touched.add(key);
+  return true;
+ });
+}
 export async function photoCount(tripId:string){if(!trusted())return 0;return localDb.photos.where('tripId').equals(tripId).count();}
 const running=new Map<string,Promise<TripView>>();
 /** Replays queued photos and edits, then returns the server state with anything still unsynced laid over it. */
@@ -171,12 +246,20 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
    // A photo the server refuses (unreadable, too large) must not hold back every later edit.
    catch(error){if(!['conflict','rejected'].includes(classifyFailure(error)))throw error;check();await db.photos.update(photo.id,{error:(error as Error).message});rejectedPhotos++;}
   }
-  check();for(const entry of await pendingFor(tripId)){
-   check();if(entry.state!=='pending')continue;
+  check();for(const {id} of await pendingFor(tripId)){
+   // Read again: an earlier refusal may have parked this one, or another tab may have handled it.
+   check();const entry=await db.outbox.get(id);check();if(entry?.state!=='pending')continue;
    try{const view=await api.command(tripId,entry.command,db.owner);check();await saveTrip(view);await db.outbox.delete(entry.id);}
    catch(error){
     const outcome=classifyFailure(error);
-    if(outcome==='conflict'||outcome==='rejected'){await db.outbox.update(entry.id,{state:outcome,error:(error as Error).message});continue;}
+    if(outcome==='conflict'||outcome==='rejected'){
+     await db.transaction('rw',db.outbox,async()=>{
+      const dependent=buildingOn(entry,await db.outbox.where('tripId').equals(tripId).toArray());
+      await db.outbox.update(entry.id,{state:outcome,error:(error as Error).message});
+      for(const next of dependent)await db.outbox.update(next.id,{state:'conflict',error:BUILDS_ON});
+     });
+     continue;
+    }
     throw error;
    }
   }

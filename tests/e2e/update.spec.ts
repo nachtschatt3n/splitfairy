@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createTrip,openSection,signInAsAdmin,unique} from './helpers.js';
+import {ADMIN} from './env.js';
+import {createTrip,openSection,operatorCode,signIn,signInAsAdmin,unique,withAdminLock} from './helpers.js';
 
 // The fake "newer version" answer is set up with page.route, which cannot see requests a service worker makes.
 test.use({serviceWorkers:'block'});
@@ -142,6 +143,48 @@ test('an update that interrupts the start still reopens the last trip',async({pa
  await page.goto('/');
  await expect(page).toHaveURL(new RegExp(`/trips/${trip}`));
  expect(seen.loads).toBe(2);
+});
+
+test('an update after a start without the server keeps the section that is open by then',async({page},testInfo)=>{
+ await signInAsAdmin(page);
+ await createTrip(page,unique(testInfo,'Unreachable'));
+ await page.waitForURL(/\/trips\/[^/]+/);
+ const trip=new URL(page.url()).pathname.split('/')[2]!;
+ await openSection(page,'People');await page.getByRole('checkbox',{name:/Allow offline access/}).click();
+ await expect(page.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
+ await page.route('**/api/v1/**',route=>route.abort());
+ await page.goto('/');
+ // The saved copy opens instead, and the person moves on from where it landed.
+ await expect(page).toHaveURL(new RegExp(`/trips/${trip}$`));
+ await openSection(page,'Plan');
+ await expect(page).toHaveURL(new RegExp(`/trips/${trip}/plan`));
+ const open=new URL(page.url()).pathname;
+ // The server is back, with a newer version.
+ await page.unroute('**/api/v1/**');
+ const seen=await alwaysStale(page);
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect.poll(()=>seen.loads).toBe(1);
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen.loads).toBe(1);
+ expect(new URL(page.url()).pathname).toBe(open);
+});
+
+test('an update after a sign-in that could not load the trips keeps the section that is open by then',async({page},testInfo)=>{
+ let first=true;
+ await page.route('**/api/v1/trips',route=>{if(first&&route.request().method()==='GET'){first=false;return route.abort();}return route.continue();});
+ await withAdminLock(()=>signIn(page,ADMIN,operatorCode(ADMIN),'Ana'));
+ expect(first).toBe(false);
+ await createTrip(page,unique(testInfo,'Late list'));
+ await openSection(page,'Plan');
+ await expect(page).toHaveURL(/\/trips\/[^/]+\/plan/);
+ const open=new URL(page.url()).pathname;
+ const seen=await alwaysStale(page);
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(banner(page)).toBeVisible();
+ await settle(page);
+ expect(seen.loads).toBe(1);
+ expect(new URL(page.url()).pathname).toBe(open);
 });
 
 test.describe('with the real offline copy',()=>{

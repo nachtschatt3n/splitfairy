@@ -23,9 +23,11 @@ export const canChange=(trip:Trip,user:User|null|undefined,role:string,item:{aut
 /** A single-line, single-split expense (not from a receipt) can be edited completely, split options included; anything richer keeps its split. */
 function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].splits.length===1?e.lines[0].splits[0]:null;return split&&!e.receiptIds.length?split:null;}
 
-export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Trip;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}){
+export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{trip:Trip;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}){
+ const [editing,setEditing]=useState(false),[opened,setOpened]=useState(latest);
+ // An edit is checked against the expense as it was opened, not against a newer one this form never showed.
+ const expense=editing?opened:latest;
  const split=simpleSplit(expense),singlePayer=expense.payers.length===1;
- const [editing,setEditing]=useState(false);
  const [failure,setFailure]=useState('');
  const [notes,setNotes]=useState(expense.notes??''),[title,setTitle]=useState(expense.title),[date,setDate]=useState(expense.date),[category,setCategory]=useState(expense.category);
  const [amount,setAmount]=useState(money(Math.abs(expense.entryTotal??expense.total))),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
@@ -68,7 +70,7 @@ export function ExpenseSheet({trip,expense,editable,save,busy,onClose}:{trip:Tri
   setEntryCurrency(expense.entryCurrency??currency);setRateText(String(expense.entryRate??trip.foreignRate??''));
   const original=initialSplit(trip,trip.people,split);
   setEventId(split?.eventId??'');setSplitState(original);setOriginalSplit(original);setEditSplit(false);setEditPayers(!singlePayer);
-  setEditing(true);
+  setOpened(expense);setEditing(true);
  };
  // Use the same candidate for the inline preview and for the submitted command.
  const changes=()=>{

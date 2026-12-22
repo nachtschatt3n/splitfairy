@@ -31,7 +31,9 @@ function TransportSheet({trip,transport,save,remove,busy,onClose}:{trip:Trip;tra
  </Sheet>;
 }
 
-function GearSheet({trip,item,myFamily,save,remove,busy,onClose}:{trip:Trip;item:Gear;myFamily:string|null;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
+function GearSheet({trip,item:latest,myFamily,save,remove,busy,onClose}:{trip:Trip;item:Gear;myFamily:string|null;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
+ // Saving is checked against the item as it was opened, not against a newer one this form never showed.
+ const [item]=useState(latest);
  const [text,setText]=useState(item.text),[quantity,setQuantity]=useState(String(item.quantity)),[familyId,setFamilyId]=useState(item.familyId??''),[route,setRoute]=useState<string[]>(routeOf(item)),[note,setNote]=useState(item.note),[packed,setPacked]=useState(item.packed);
  const [privateItem,setPrivateItem]=useState(item.visibility==='family');
  return <Sheet title="Packing item" eyebrow="Who brings what" onClose={onClose}>
@@ -78,20 +80,20 @@ type Defaults={who:string;only:boolean;via:string};
 
 /** One packing row: tick it, tap the name to rename in place, delete or open everything from there. */
 function PackRow({trip,item,myFamily,groupBy,save,remove,onMore}:{trip:Trip;item:Gear;myFamily:string|null;groupBy:'family'|'transport';save:Save;remove:Remove;onMore:()=>void}){
- const [editing,setEditing]=useState(false),[draft,setDraft]=useState('');
+ const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[opened,setOpened]=useState(item);
  const vehicles=routeOf(item).map(id=>(trip.transport??[]).find(t=>t.id===id)?.name).filter(Boolean).join(' → ');
  const meta=[groupBy==='transport'?familyName(trip,item.familyId)||'Nobody yet':'',vehicles,item.note].filter(Boolean).join(' · ');
  const t=useTick(item.id,item.packed,(_,packed)=>save('gear',{...item,packed},item,{quiet:true}));
- const commit=async()=>{const next=parseQuick(draft);setEditing(false);if(next.text&&(next.text!==item.text||next.quantity!==item.quantity))if(!await save('gear',{...item,text:next.text,quantity:next.quantity},item))setEditing(true);};
+ const commit=async()=>{const next=parseQuick(draft);setEditing(false);if(next.text&&(next.text!==opened.text||next.quantity!==opened.quantity))if(!await save('gear',{...opened,text:next.text,quantity:next.quantity},opened))setEditing(true);};
  if(editing)return <div className="pack-row editing">
   <input aria-label={`Rename ${item.text}`} value={draft} autoFocus onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void commit();}if(e.key==='Escape')setEditing(false);}} onBlur={e=>{if(!e.currentTarget.parentElement?.contains(e.relatedTarget as Node))void commit();}}/>
   {/* Pressing these must not blur the field first (Safari), or the rename would save and close before the tap lands. */}
-  <button type="button" className="icon-button subtle" aria-label={`Delete ${item.text}`} onPointerDown={e=>e.preventDefault()} onClick={()=>{setEditing(false);void remove('gear',item);}}><Trash2 size={16}/></button>
+  <button type="button" className="icon-button subtle" aria-label={`Delete ${item.text}`} onPointerDown={e=>e.preventDefault()} onClick={()=>{setEditing(false);void remove('gear',opened);}}><Trash2 size={16}/></button>
   <button type="button" className="text-button" onPointerDown={e=>e.preventDefault()} onClick={()=>{setEditing(false);onMore();}}>More</button>
  </div>;
  return <div className={`pack-row${t.className}`}>
   <label className="pack-check"><input type="checkbox" aria-label={`Packed: ${item.text}`} checked={t.checked} onChange={t.toggle}/></label>
-  <button type="button" className={t.checked?'pack-name done':'pack-name'} onClick={()=>{setDraft(`${item.quantity>1?`${item.quantity}x `:''}${item.text}`);setEditing(true);}} aria-label={`Rename ${item.text}`}>
+  <button type="button" className={t.checked?'pack-name done':'pack-name'} onClick={()=>{setOpened(item);setDraft(`${item.quantity>1?`${item.quantity}x `:''}${item.text}`);setEditing(true);}} aria-label={`Rename ${item.text}`}>
    <span>{item.quantity>1?`${item.quantity} × `:''}{item.text}{item.visibility==='family'&&<Lock size={13} className="pack-lock" aria-label="Only your family sees this"/>}</span>
    {meta&&<small>{meta}</small>}
   </button>

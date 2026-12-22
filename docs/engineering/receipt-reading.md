@@ -36,7 +36,7 @@ saves it as a mediocre phone JPEG. It tests whether the receipt can be *read*.
 
 The difference between the two is the whole point, and it is where the interesting answer was.
 
-## Baseline
+## Baseline, before deskewing
 
 Measured 2026-12-21 against `gemma4:26b-mlx`, on the four fixtures, at commit `158622ce`.
 
@@ -70,11 +70,54 @@ It also explains the production failures. The live receipt was photographed on a
 slight angle. The clean tier does not reproduce its misreads; the photo tier reproduces them and
 worse.
 
+## After deskewing
+
+`forModel` now measures the text angle ([`deskew.ts`](../../apps/server/src/deskew.ts)) and turns the
+page level before the model sees it. The prompt is unchanged. Measured 2026-12-21 against the same
+model and fixtures, three runs of each tier before and three after. Within each group the three runs
+gave the same readings.
+
+| | Clean before | Clean after | Photo before | Photo after |
+|---|---|---|---|---|
+| extracted at all | 4/4 | 4/4 | 3/4 | **4/4** |
+| currency | 4/4 | 4/4 | 3/3 | 4/4 |
+| date | 4/4 | 4/4 | 3/3 | 4/4 |
+| total | 4/4 | 4/4 | 2/3 | **4/4** |
+| items exact | 22/25 | 22/25 | 4/21 | **16/25** |
+
+The denominators differ because a receipt that fails to extract is not counted.
+
+In the photo tier every printed price now sits with its own item. The nine remaining misses are all
+labels on `us-diner-gratuity`: eight lost the leading quantity (`Kids Waffle` for `1 Kids Waffle`)
+and one gained the modifier above it. **Losing the quantity is new**: before, the labels kept it and
+had the wrong prices. `us-zero-and-modifiers`, which used to fail outright, now reads fully but also
+lists the price-less `Extra bread` as an item at 0.00, exactly as the clean tier always has.
+
+The photo tier has one angle, so three others were tried once each by changing the angle in a
+scratch copy of the harness. Items exact went from 12/25 to 25/25 at -8°, from 21/25 to 22/25 at 2°
+and from 12/25 to 22/25 at 10°. The -8° run also lists three more price-less modifiers at 0.00.
+
+### How it decides, and when it does nothing
+
+- It keeps only letter-sized marks, so paper edges and table grain do not steer it, and picks the
+  angle at which those marks fall into the sharpest lines.
+- It leaves the page alone when there is too little print, when no angle clearly beats the others,
+  when the tilt is under 0.3°, and when it is over 15°. A wrong turn is worse than none.
+- Each page of a receipt is measured separately, one page at a time. Stored photos are not changed.
+- The measurement runs on a copy of at most 1.5 megapixels. Pages over 30 megapixels are not decoded
+  (uploads have the same limit), and a page whose turned canvas would pass 60 megapixels is not turned.
+- It needs about as much memory as sending the page unturned. Peak of a fresh process, median of five
+  runs on macOS, for v0.18.0, the first version of deskewing and now: 340, 632 and 322 MB for an
+  1800x12000 page turned 14.5°, and 613, 779 and 596 MB for a level 455x65000 one. The second varies
+  by 200 MB between runs, in v0.18.0 as well. Not measured on Linux.
+
+It corrects rotation only. A page photographed at an angle to the paper (perspective), a curled
+receipt, or one lying sideways is not straightened. All of this was measured on synthetic receipts;
+no real photo has been scored.
+
 ## What to do with it
 
-1. **Deskew before sending.** `forModel` in `apps/server/src/receipt.ts` already greyscales,
-   normalises and sharpens. Detecting the dominant text angle and rotating it flat is the fix this
-   measurement points at, and it is testable here: the photo tier should move towards the clean one.
+1. **Deskewing is done.** See above. Compare a further change with the "after" columns.
 2. **Do not write another prompt rule for tilt.** Two exist; both measurably fail. A third is
    guessing, and this harness exists so that guessing stops.
 3. **Ask for a squarer photo.** The cheapest intervention is in the camera screen, not the model.

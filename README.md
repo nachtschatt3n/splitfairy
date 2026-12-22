@@ -123,7 +123,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Confirmed sign-out clears the current account's saved data and warns about unsynced work. Splitfairy uses English and records expenses and repayments in the trip’s currency. Families handle bank transfers and any currency conversion separately.
+Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the error class and nothing about you or your trip. Splitfairy uses English and records expenses and repayments in the trip’s currency. Families handle bank transfers and any currency conversion separately.
 
 ## License
 
