@@ -15,7 +15,7 @@ const MODES:[SplitMode,()=>string][]=[['equal',()=>'='],['exact',()=>money(123)]
 const decimal=(value:string|undefined)=>value?.trim()?Number(value.replace(',','.')):0;
 const plain=(n:number)=>number(Math.round(n*1000)/1000);
 
-/** Who shares one split, in words: "for Eggslut breakfast", "everyone", "only Uhl", "only Ana" or "5 people". `start` begins a line. */
+/** Who shares one split, in words: "for Eggslut breakfast", "everyone", "only Linden", "only Ana" or "5 people". `start` begins a line. */
 export function splitWho(trip:Trip,s:Split,start=false):string{
  const say=start?t.start:t.who;
  if(s.eventId){const event=trip.events.find(x=>x.id===s.eventId);return event?say.event(event.title):say.removedEvent;}

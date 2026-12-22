@@ -79,30 +79,30 @@ describe('MCP',()=>{
   expect(names).toEqual(['add_expense','create_trip','delete_item','delete_trip','get_balances','get_trip','invite_member','list_trips','save_item','update_trip']);
   const trip=await call(client,'create_trip',{name:'Algarve',start:'2026-10-01',end:'2026-10-08',theme:'coast'});
   expect(trip.url).toMatch(/\/trips\/[\w-]+$/);
-  const uhl=await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name:'Uhl',solo:false}});
-  await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name:'Moncrief',solo:false}});
-  for(const [name,family,weight] of [['Mathias','Uhl',1],['Andrea','Uhl',1],['Will','Moncrief',1]] as const){
+  const linden=await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name:'Linden',solo:false}});
+  await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{name:'Rowan',solo:false}});
+  for(const [name,family,weight] of [['Jonas','Linden',1],['Clara','Linden',1],['Theo','Rowan',1]] as const){
    const t=(await call(client,'get_trip',{trip_id:trip.id})).trip;
    await call(client,'save_item',{trip_id:trip.id,entity:'person',item:{name,familyId:t.families.find((f:any)=>f.name===family).id,weight}});
   }
   // Partial update keeps the other fields.
-  const renamed=await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{id:uhl.id,name:'Uhl family'}});
-  expect(renamed).toMatchObject({id:uhl.id,name:'Uhl family',solo:false,version:2});
+  const renamed=await call(client,'save_item',{trip_id:trip.id,entity:'family',item:{id:linden.id,name:'Linden family'}});
+  expect(renamed).toMatchObject({id:linden.id,name:'Linden family',solo:false,version:2});
 
-  const taxi=await call(client,'add_expense',{trip_id:trip.id,title:'Taxi',amount_eur:30,paid_by:'Moncrief'});
-  expect(taxi.owes_eur).toEqual({'Uhl family':15,Moncrief:15});
-  const boat=await call(client,'add_expense',{trip_id:trip.id,title:'Boat',amount_eur:100,paid_by:'uhl family',split:{mode:'percent',values:{Mathias:50,Andrea:20,Will:30}}});
-  expect(boat.owes_eur).toEqual({'Uhl family':70,Moncrief:30});
-  const ice=await call(client,'add_expense',{trip_id:trip.id,title:'Ice cream',amount_eur:10,paid_by:'Uhl family',split:{mode:'exact',values:{Will:10}}});
-  expect(ice.owes_eur).toEqual({Moncrief:10});
+  const taxi=await call(client,'add_expense',{trip_id:trip.id,title:'Taxi',amount_eur:30,paid_by:'Rowan'});
+  expect(taxi.owes_eur).toEqual({'Linden family':15,Rowan:15});
+  const boat=await call(client,'add_expense',{trip_id:trip.id,title:'Boat',amount_eur:100,paid_by:'linden family',split:{mode:'percent',values:{Jonas:50,Clara:20,Theo:30}}});
+  expect(boat.owes_eur).toEqual({'Linden family':70,Rowan:30});
+  const ice=await call(client,'add_expense',{trip_id:trip.id,title:'Ice cream',amount_eur:10,paid_by:'Linden family',split:{mode:'exact',values:{Theo:10}}});
+  expect(ice.owes_eur).toEqual({Rowan:10});
   await expect(call(client,'add_expense',{trip_id:trip.id,title:'Bad',amount_eur:10,paid_by:'Nobody'})).rejects.toThrow(/Unknown family "Nobody"/);
 
   const balances=await call(client,'get_balances',{trip_id:trip.id});
-  expect(balances.balances_eur).toEqual({'Uhl family':25,Moncrief:-25});
-  expect(balances.transfers).toEqual([{from:'Moncrief',to:'Uhl family',amount_eur:25}]);
+  expect(balances.balances_eur).toEqual({'Linden family':25,Rowan:-25});
+  expect(balances.transfers).toEqual([{from:'Rowan',to:'Linden family',amount_eur:25}]);
 
   const voided=await call(client,'delete_item',{trip_id:trip.id,entity:'expense',id:ice.id});expect(voided).toEqual({voided:ice.id});
-  expect((await call(client,'get_balances',{trip_id:trip.id})).balances_eur).toEqual({'Uhl family':15,Moncrief:-15});
+  expect((await call(client,'get_balances',{trip_id:trip.id})).balances_eur).toEqual({'Linden family':15,Rowan:-15});
 
   const dinner=await call(client,'save_item',{trip_id:trip.id,entity:'event',item:{title:'Tasca do Chico',date:'2026-10-02',kind:'restaurant',address:'Rua do Diário de Notícias 39',participants:[]}});
   expect(dinner.kind).toBe('restaurant');

@@ -12,7 +12,7 @@ export const t=messages({
  type:'Type',
  whose:'Whose (optional)',
  shared:'Shared',
- nameExample:'Uhl car',
+ nameExample:'Linden car',
  note:'Note (optional)',
  planeNoteExample:'2 checked bags, 23 kg each',
  carNoteExample:'Roof box, 5 seats',

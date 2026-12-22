@@ -6,26 +6,26 @@ test('grocery items say which family buys them, can be claimed, and filtered',as
  test.setTimeout(120_000);
  await signInAsAdmin(page);
  await createTrip(page,unique(testInfo,'Groceries'));
- await openSection(page,'People');await addFamily(page,'Uhl');await addFamily(page,'Moncrief');
- await addPerson(page,'Mathias','Uhl',{email:ADMIN});
+ await openSection(page,'People');await addFamily(page,'Linden');await addFamily(page,'Rowan');
+ await addPerson(page,'Jonas','Linden',{email:ADMIN});
  await openSection(page,'Shop');
  await expect(page).toHaveURL(/\/shop$/);
  const list=page.getByRole('region',{name:'Shopping list'});
- // "Who buys it" sticks: two Moncrief items in a row, typed and Enter.
- await list.getByLabel('Who buys it').selectOption({label:'Moncrief'});
+ // "Who buys it" sticks: two Rowan items in a row, typed and Enter.
+ await list.getByLabel('Who buys it').selectOption({label:'Rowan'});
  await list.getByLabel('Add to the list').fill('Sardines');await list.getByLabel('Add to the list').press('Enter');
  await expect(list.getByLabel('Add to the list')).toBeFocused();
  await list.getByLabel('Add to the list').fill('Olive oil');await list.getByLabel('Add to the list').press('Enter');
- await expect(list.locator('.shop-row',{hasText:'Olive oil'})).toContainText('Moncrief buys');
+ await expect(list.locator('.shop-row',{hasText:'Olive oil'})).toContainText('Rowan buys');
  await list.getByLabel('Who buys it').selectOption({label:'Everyone'});
  await list.getByLabel('Add to the list').fill('Lemons');await list.getByRole('button',{name:'Add item'}).click();
- await expect(list.locator('.shop-row',{hasText:'Sardines'})).toContainText('Moncrief buys');
+ await expect(list.locator('.shop-row',{hasText:'Sardines'})).toContainText('Rowan buys');
  const lemons=list.locator('.shop-row',{hasText:'Lemons'});
  await expect(lemons.locator('.buyer-tag')).toHaveCount(0);
  await lemons.getByRole('button',{name:"We'll buy it"}).click();
- await expect(lemons).toContainText('Uhl buys');
+ await expect(lemons).toContainText('Linden buys');
  await shot(page,testInfo,'shopping-list');
- await list.getByRole('group',{name:'Show'}).getByRole('button',{name:'Uhl buys'}).click();
+ await list.getByRole('group',{name:'Show'}).getByRole('button',{name:'Linden buys'}).click();
  await expect(list.locator('.shop-row')).toHaveCount(1);await expect(list).toContainText('Lemons');
  await list.getByRole('group',{name:'Show'}).getByRole('button',{name:'All'}).click();
  // The sheet changes it too.
@@ -33,14 +33,14 @@ test('grocery items say which family buys them, can be claimed, and filtered',as
  await page.getByRole('dialog').getByLabel('Who buys it').selectOption({label:'Everyone'});await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).click();
  await expect(list.locator('.shop-row',{hasText:'Sardines'}).locator('.buyer-tag')).toHaveCount(0);
 
- // At the store: everything still to buy, ours first (Uhl's lemons), others' with their tag; ticked items land in our cart.
+ // At the store: everything still to buy, ours first (Linden's lemons), others' with their tag; ticked items land in our cart.
  await list.getByRole('button',{name:'We’re at the store'}).click();
  await expect(list.locator('.shop-row').first()).toContainText('Lemons');
- await expect(list.locator('.shop-row',{hasText:'Olive oil'})).toContainText('Moncrief buys');
+ await expect(list.locator('.shop-row',{hasText:'Olive oil'})).toContainText('Rowan buys');
  await shot(page,testInfo,'shopping-trip');
  await list.locator('.shop-row',{hasText:'Lemons'}).getByRole('checkbox').click();
  // Saved at once, but it stays in "To buy" for a moment, then moves to our cart.
- await expect(list.locator('.shop-row',{hasText:'Lemons'})).toContainText('In Uhl’s cart');
+ await expect(list.locator('.shop-row',{hasText:'Lemons'})).toContainText('In Linden’s cart');
  await expect(list.locator('.shop-group',{hasText:'Our cart'})).toContainText('Lemons',{timeout:8000});
  await list.getByRole('button',{name:'Done shopping'}).click();
  await expect(list.getByLabel('Add to the list')).toBeVisible();

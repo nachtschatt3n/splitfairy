@@ -23,7 +23,7 @@ test('a plan, stay or travel can be deleted from the sheet header without scroll
  await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();
  // Travel, from the header as well.
  await page.getByRole('button',{name:'Add travel'}).click();
- await page.getByRole('dialog').getByLabel('Car or flight').selectOption('__new');await page.getByRole('dialog').getByLabel('Name',{exact:true}).fill('Uhl car');
+ await page.getByRole('dialog').getByLabel('Car or flight').selectOption('__new');await page.getByRole('dialog').getByLabel('Name',{exact:true}).fill('Linden car');
  await page.getByRole('dialog').getByLabel('From').fill('Frankfurt (FRA)');await page.getByRole('dialog').getByLabel('To').fill('Lisbon (LIS)');
  await page.getByRole('dialog').getByRole('button',{name:'Add travel'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.getByRole('button',{name:/^Edit .*Lisbon|^Edit travel/}).first().click();

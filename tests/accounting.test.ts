@@ -58,7 +58,7 @@ describe('split modes stored as weights and fixed amounts',()=>{
   expect(()=>alloc({weights:[],personFixed:[{personId:'m',amount:1200}]})).toThrow(/exceeds/);
  });
  it('adds adjustments on top of an equal share of the rest',()=>{
-  // 10.00 with Will paying 4.00 extra: the other 6.00 is shared equally, so Will owes 6.00 and each Uhl 2.00.
+  // 10.00 with Theo paying 4.00 extra: the other 6.00 is shared equally, so Theo owes 6.00 and each Linden 2.00.
   const rows=alloc({weights:[{id:'m',weight:1},{id:'a',weight:1},{id:'w',weight:1}],personFixed:[{personId:'w',amount:400}]});
   const byPerson:Record<string,number>={};for(const r of rows)byPerson[r.personId!]=(byPerson[r.personId!]??0)+r.amount;
   expect(byPerson).toEqual({m:200,a:200,w:600});

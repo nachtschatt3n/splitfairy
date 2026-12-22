@@ -164,8 +164,8 @@ describe('planning',()=>{
  });
  it('blocks deleting a plan with a live expense, but not once that expense is voided',()=>{
   store.addUser(actor);const {id}=store.createTrip(actor,'Italy','2026-10-01','2026-10-09');
-  store.mutate(actor,id,cmd('family',{id:'F',name:'Uhl',version:0},0,'v1'));
-  store.mutate(actor,id,cmd('person',{id:'p',name:'Mathias',familyId:'F',weight:1,email:'',version:0},0,'v2'));
+  store.mutate(actor,id,cmd('family',{id:'F',name:'Linden',version:0},0,'v1'));
+  store.mutate(actor,id,cmd('person',{id:'p',name:'Jonas',familyId:'F',weight:1,email:'',version:0},0,'v2'));
   const ev=store.mutate(actor,id,cmd('event',{id:'e',title:'Dinner',date:'2026-10-02',kind:'dinner',owner:'',notes:'',participants:[{id:'p',weight:1}],version:0},0,'v3')).events[0];
   const expense={id:'x',title:'Fish',date:'2026-10-02',category:'food',total:3000,payers:[{familyId:'F',amount:3000}],lines:[{id:'l',label:'Fish',amount:3000,splits:[{amount:3000,eventId:'e',eventVersion:ev.version,weights:[{id:'p',weight:1}]}]}],notes:'',receiptIds:[],status:'posted',version:0};
   const posted=store.mutate(actor,id,cmd('expense',expense,0,'v4')).expenses[0];
@@ -195,9 +195,9 @@ describe('packing list',()=>{
 describe('transport for packing',()=>{
  it('links items to a car or flight, rejects unknown ones, and keeps items when a car is removed',()=>{
   store.addUser(actor);const trip=store.createTrip(actor,'Italy','2026-10-01','2026-10-09');
-  store.mutate(actor,trip.id,cmd('family',{id:'f1',name:'Uhl',version:0},0,'t1'));
-  const car=store.mutate(actor,trip.id,cmd('transport',{id:'c',name:'Uhl car',kind:'car',familyId:'f1',version:0},0,'t2'));
-  expect(car.transport![0]).toMatchObject({name:'Uhl car',kind:'car',familyId:'f1',note:''});
+  store.mutate(actor,trip.id,cmd('family',{id:'f1',name:'Linden',version:0},0,'t1'));
+  const car=store.mutate(actor,trip.id,cmd('transport',{id:'c',name:'Linden car',kind:'car',familyId:'f1',version:0},0,'t2'));
+  expect(car.transport![0]).toMatchObject({name:'Linden car',kind:'car',familyId:'f1',note:''});
   store.mutate(actor,trip.id,cmd('gear',{id:'g',text:'Roof box',familyId:'f1',transportId:'c',version:0},0,'t3'));
   expect(()=>store.mutate(actor,trip.id,cmd('gear',{id:'h',text:'Tent',transportId:'nope',version:0},0,'t4'))).toThrow(/Unknown transport/);
   const after=store.mutate(actor,trip.id,{mutationId:'t5',entity:'transport',action:'delete',expectedVersion:1,value:{id:'c'}});
@@ -207,10 +207,10 @@ describe('transport for packing',()=>{
 describe('journey: stays, travel legs and routes',()=>{
  function base(){
   store.addUser(actor);const trip=store.createTrip(actor,'Portugal','2026-10-01','2026-10-11');
-  store.mutate(actor,trip.id,cmd('family',{id:'U',name:'Uhl',version:0},0,'j1'));
-  store.mutate(actor,trip.id,cmd('person',{id:'m',name:'Mathias',familyId:'U',weight:1,version:0},0,'j2'));
-  store.mutate(actor,trip.id,cmd('transport',{id:'plane',name:'Uhl plane',kind:'plane',familyId:'U',version:0},0,'j3'));
-  store.mutate(actor,trip.id,cmd('transport',{id:'car',name:'Moncrief car',kind:'car',familyId:null,version:0},0,'j4'));
+  store.mutate(actor,trip.id,cmd('family',{id:'U',name:'Linden',version:0},0,'j1'));
+  store.mutate(actor,trip.id,cmd('person',{id:'m',name:'Jonas',familyId:'U',weight:1,version:0},0,'j2'));
+  store.mutate(actor,trip.id,cmd('transport',{id:'plane',name:'Linden plane',kind:'plane',familyId:'U',version:0},0,'j3'));
+  store.mutate(actor,trip.id,cmd('transport',{id:'car',name:'Rowan car',kind:'car',familyId:null,version:0},0,'j4'));
   return trip.id;
  }
  it('stores stays and rejects a check-out before the first night or an unknown booking cost',()=>{
@@ -242,7 +242,7 @@ describe('journey: stays, travel legs and routes',()=>{
  });
  it('records which family buys a shopping item, and frees it when the family goes',()=>{
   const id=base();
-  store.mutate(actor,id,cmd('family',{id:'M',name:'Moncrief',version:0},0,'b0'));
+  store.mutate(actor,id,cmd('family',{id:'M',name:'Rowan',version:0},0,'b0'));
   expect(store.mutate(actor,id,cmd('shopping',{id:'s',text:'Lemons',eventId:null,buyerId:'M',done:false,version:0},0,'b1')).shopping[0].buyerId).toBe('M');
   expect(store.mutate(actor,id,cmd('shopping',{id:'e',text:'Bread',eventId:null,done:false,version:0},0,'b2')).shopping[1].buyerId).toBeNull();
   expect(()=>store.mutate(actor,id,cmd('shopping',{id:'x',text:'Oops',eventId:null,buyerId:'ghost',done:false,version:0},0,'b3'))).toThrow(/Unknown family/);

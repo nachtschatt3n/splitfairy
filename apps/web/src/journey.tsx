@@ -220,7 +220,7 @@ export function LegCard({trip,leg,arriving,onEdit}:{trip:Trip;leg:Leg;arriving?:
  </article>;
 }
 
-/** "Uhl family" or "Mathias" for an arrival row. */
+/** "Linden family" or "Jonas" for an arrival row. */
 export const scheduleWho=(trip:Trip,r:ScheduleRow)=>r.personId?trip.people.find(p=>p.id===r.personId)?.name??t.someone:trip.families.find(f=>f.id===r.familyId)?.name??common.aFamily;
 /** A family or person arriving at, or leaving, a stay on a day of its own. */
 export function GuestCard({trip,entry,onEdit}:{trip:Trip;entry:Entry;onEdit:()=>void}){

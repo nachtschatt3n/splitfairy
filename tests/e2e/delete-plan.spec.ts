@@ -6,7 +6,7 @@ test('a dinner can be deleted, also after its expense is voided',async({page},te
  page.on('dialog',d=>d.accept());
  await signInAsAdmin(page);
  await createTrip(page,unique(testInfo,'Delete dinner'));
- await openSection(page,'People');await addFamily(page,'Uhl');await addPerson(page,'Mathias','Uhl');
+ await openSection(page,'People');await addFamily(page,'Linden');await addPerson(page,'Jonas','Linden');
  await openSection(page,'Plan');
  // A plain dinner with an ingredient.
  await planEvent(page,'Pizza night','dinner');

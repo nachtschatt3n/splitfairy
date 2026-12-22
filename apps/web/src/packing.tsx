@@ -16,7 +16,7 @@ const familyName=(trip:Trip,id:string|null)=>id?trip.families.find(f=>f.id===id)
 
 function TransportSheet({trip,transport,save,remove,busy,onClose}:{trip:Trip;transport?:Transport;save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
  const [kind,setKind]=useState<Transport['kind']>(transport?.kind??'car'),[familyId,setFamilyId]=useState(transport?.familyId??''),[note,setNote]=useState(transport?.note??'');
- // Suggest "Uhl car" / "Weber plane" until the name is typed by hand.
+ // Suggest "Linden car" / "Weber plane" until the name is typed by hand.
  const suggest=(k:Transport['kind'],f:string)=>{const family=familyName(trip,f||null).replace(/^./,c=>c.toUpperCase());return family?t.kindOf[k](family):t.kinds[k];};
  const [name,setName]=useState(transport?.name??suggest('car',''));const [typed,setTyped]=useState(!!transport);
  const update=(k:Transport['kind'],f:string)=>{setKind(k);setFamilyId(f);if(!typed)setName(suggest(k,f));};
@@ -53,7 +53,7 @@ function GearSheet({trip,item:latest,myFamily,save,remove,busy,onClose}:{trip:Tr
  </Sheet>;
 }
 
-/** An ordered list of cars and flights an item travels in, for example the Uhl plane, then the Moncrief car. */
+/** An ordered list of cars and flights an item travels in, for example the Linden plane, then the Rowan car. */
 function RouteEditor({trip,route,onChange}:{trip:Trip;route:string[];onChange:(r:string[])=>void}){
  const transport=trip.transport??[];
  if(!transport.length)return null;

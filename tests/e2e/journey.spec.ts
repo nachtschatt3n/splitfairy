@@ -9,23 +9,23 @@ test('travel, stays and routed packing come together on the day timeline',async(
  await signInAsAdmin(page);
  const name=unique(testInfo,'Journey');await createTrip(page,name,iso(2),iso(8));
  await openSection(page,'People');
- await addFamily(page,'Uhl');await addFamily(page,'Moncrief');
- await addPerson(page,'Mathias','Uhl');await addPerson(page,'Will','Moncrief');
+ await addFamily(page,'Linden');await addFamily(page,'Rowan');
+ await addPerson(page,'Jonas','Linden');await addPerson(page,'Theo','Rowan');
 
  await openSection(page,'Plan');
  // Day 1: fly in, then stay one night in Lisbon; the house follows from day 2.
  await page.getByRole('button',{name:'Add travel'}).click();
  await sheet(page).getByLabel('Car or flight').selectOption('__new');
- await sheet(page).getByLabel('Name',{exact:true}).fill('Uhl plane');await sheet(page).getByLabel('Type').selectOption('plane');
+ await sheet(page).getByLabel('Name',{exact:true}).fill('Linden plane');await sheet(page).getByLabel('Type').selectOption('plane');
  await sheet(page).getByLabel('From').fill('Frankfurt (FRA)');await sheet(page).getByLabel('To').fill('Lisbon (LIS)');
  await sheet(page).getByLabel('Flight number (optional)').fill('tp575');await expect(sheet(page)).toContainText('TAP Air Portugal');
  await sheet(page).getByLabel('At',{exact:true}).first().fill('07:10');await sheet(page).getByLabel('At',{exact:true}).last().fill('09:05');
- await sheet(page).locator('label.chip',{hasText:'Mathias'}).click();
+ await sheet(page).locator('label.chip',{hasText:'Jonas'}).click();
  await sheet(page).getByRole('button',{name:'Add travel'}).click();await closed(page);
  await page.getByRole('button',{name:'Add stay'}).click();
  await sheet(page).getByLabel('Name',{exact:true}).fill('Casa Alfama');await sheet(page).getByLabel('Address (optional)').fill('Rua de São Miguel 5, Lisboa');
  await sheet(page).getByLabel('Check-in time').fill('15:00');
- await sheet(page).getByLabel('Booking cost (optional)').fill('180');await sheet(page).getByLabel('Paid by').selectOption({label:'Uhl'});
+ await sheet(page).getByLabel('Booking cost (optional)').fill('180');await sheet(page).getByLabel('Paid by').selectOption({label:'Linden'});
  await sheet(page).getByRole('button',{name:'Add stay'}).click();await closed(page);
  await page.getByRole('button',{name:'Plan a meal or activity'}).click();
  await sheet(page).getByLabel('What is it?').fill('Dinner in a tasca');await sheet(page).getByLabel('Type').selectOption('dinner');await sheet(page).getByLabel('Time (optional)').fill('20:00');
@@ -38,9 +38,9 @@ test('travel, stays and routed packing come together on the day timeline',async(
  const day=page.getByRole('region',{name:/Plans for/});
  // Untimed first, then by time: keys, flight 07:10, check-in 15:00, dinner 20:00.
  await expect.poll(async()=>(await day.locator('.timeline article').evaluateAll(a=>a.map(x=>x.getAttribute('aria-label')))).join(' | '))
-  .toBe('Pick up keys | Uhl plane: Frankfurt (FRA) → Lisbon (LIS) | Check in · Casa Alfama | Dinner in a tasca');
+  .toBe('Pick up keys | Linden plane: Frankfurt (FRA) → Lisbon (LIS) | Check in · Casa Alfama | Dinner in a tasca');
  await expect(day.getByRole('article',{name:'Check in · Casa Alfama'})).toContainText('€180.00');
- await expect(day.getByRole('article',{name:/Uhl plane/})).toContainText('TAP Air Portugal TP 575');
+ await expect(day.getByRole('article',{name:/Linden plane/})).toContainText('TAP Air Portugal TP 575');
  await expect(day.getByRole('article',{name:'Dinner in a tasca'})).toContainText('Book a table for 8');
  await expect(day.getByRole('link',{name:/Rua de São Miguel/})).toHaveAttribute('href',/google\.com\/maps/);
 
@@ -68,11 +68,11 @@ test('travel, stays and routed packing come together on the day timeline',async(
  await expect(sheet(page).getByLabel('Booking cost (optional)')).toHaveValue('180.00');
  const split=sheet(page).getByRole('group',{name:'Split options'});
  await expect(split.getByRole('button',{name:'Shares'})).toHaveAttribute('aria-pressed','true');
- await expect(sheet(page).locator('.split-row',{hasText:'Will'})).toContainText('€90.00');
- await sheet(page).locator('label.chip',{hasText:'Will'}).click();
+ await expect(sheet(page).locator('.split-row',{hasText:'Theo'})).toContainText('€90.00');
+ await sheet(page).locator('label.chip',{hasText:'Theo'}).click();
  await sheet(page).getByLabel('Booking cost (optional)').fill('200');
- await expect(sheet(page).locator('.split-row',{hasText:'Mathias'})).toContainText('€200.00');
- await expect(sheet(page).locator('.split-row',{hasText:'Will'})).toHaveCount(0);
+ await expect(sheet(page).locator('.split-row',{hasText:'Jonas'})).toContainText('€200.00');
+ await expect(sheet(page).locator('.split-row',{hasText:'Theo'})).toHaveCount(0);
  await sheet(page).getByRole('button',{name:'Save changes'}).click();await closed(page);
  await expect(day.getByRole('article',{name:'Check in · Casa Alfama'})).toContainText('1 staying · €200.00');
  // Clearing the cost takes it out of Spend.
@@ -92,23 +92,23 @@ test('travel, stays and routed packing come together on the day timeline',async(
  await page.getByRole('button',{name:'Add new'}).click();await page.getByRole('dialog').getByRole('button',{name:/Add travel/}).click();
  await expect(sheet(page).getByLabel('Car or flight')).toBeVisible();await sheet(page).getByRole('button',{name:'Close'}).click();await closed(page);
 
- // Packing: the travel cot flies with the Uhls, then rides in the Moncrief car.
+ // Packing: the travel cot flies with the Lindens, then rides in the Rowan car.
  await openSection(page,'Pack');
  const pack=page.getByRole('region',{name:'Packing list'});
  await pack.getByRole('button',{name:'Add car or flight'}).click();
- await sheet(page).getByLabel('Whose (optional)').selectOption({label:'Moncrief'});await sheet(page).getByRole('button',{name:'Add',exact:true}).click();await closed(page);
+ await sheet(page).getByLabel('Whose (optional)').selectOption({label:'Rowan'});await sheet(page).getByRole('button',{name:'Add',exact:true}).click();await closed(page);
  await page.getByLabel('Add something to bring').fill('Travel cot');await page.getByRole('button',{name:'Add item'}).click();
  await pack.getByRole('button',{name:'Edit Travel cot'}).click();
  await sheet(page).getByRole('button',{name:'Add a car or flight'}).click();
- await sheet(page).getByLabel('Vehicle 1',{exact:true}).selectOption({label:'Uhl plane'});
+ await sheet(page).getByLabel('Vehicle 1',{exact:true}).selectOption({label:'Linden plane'});
  await sheet(page).getByRole('button',{name:'Add another vehicle'}).click();
- await sheet(page).getByLabel('Vehicle 2',{exact:true}).selectOption({label:'Moncrief car'});
+ await sheet(page).getByLabel('Vehicle 2',{exact:true}).selectOption({label:'Rowan car'});
  await sheet(page).getByRole('button',{name:'Save changes'}).click();await closed(page);
- await expect(pack.locator('.pack-row',{hasText:'Travel cot'})).toContainText('Uhl plane → Moncrief car');
+ await expect(pack.locator('.pack-row',{hasText:'Travel cot'})).toContainText('Linden plane → Rowan car');
  await pack.getByRole('button',{name:'By transport'}).click();
- await expect(pack.locator('.shop-group',{has:page.locator('h3',{hasText:'Uhl plane'})})).toContainText('Travel cot');
- await expect(pack.locator('.shop-group',{has:page.locator('h3',{hasText:'Moncrief car'})})).toContainText('Travel cot');
+ await expect(pack.locator('.shop-group',{has:page.locator('h3',{hasText:'Linden plane'})})).toContainText('Travel cot');
+ await expect(pack.locator('.shop-group',{has:page.locator('h3',{hasText:'Rowan car'})})).toContainText('Travel cot');
  // The flight on day 1 now shows what it carries.
  await openSection(page,'Plan');await page.locator('.day-strip button').first().click();
- await expect(day.getByRole('article',{name:/Uhl plane/})).toContainText('Travel cot');
+ await expect(day.getByRole('article',{name:/Linden plane/})).toContainText('Travel cot');
 });
