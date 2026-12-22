@@ -24,4 +24,6 @@ The language moved out of the name sheet, which is now shown only at the first s
 - With the app open on a trip, stopping the server waited 15 seconds and ended with an error. It now ends the live connections first, exits with 0 and closes the database. This was older than v0.22.0.
 - **After a rollback, check the receipts scanned meanwhile.** An older version reads a foreign receipt as the trip currency, and upgrading again does not correct it. Amounts typed there into a review of a foreign receipt are asked about ([decision 015](../../architecture/decisions/015-more-currencies.md)).
 
+- **One exception in the vulnerability scan**, approved by the operator on 22 December 2026 and valid until 31 January 2027. CVE-2026-146838 in the C library has no fixed version in Debian 13. It needs a locale that uses CP1255 or CP1258, and the image contains no locales. The build fails if it ever does. The rules are in the [release gate](../../engineering/release-gate.md).
+
 **Not in this release.** The Wise links, which were planned here, are now v0.23.0. They wait for one fact from the operator.

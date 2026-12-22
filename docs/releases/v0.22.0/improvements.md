@@ -1,5 +1,6 @@
 # Follow-ups
 
+- Look for a base image with the corrected C library and then remove `.trivyignore.yaml`, at the latest on 31 January 2027. Look by the middle of January: Debian rates the fault as minor, so a fix may take longer, and then every image build stops.
 - Let a person choose light or dark, if someone asks for it (M04 in the [work queue](../../roadmap/backlog.md)).
 - Show the release number next to the build (M05).
 - After a start without a connection, going from a trip to the trip list still shows the sign-in page while the connection is missing. Once it returns, the app now recovers by itself.

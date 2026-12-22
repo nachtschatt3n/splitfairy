@@ -24,3 +24,5 @@ The last check left five low findings. None shows anything of another account. T
 The review found nothing in who may change rates, in malformed or oversized rates, in the checks for assistants, or in tokens left behind after signing out. An empty local database named after the account's ID stays on the device, as before. No dependency changed.
 
 Not covered: WebKit, Firefox, a real phone, a real vision model and a scan of the dependencies for known vulnerabilities.
+
+After that approval the image scan failed on CVE-2026-146838 in the C library, for which Debian 13 has no fix. The exception for it, described in the [plan](plan.md), was reviewed separately and **approved** at pre-squash commit `e905882`. The fault needs a locale that uses CP1255 or CP1258. Neither the image nor the running deployment, which has the same library, contains any locale. Another finding, version or package and an expired date still fail the scan. Two low findings, both about wording, are fixed. A release tag promotes an image without scanning it again, as before.
