@@ -2,18 +2,17 @@
 
 The coordinator fixes the domain contract before parallel edits. Land H01–10 first. A owns memberships used by C replay and E access controls. B owns historical splits and ISO currency used by D review, E reports and server reminders. F validates restores before any migration. G independently exercises the assembled candidate. H verifies evidence and counts costs from all sessions once. Resolve overlapping edits with the coordinator before merging.
 
-## v0.20.0 to v0.23.0
+## v0.21.0 to v0.23.0
 
 None of these waits for the operator.
 
-- v0.20.0: D13, E10 and F10 are independent and can run in parallel.
 - v0.21.0: German (L02–06) touches every screen and stores the language on the account. It goes before the work that adds screens, so that new texts are written in both languages from the start.
 - v0.22.0: N, Q and R01–03. See the lanes below.
 - v0.23.0: B24 changes stored data. Test the migration on a restored backup first. The account screen (M02–03) takes over the language setting from the name sheet.
 
 ## v1.0.0
 
-These need the operator, a real device or the deployment. F11, the monitoring alert, needs the signal from F10. The recovery drill (F09) needs an off-volume backup and an isolated target, not new code. H18 needs the digest from the registry. Integrated acceptance (G01–02) comes last, on the frozen candidate.
+These need the operator, a real device or the deployment. F11, the monitoring alert, uses the signal of v0.20.0. The recovery drill (F09) needs an off-volume backup and an isolated target, not new code. H18 needs the digest from the registry. Integrated acceptance (G01–02) comes last, on the frozen candidate.
 
 ## Later
 

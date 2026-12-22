@@ -2,13 +2,9 @@
 
 Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized disclosures, silent financial changes, lost acknowledged saves, false settlement, missing reviews or an unverified restore. Retain unresolved work through migration.
 
-## Next: v0.20.0
+## Next: v0.21.0
 
-| ID | Item |
-|---|---|
-| D13 | Bound the memory a receipt of many large pages needs. The [v0.19.0 security review](../releases/v0.19.0/security-summary.md) found that eight very long pages can need more than a small container has. |
-| F10 | Give monitoring a signal for the age and outcome of the last backup. Today a failed backup is only a log line. |
-| E10 | Extend the statement and CSV tests. The feature exists. |
+German (L02–06), below.
 
 ## Open, not code
 
@@ -16,7 +12,7 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 |---|---|---|
 | G06 | Real-device checks: two physical devices for conflict recovery, account isolation and invitations; a physical phone for the camera, the rate gate and receipt review; an installed app updated between two real builds; real receipt photos, taken with consent and kept outside Git. | v1.0.0 |
 | F09 | Recovery drill: restore an off-volume copy under 24 hours old within one hour, then exercise rollback. | v1.0.0 |
-| F11 | Monitoring alert on a missing or failed backup, configured with the deployment. Needs F10. | v1.0.0 |
+| F11 | Monitoring alert on a missing or failed backup, configured with the deployment. The signal (F10) shipped in v0.20.0. | v1.0.0 |
 | H18 | Close the v0.16.9 record. Its tag exists, but `metrics.json` still says in-progress and has no commit or digest. Take the digest from the registry. | v1.0.0 |
 
 ## Open features
@@ -35,7 +31,7 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 
 ## Closed since the original plan
 
-B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
+B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
 
 C15 and C16 name two things each: app-shell items in v0.17.4, and earlier offline items in the review TODO. Do not reuse them.
 

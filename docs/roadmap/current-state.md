@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Latest release | [v0.19.0](../releases/v0.19.0/plan.md), 2026-12-22 |
-| Next | [v0.20.0](../releases/v0.20.0/plan.md): receipt memory, backup signal, statement tests |
+| Latest release | [v0.20.0](../releases/v0.20.0/plan.md), 2026-12-22 |
+| Next | [v0.21.0](../releases/v0.21.0/plan.md): German |
 | Blocked | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md), until a Duo simulator or device is available. It will take a later version number. |
 
 The [master plan](master-plan.md) lists what each release brought and what is planned. The [work queue](backlog.md) holds the open items. Compare git status and HEAD before resuming. Do not infer approval from completed features, tags or passing local tests: each release record says what was reviewed and what was not done.

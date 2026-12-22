@@ -14,6 +14,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.17.4](../releases/v0.17.4/plan.md) | C15, C16, M01, L01 | Reopen the last trip, check for a new version at start, reach your own name from the trip list, one money format. | `319bf5c2` · `sha256:a02882da…` |
 | [v0.18.0](../releases/v0.18.0/plan.md) | B21, B23, H17 | No trip rate, no foreign entry. The other currency is no longer picked by position. The receipt review screen has browser tests. | `f6a813bd` · `sha256:3a27c5ea…` |
 | [v0.19.0](../releases/v0.19.0/plan.md) | C09–14, D12, P01 | Refused offline edits are compared and sent again on purpose. Receipt photos are turned level. The crash screen reports its error class. | `7f45e643` · `sha256:b74df3a4…` |
+| [v0.20.0](../releases/v0.20.0/plan.md) | D13–15, E10, F10, F12 | Receipts need bounded memory, measured in the image that ships. Limits on what one person can make the server hold. Backup, receipt and mail failures are log events. CSV and the printed statement are tested. | `09f9bf58` · `sha256:6c7e407f…` |
 
 v0.16.9 (H01–10) is tagged and precedes v0.17.0, but its record was never closed. That is H18 in the [work queue](backlog.md).
 
@@ -27,8 +28,7 @@ Work that can be finished without the operator comes first. Real devices, the re
 
 | Version | Features | Scope |
 |---|---|---|
-| [v0.20.0](../releases/v0.20.0/plan.md) | D13, E10, F10 | **Next.** Bounded receipt memory, a signal for the age of the last backup, and more statement tests. |
-| [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. |
+| [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | **Next.** The app, its errors and its emails in German. |
 | v0.22.0 | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. The design is in the [Wise plan](../releases/v1.3.0/plan.md), which was planned as v1.3.0. |
 | v0.23.0 | B24, M02–03 | Currencies beyond EUR and USD. An account screen. |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11, H18 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, the open v0.16.9 record, and 24 hours of production observation. |

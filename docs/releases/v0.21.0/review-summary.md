@@ -1,6 +1,6 @@
 # Code review
 
-**Changes required** at pre-squash commit `c4e9896`. All findings are fixed. The final verdict on the fixes is pending.
+**Approved** at pre-squash commit `a5ce571`, after changes required at pre-squash commit `c4e9896`.
 
 | Finding | Severity | Fix |
 |---|---|---|

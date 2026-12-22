@@ -1,6 +1,6 @@
 # Security review
 
-**Approved** at pre-squash commit `c4e9896`. The fixes made after it have not had a security review.
+**Approved** at pre-squash commit `c4e9896`. The independent check of the later fixes, up to pre-squash commit `a5ce571`, found that they change nothing this review relied on: no server, domain or dependency file changed. It was not a second full security review.
 
 The stored language is written and returned only for the signed-in account, and it is removed on sign-out. Sign-in, roles and limits are the same as in v0.20.0 on every route. Names and titles are escaped in the emails of both languages. Error codes tell a caller without access nothing that the English text does not. No dependency changed, and the production dependencies have no known vulnerability.
 
