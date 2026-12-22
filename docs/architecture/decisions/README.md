@@ -15,3 +15,5 @@ Each decision records the direction and the work it implies. See the [current st
 | [009](009-agent-documentation-ownership.md) | Agent documentation ownership |
 | [010](010-measurement.md) | Delivery measurement |
 | [011](011-foreign-currency-entry.md) | Foreign-currency entry on a single-currency ledger |
+| [012](012-retire-unmeasured-estimates.md) | Retire the estimate and actual spend fields |
+| [013](013-german-and-message-catalogue.md) | German, with a typed message catalogue |

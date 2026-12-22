@@ -66,6 +66,27 @@ test('printing shows only the chosen family statement, with its balance',async({
  await expect(page.locator('#root')).toBeVisible();
 });
 
+test.describe('in German',()=>{
+ test.use({locale:'de-DE'});
+ test('the printed statement has no English left but what people typed',async({page})=>{
+  await mount(page);const sheet=page.locator('.family-statement-print'),reports=page.getByRole('region',{name:'Abrechnungen',exact:true}),plain=(text:string)=>text.replace(/[\u00a0\u202f]/g,' ');
+  await reports.getByLabel('Familienabrechnung').selectOption('fir');await reports.getByRole('button',{name:'Familienabrechnung drucken'}).click();
+  expect(await page.evaluate(()=>(window as any).prints)).toBe(1);
+  await page.setViewportSize(A4);await page.emulateMedia({media:'print'});await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('heading')).toHaveText('-Fir and Oak · Familienabrechnung');
+  expect(plain(await sheet.locator('strong').innerText())).toBe('Schuldet 40,50 €');
+  const rows=await sheet.locator('tr').evaluateAll(found=>found.map(row=>[...(row as HTMLTableRowElement).cells].map(cell=>cell.innerText)));
+  expect(rows.map(row=>row.map(plain))).toEqual([
+   ['Datum','Eintrag','Bezahlt','Anteil','Zurückgezahlt','Erhalten','Saldo'],
+   ['Do 02.07.26','Villa, "Sea view" second line','0,00 €','25,00 €','0,00 €','0,00 €','-25,00 €'],
+   ['Fr 03.07.26','+Boat tickets','0,00 €','33,00 €','0,00 €','0,00 €','-33,00 €'],
+   ['Sa 04.07.26','-Deposit back','0,00 €','-2,50 €','0,00 €','0,00 €','2,50 €'],
+   ['Mo 06.07.26','Rückzahlung an +Elm','0,00 €','0,00 €','15,00 €','0,00 €','15,00 €'],
+  ]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
+ });
+});
+
 test('a long statement stays inside the paper and runs over several pages in dark ink',async({page})=>{
  test.setTimeout(60_000);
  const base=allocated(ledger.expenses[0]);

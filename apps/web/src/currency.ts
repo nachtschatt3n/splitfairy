@@ -1,3 +1,3 @@
-export {formatCurrency} from '../../../packages/domain/src/currency.js';
+export {formatCurrency} from './format.js';
 
 export const currencySymbol={EUR:'€',USD:'$'};

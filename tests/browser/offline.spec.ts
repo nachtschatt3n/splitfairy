@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 test('edits made offline are kept on the device and replay in order on reconnect',async({page,context})=>{
- const user={id:'u',name:'Andrea',email:'andrea@example.com',admin:true};
+ const user={id:'u',name:'Clara',email:'clara@example.com',admin:true};
  const trip:any={id:'t',name:'Summer in Liguria',start:'2026-10-01',end:'2026-10-05',version:1,archived:false,families:[],people:[],events:[],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
  const received:string[]=[];let online=true;
  await page.route('**/api/v1/**',async route=>{
@@ -41,7 +41,7 @@ test('edits made offline are kept on the device and replay in order on reconnect
  expect(trip.people.map((p:any)=>p.name)).toEqual(['Luca']);
 });
 test('a change the server has no room for yet stays queued and is sent again unchanged',async({page})=>{
- const user={id:'u',name:'Andrea',email:'andrea@example.com',admin:true};
+ const user={id:'u',name:'Clara',email:'clara@example.com',admin:true};
  const trip:any={id:'t',name:'Summer in Liguria',start:'2026-10-01',end:'2026-10-05',version:1,archived:false,families:[],people:[],events:[],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
  const received:any[]=[],busy=[{status:429,contentType:'application/json',body:JSON.stringify({error:'Too much at once. Try again in a moment.'})},{status:408,body:''}];
  await page.route('**/api/v1/**',async route=>{

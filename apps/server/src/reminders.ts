@@ -31,7 +31,7 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
    const people=trip.people.filter(p=>p.familyId===familyId&&p.email);
    const recipients=[...new Map(people.map(p=>[p.email!.toLowerCase(),p.name])).entries()];
    if(!recipients.length)continue;
-   const owes=status.transfers.filter(t=>t.from===familyId).map(t=>({to:trip.families.find(f=>f.id===t.to)?.name??'another family',amount:t.amount}));
+   const owes=status.transfers.filter(t=>t.from===familyId).map(t=>({to:trip.families.find(f=>f.id===t.to)?.name,amount:t.amount}));
    const url=`${publicUrl.replace(/\/$/,'')}/trips/${trip.id}/settle`;
    let delivered:string[]=[];
    for(const [email,name] of recipients){
@@ -41,7 +41,7 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
     if(!user)continue;
     const current=store.getTrip(user,trip.id);
     if(current.version!==trip.version||current.archived||current.remindersOff)continue;
-    const mail=settleReminderEmail({currency:current.currency,name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url});
+    const mail=settleReminderEmail({currency:current.currency,name,tripName:trip.name,family:family.name,owes,overdueDays:status.overdueDays,url,language:user.language});
     try{await send(email,mail.subject,mail.text,mail.html);delivered=[...delivered,email];}catch{/* try again next hour */}
    }
    if(delivered.length){

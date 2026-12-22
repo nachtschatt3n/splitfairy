@@ -2,10 +2,10 @@ import {test,expect,type Page} from '@playwright/test';
 import {allocateExpense} from '../../packages/domain/src/accounting.js';
 // A stateful fake API: commands are applied like the server does, so the UI round-trips real trip data.
 function fakeApi(){
- const user={id:'u',name:'Andrea Rossi',email:'andrea@example.com',admin:true};
+ const user={id:'u',name:'Clara Rossi',email:'clara@example.com',admin:true};
  const trip:any={id:'t',name:'Summer in Liguria',start:'2026-10-01',end:'2026-10-05',version:5,archived:false,
   families:[{id:'A',name:'Rossi',version:1},{id:'B',name:'Weber',version:1}],
-  people:[{id:'a1',name:'Andrea',familyId:'A',weight:1,version:1},{id:'a2',name:'Luca',familyId:'A',weight:.5,version:1},{id:'b1',name:'Ben',familyId:'B',weight:1,version:1},{id:'b2',name:'Mia',familyId:'B',weight:1,version:1}],
+  people:[{id:'a1',name:'Clara',familyId:'A',weight:1,version:1},{id:'a2',name:'Luca',familyId:'A',weight:.5,version:1},{id:'b1',name:'Ben',familyId:'B',weight:1,version:1},{id:'b2',name:'Mia',familyId:'B',weight:1,version:1}],
   events:[{id:'dinner',title:'Pasta night',date:'2026-10-02',kind:'dinner',owner:'Ben',notes:'',participants:[{id:'a1',weight:1},{id:'b1',weight:1},{id:'b2',weight:1}],version:2}],
   shopping:[{id:'s1',text:'Basil',eventId:'dinner',done:false,version:1}],expenses:[],payments:[],activity:[],
   receipts:[{id:'r1',status:'review',merchant:'Coop',date:'2026-10-02',total:1547,items:[{label:'Spaghetti',amount:129},{label:'Passata',amount:99},{label:'Parmigiano',amount:449},{label:'Sunscreen',amount:895},{label:'Deposit',amount:-25}],error:null,version:2,authorId:'u'}]};
@@ -91,7 +91,7 @@ for(const viewport of [{name:'mobile',width:390,height:844},{name:'desktop',widt
   await expect(page.getByText('Receipt inbox')).toHaveCount(0);
   await shot(page,`${viewport.name}-expenses`);
   await page.getByRole('button',{name:viewport.name==='mobile'?'Settle':'Balances'}).click();
-  // Weber paid 15.47. Each item is split separately to the cent: Andrea's dinner items 0.43+0.33+1.50-0.09=2.17, plus Andrea 2.56 and Luca 1.28 of the sunscreen = 6.01.
+  // Weber paid 15.47. Each item is split separately to the cent: Clara's dinner items 0.43+0.33+1.50-0.09=2.17, plus Clara 2.56 and Luca 1.28 of the sunscreen = 6.01.
   await expect(page.getByText('pays Weber')).toBeVisible();
   await expect(page.locator('.transfer-row')).toContainText('€6.01');
   await shot(page,`${viewport.name}-balances`);

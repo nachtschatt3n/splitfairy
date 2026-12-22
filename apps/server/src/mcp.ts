@@ -5,6 +5,7 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
 import {ORDINARY} from './rooms.js';
+import {ERRORS} from '../../../packages/domain/src/errors.js';
 import {CURRENCIES,convertCents,foreignEntryClosed,foreignEntryOpen,type Currency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
@@ -220,9 +221,9 @@ export function registerMcp(app:FastifyInstance,origin:string,enter:(request:Fas
  // Checked after the rate limit and before the body is read.
  const checkToken=async(request:FastifyRequest,reply:FastifyReply)=>{
   const {authorization}=request.headers;
-  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization))return reply.header('WWW-Authenticate','Bearer').status(401).send({error:'Use a personal access token: Authorization: Bearer sfp_…'});
+  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization))return reply.header('WWW-Authenticate','Bearer').status(401).send({error:'Use a personal access token: Authorization: Bearer sfp_…',code:'SIGN_IN_REQUIRED'});
   const check=await app.inject({method:'GET',url:'/api/v1/me',headers:{authorization}});
-  if(check.statusCode!==200||!check.json())return reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401).send({error:'Invalid or revoked access token'});
+  if(check.statusCode!==200||!check.json())return reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401).send({error:ERRORS.ACCESS_TOKEN_INVALID,code:'ACCESS_TOKEN_INVALID'});
   // Kept until the answer has been read: the calls made here wait for room of their own, never for this.
   await enter(request,reply);
  };

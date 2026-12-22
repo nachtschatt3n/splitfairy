@@ -19,6 +19,8 @@ import {sendSettleReminders} from './reminders.js';
 import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
+import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
+import {LANGUAGES} from '../../../packages/domain/src/language.js';
 
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
@@ -33,6 +35,8 @@ const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
 const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
 const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{6}$/)),name:z.string().trim().max(80).optional()});
+/** A refusal as the app and API read it: the English text, and the code the app translates it by. */
+const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
 export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
@@ -57,9 +61,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.setErrorHandler((error,request,reply)=>{
   const status=error instanceof ZodError||error instanceof InputError?400:error instanceof ConflictError?409:error instanceof AccessError?403:(error as any).statusCode??500;
   if(status>=500)request.log.error({status},'request failed');
-  if(error instanceof AccessError&&request.method==='GET'&&request.routeOptions.url==='/api/v1/trips/:tripId')return reply.status(403).send({error:error.message,code:'TRIP_ACCESS_DENIED'});
+  if(error instanceof AccessError&&request.method==='GET'&&request.routeOptions.url==='/api/v1/trips/:tripId')return reply.status(403).send(failed('TRIP_ACCESS_DENIED'));
   // Server errors stay vague unless written for people (`expose`), like a sign-in email that could not be sent.
-  reply.status(status).send({error:status>=500&&!(error as any).expose?'Internal server error':error instanceof Error?error.message:'Invalid request'});
+  if(status>=500&&!(error as any).expose)return reply.status(status).send(failed('INTERNAL'));
+  // Errors of the framework keep their text and get one of our codes; its own codes stay inside.
+  const code=error instanceof CodedError?error.code:error instanceof ZodError?inputCode(error.issues):({400:'INVALID_INPUT',404:'NOT_FOUND',413:'TOO_LARGE',415:'INVALID_INPUT',429:'RATE_LIMITED'} as Record<number,ErrorCode>)[status];
+  reply.status(status).send({error:error instanceof Error?error.message:errorMessage('INVALID_INPUT'),...(code?{code}:{}),...(error instanceof CodedError&&error.params?{params:error.params}:{})});
  });
  app.addHook('onRequest',async(request,reply)=>{
   const expected=request.headers['x-splitfairy-account'];
@@ -67,14 +74,14 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    // A session-only endpoint may ignore a supplied bearer token. Check both identities in that case.
    const account=auth(request);
    if(expected!==account.id||(request.headers.authorization&&request.cookies.splitfairy_session&&sessionUser(request).id!==expected)){
-    throw Object.assign(new Error('Account changed'),{statusCode:401});
+    throw Object.assign(new CodedError('ACCOUNT_CHANGED'),{statusCode:401});
    }
   }
   if(!['POST','PUT','PATCH','DELETE'].includes(request.method))return;
   const {tripId}=request.params as {tripId?:string};
   if(tripId)config.store.writeRole(auth(request),tripId);
   const source=request.headers.origin;
-  if(source){try{if(secure?source!==origin:new URL(source).host!==request.headers.host){reply.status(403).send({error:'Cross-origin write denied'});}}catch{reply.status(403).send({error:'Invalid origin'});}}
+  if(source){try{if(secure?source!==origin:new URL(source).host!==request.headers.host){reply.status(403).send(failed('CROSS_ORIGIN_WRITE'));}}catch{reply.status(403).send(failed('ORIGIN_INVALID'));}}
  });
  const person=(request:FastifyRequest)=>auth(request).id;
  // Most answers about a trip carry the whole of it, and stay in memory until they have been read.
@@ -91,7 +98,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const header=request.headers?.authorization;
   if(typeof header==='string'&&/^Bearer\s+/i.test(header)){
    const user=config.store.userByAccessToken(header.replace(/^Bearer\s+/i,'').trim());
-   if(!user)throw Object.assign(new Error('Invalid or revoked access token'),{statusCode:401});
+   if(!user)throw Object.assign(new CodedError('ACCESS_TOKEN_INVALID'),{statusCode:401});
    return user;
   }
   return sessionUser(request);
@@ -99,10 +106,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  /** Only the signed-in app (never a token) may manage tokens, so a leaked token cannot mint more. */
  function sessionUser(request:any):User{
   const token=request.cookies?.splitfairy_session;
-  if(!token)throw Object.assign(new Error('Sign in required'),{statusCode:401});
+  if(!token)throw Object.assign(new CodedError('SIGN_IN_REQUIRED'),{statusCode:401});
   const row=config.store.db.prepare('SELECT user_id FROM sessions WHERE token_hash=? AND expires>?').get(sha(token),Date.now()) as {user_id:string}|undefined;
   const user=row&&config.store.userById(row.user_id);
-  if(!user)throw Object.assign(new Error('Sign in required'),{statusCode:401});
+  if(!user)throw Object.assign(new CodedError('SIGN_IN_REQUIRED'),{statusCode:401});
   return user;
  }
  app.addHook('onSend',async(request,reply,payload)=>{
@@ -116,7 +123,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  // Address lookup for restaurants, via OpenStreetMap Nominatim (one request per search, as its usage policy asks).
  app.get('/api/v1/places',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async(request,reply)=>{
   auth(request);const q=z.string().trim().min(3).max(200).parse((request.query as {q?:string}).q);
-  if(!config.placesUrl){reply.status(503);return {error:'Address lookup is not available'};}
+  if(!config.placesUrl){reply.status(503);return failed('ADDRESS_LOOKUP_OFF');}
   const url=new URL(config.placesUrl);url.searchParams.set('q',q);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','5');url.searchParams.set('addressdetails','0');
   try{
    const response=await fetch(url,{headers:{'User-Agent':'Splitfairy (self-hosted trip planner)','Accept-Language':'en'},signal:AbortSignal.timeout(8000)});
@@ -124,7 +131,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    const rows=z.array(z.object({name:z.string().optional().default(''),display_name:z.string(),lat:z.string().optional(),lon:z.string().optional()}).loose()).parse(await response.json());
    // Nominatim repeats the place's name at the start of the address; keep the address itself.
    return rows.slice(0,5).map(r=>{const name=r.name||r.display_name.split(',')[0];const address=r.display_name.startsWith(`${name}, `)?r.display_name.slice(name.length+2):r.display_name;return {name,address};});
-  }catch{reply.status(502);return {error:'Address lookup failed; type the address instead'};}
+  }catch{reply.status(502);return failed('ADDRESS_LOOKUP_FAILED');}
  });
  app.get('/api/v1/me/tokens',async request=>config.store.listAccessTokens(sessionUser(request)));
  app.post('/api/v1/me/tokens',{config:{rateLimit:{max:20,timeWindow:'1 hour'}}},async(request,reply)=>{
@@ -159,9 +166,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    const code=String(randomInt(0,1_000_000)).padStart(6,'0');
    // 30 minutes: some mail providers deliver slowly; attempts per code and per hour stay limited.
    config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000);
-   const mail=signInEmail(code);
+   const mail=signInEmail(code,config.store.userByEmail(email)?.language);
    try{await config.sendMail(email,mail.subject,mail.text,mail.html);}
-   catch(error){throw Object.assign(new Error('The sign-in email could not be sent. Please try again later.'),{statusCode:503,expose:true});}
+   catch(error){throw Object.assign(new CodedError('SIGN_IN_MAIL_FAILED'),{statusCode:503,expose:true});}
   }
   return {ok:true};
  });
@@ -177,12 +184,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/auth/verify',{config:{rateLimit:{max:10*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const input=codeSchema.parse(request.body);
   const row=config.store.db.prepare('SELECT hash,expires,attempts FROM codes WHERE email=?').get(input.email) as {hash:string;expires:number;attempts:number}|undefined;
-  if(!row||row.expires<Date.now()||row.attempts>=5||config.store.authLocked(input.email)){reply.status(401);return {error:'Invalid or expired code'};}
+  if(!row||row.expires<Date.now()||row.attempts>=5||config.store.authLocked(input.email)){reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
   config.store.db.prepare('UPDATE codes SET attempts=attempts+1 WHERE email=?').run(input.email);
   const supplied=Buffer.from(codeHash(config.secret,input.email,input.code),'hex'),expected=Buffer.from(row.hash,'hex');
-  if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){config.store.authBudget(input.email,'failure');reply.status(401);return {error:'Invalid or expired code'};}
+  if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){config.store.authBudget(input.email,'failure');reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
   config.store.db.prepare('DELETE FROM codes WHERE email=?').run(input.email);
-  if(!config.store.canLogin(input.email,adminEmail,signupOpen())){reply.status(401);return {error:'This address can no longer sign in'};}
+  if(!config.store.canLogin(input.email,adminEmail,signupOpen())){reply.status(401);return failed('SIGN_IN_NOT_ALLOWED');}
   return startSession(input.email,reply,input.name);
  });
  // Admin sign-in links: "/login#<token>". The token sits after the "#", so link previews in chat apps never
@@ -191,7 +198,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/admin/magic-links',{config:{rateLimit:{max:30,timeWindow:'1 hour'}}},async(request,reply)=>{
   const admin=sessionUser(request);if(!admin.admin)throw new AccessError();
   const body=z.object({email:emailSchema,valid:z.enum(['1h','24h','7d']).default('24h')}).parse(request.body);
-  if(!config.store.canLogin(body.email,adminEmail,signupOpen()))throw new InputError('This address cannot sign in: invite the address to a trip, or open sign-up');
+  if(!config.store.canLogin(body.email,adminEmail,signupOpen()))throw new InputError('SIGN_IN_LINK_ADDRESS');
   const token=randomBytes(32).toString('base64url'),expires=Date.now()+MAGIC_TTL[body.valid];
   config.store.db.prepare('INSERT INTO magic_links(email,token_hash,expires,created_by) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash,expires=excluded.expires,created_by=excluded.created_by').run(body.email,sha(token),expires,admin.id);
   reply.status(201);return {url:`${origin.replace(/\/$/,'')}/login#${token}`,email:body.email,expires:new Date(expires).toISOString()};
@@ -201,18 +208,18 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  // Who the link is for, without using it up (the page shows "Continue as …").
  app.post('/api/v1/auth/magic/peek',{config:{rateLimit:{max:30*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const {token}=magicToken.parse(request.body),row=magicRow(token);
-  if(!row||row.expires<Date.now()){reply.status(401);return {error:'This sign-in link has expired or was already used'};}
+  if(!row||row.expires<Date.now()){reply.status(401);return failed('SIGN_IN_LINK_USED');}
   return {email:row.email};
  });
  app.post('/api/v1/auth/magic',{config:{rateLimit:{max:30*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const {token}=magicToken.parse(request.body),row=magicRow(token);
-  if(!row||row.expires<Date.now()){reply.status(401);return {error:'This sign-in link has expired or was already used'};}
+  if(!row||row.expires<Date.now()){reply.status(401);return failed('SIGN_IN_LINK_USED');}
   config.store.db.prepare('DELETE FROM magic_links WHERE email=?').run(row.email);
   // Access may have changed since the link was made.
-  if(!config.store.canLogin(row.email,adminEmail,signupOpen())){reply.status(401);return {error:'This address can no longer sign in'};}
+  if(!config.store.canLogin(row.email,adminEmail,signupOpen())){reply.status(401);return failed('SIGN_IN_NOT_ALLOWED');}
   return startSession(row.email,reply);
  });
- app.put('/api/v1/me',async(request)=>{const user=auth(request),{name}=z.object({name:z.string().trim().min(1).max(80)}).parse(request.body);config.store.renameUser(user.id,name);return config.store.userById(user.id);});
+ app.put('/api/v1/me',async(request)=>{const user=auth(request),{name,language}=z.object({name:z.string().trim().min(1).max(80),language:z.enum(LANGUAGES).nullish()}).parse(request.body);config.store.renameUser(user.id,name);if(language!==undefined)config.store.setLanguage(user.id,language);return config.store.userById(user.id);});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
  app.get('/api/v1/trips',async(request)=>Array.from(config.store.tripsOf(auth(request)),t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
  app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
@@ -242,7 +249,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   });
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
- app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
+ app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language:config.store.userByEmail(body.email)?.language});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
  const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:room.enter,config:{parts:UPLOAD_PARTS,small:true}};
  // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
@@ -259,11 +266,11 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.get('/api/v1/trips/:tripId/settlement',async(request)=>{
   const trip=config.store.getTrip(auth(request),(request.params as any).tripId);
   const status=settleStatus(trip,localDay(config.timeZone));
-  if(!status.valid)throw new InputError('Invalid balances. Review the ledger before settling.');
+  if(!status.valid)throw new InputError('BALANCES_REVIEW');
   return {currency:trip.currency,balances:status.balances,transfers:status.transfers,optimal:status.optimal};
  });
  app.post('/api/v1/trips/:tripId/receipts',upload,room.hold(async(request,reply)=>{
-  const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');
+  const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('TRIP_ARCHIVED');
   // `more`: further photos of the same long receipt, top to bottom.
   const {image,more,uploadId}=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
   const images=[image,...more],id=uploadId??randomUUID();
@@ -271,8 +278,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   request.body=undefined;const take=(i:number)=>{const photo=images[i];images[i]='';return photo;};
   return publishPages(config.dataDir,tripId,id,1,images.map((_,i)=>()=>normalizePage(take(i))),()=>{
    config.store.writeRole(auth(request),tripId);
-   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
-   if(trip.receipts.some(r=>r.id===id)||config.store.db.prepare('SELECT 1 FROM receipt_sources WHERE trip_id=? AND source_id=?').get(tripId,id))throw new ConflictError('Upload ID reused');
+   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
+   if(trip.receipts.some(r=>r.id===id)||config.store.db.prepare('SELECT 1 FROM receipt_sources WHERE trip_id=? AND source_id=?').get(tripId,id))throw new ConflictError('UPLOAD_REUSED');
    const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(images.length>1?{pages:images.length}:{})};
    trip.receipts.push(receipt);trip.version++;
    config.store.saveTrip(trip);
@@ -280,10 +287,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    config.store.notifyChange(tripId);reply.status(201);return receipt;
   },async staged=>{
    const prior=config.store.getTrip(user,tripId).receipts.find(r=>r.id===id);if(!prior)return;
-   if(prior.authorId!==user.id||(prior.pages??1)!==staged.length)throw new ConflictError('Upload ID reused');
+   if(prior.authorId!==user.id||(prior.pages??1)!==staged.length)throw new ConflictError('UPLOAD_REUSED');
    for(const [i,page] of staged.entries())await heavy(async()=>{const saved=receiptPage(config.dataDir,tripId,id,i+1);
     // An earlier version may have written the same pixels as another file.
-    if(!(await readFile(page)).equals(await readFile(saved))&&!await samePicture(page,saved))throw new ConflictError('Upload ID reused');});
+    if(!(await readFile(page)).equals(await readFile(saved))&&!await samePicture(page,saved))throw new ConflictError('UPLOAD_REUSED');});
    config.store.writeRole(auth(request),tripId);
    return prior;
   });
@@ -306,10 +313,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
-  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:'Choose a stay or a plan'}).parse(request.body);
-  const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
-  if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('Stay not found');
-  if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('Plan not found');
+  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:ERRORS.PHOTO_TARGET}).parse(request.body);
+  const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
+  if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
+  if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');
   if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
   const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
   const id=body.uploadId??randomUUID();await mkdir(photoFolder(tripId),{recursive:true});
@@ -346,10 +353,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
-  const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
-  if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('Stay not found');
-  const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('Files can be up to 10 MB');
-  const mime=sniff(data);if(!mime)throw new InputError('Only PDF, image (PNG, JPEG, WebP) and text files');
+  const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
+  if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
+  const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
+  const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
   const name=body.name.replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim().slice(0,120)||'file';
   const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
   try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
@@ -380,13 +387,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const {ids}=z.object({ids:z.array(z.uuid()).min(2).max(MAX_RECEIPT_PAGES)}).parse(request.body);
   const plan=config.store.receiptsToMerge(user,tripId,ids);
   await retireSources(config.store,config.dataDir,tripId);
-  const total=plan.reduce((n,r)=>n+r.pages,0);if(total>MAX_RECEIPT_PAGES)throw new InputError(`A receipt can have at most ${MAX_RECEIPT_PAGES} photos`);
+  const total=plan.reduce((n,r)=>n+r.pages,0);if(total>MAX_RECEIPT_PAGES)throw new InputError('RECEIPT_PAGES_LIMIT',{max:MAX_RECEIPT_PAGES});
   const copies:(()=>Promise<Buffer>)[]=[];
   for(const source of plan){
    for(let p=1;p<=source.pages;p++){
     const page=receiptPage(config.dataDir,tripId,source.id,p);
-    if(!(await stat(page)).size)throw new InputError('Missing receipt page');
-    if(source!==plan[0])copies.push(()=>readFile(page).catch(()=>{throw new ConflictError('Receipt pages have changed');}));
+    if(!(await stat(page)).size)throw new InputError('RECEIPT_PAGE_MISSING');
+    if(source!==plan[0])copies.push(()=>readFile(page).catch(()=>{throw new ConflictError('RECEIPT_PAGES_CHANGED');}));
    }
   }
   const trip=await publishPages(config.dataDir,tripId,plan[0].id,plan[0].pages+1,copies,()=>{
@@ -399,13 +406,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.post('/api/v1/trips/:tripId/receipts/:receiptId/:action',async(request)=>{
   const user=auth(request),{tripId,receiptId,action}=request.params as {tripId:string;receiptId:string;action:string};
-  if(action!=='retry'&&action!=='manual'&&action!=='dismiss')throw Object.assign(new Error('Not found'),{statusCode:404});
+  if(action!=='retry'&&action!=='manual'&&action!=='dismiss')throw Object.assign(new CodedError('NOT_FOUND'),{statusCode:404});
   return {trip:visibleTrip(config.store.updateReceipt(user,tripId,receiptId,action),user),role:config.store.role(user,tripId)};
  });
  app.get('/api/v1/trips/:tripId/receipts/:receiptId/image',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,receiptId}=request.params as any,trip=config.store.getTrip(user,tripId);
   const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new AccessError();
-  const page=Math.trunc(Number((request.query as any)?.page??1));if(!(page>=1&&page<=(receipt.pages??1)))throw new InputError('No such page');
+  const page=Math.trunc(Number((request.query as any)?.page??1));if(!(page>=1&&page<=(receipt.pages??1)))throw new InputError('RECEIPT_PAGE_UNKNOWN');
   return sendStored(request,reply.header('Content-Type','image/jpeg'),receiptPage(config.dataDir,tripId,receiptId,page));
  });
  await recoverPages(config.store,config.dataDir);

@@ -7,18 +7,18 @@ import type {Command} from '../packages/domain/src/model.js';
 
 const actor={id:'u',email:'ana@example.com',name:'Ana',admin:true};
 let n=0;const cmd=(entity:Command['entity'],value:any,expectedVersion=0,action:'save'|'delete'='save'):Command=>({mutationId:`r${n++}`,entity,action,expectedVersion,value:{version:0,...value}});
-const will={id:'w',email:'will@example.com',name:'Will',admin:false};
+const theo={id:'w',email:'theo@example.com',name:'Theo',admin:false};
 function trip(currency:'EUR'|'USD'='EUR'){
  const store=new Store(new DatabaseSync(':memory:'));store.addUser(actor);
  const t=store.createTrip(actor,'Algarve','2026-09-20','2026-09-27','classic',false,currency);
- store.mutate(actor,t.id,cmd('family',{id:'U',name:'Uhl',solo:false}));store.mutate(actor,t.id,cmd('family',{id:'M',name:'Moncrief',solo:false}));
+ store.mutate(actor,t.id,cmd('family',{id:'U',name:'Linden',solo:false}));store.mutate(actor,t.id,cmd('family',{id:'M',name:'Rowan',solo:false}));
  store.mutate(actor,t.id,cmd('person',{id:'a',name:'Ana',familyId:'U',weight:1,email:'ana@example.com'}));
- store.mutate(actor,t.id,cmd('person',{id:'w',name:'Will',familyId:'M',weight:1,email:'will@example.com'}));
+ store.mutate(actor,t.id,cmd('person',{id:'w',name:'Theo',familyId:'M',weight:1,email:'theo@example.com'}));
  store.mutate(actor,t.id,cmd('person',{id:'k',name:'Kid',familyId:'M',weight:0.5}));
- // Uhl paid 100, split evenly between the families: Moncrief owes Uhl 50.
+ // Linden paid 100, split evenly between the families: Rowan owes Linden 50.
  store.mutate(actor,t.id,cmd('expense',{id:'x',title:'House',date:'2026-09-20',category:'stay',total:10000,payers:[{familyId:'U',amount:10000}],lines:[{id:'l',label:'House',amount:10000,splits:[{amount:10000,eventId:null,weights:[],fixed:[{familyId:'U',amount:5000},{familyId:'M',amount:5000}]}]}],notes:'',receiptIds:[],status:'posted'}));
- store.addUser(will);
- store.respondToInvite(will,store.addMember(actor,t.id,will.email,'member'),'accept');
+ store.addUser(theo);
+ store.respondToInvite(theo,store.addMember(actor,t.id,theo.email,'member'),'accept');
  return {store,id:t.id};
 }
 const at=(iso:string)=>({now:new Date(iso),timeZone:'Europe/Berlin'});
@@ -35,9 +35,9 @@ it('emails families that still owe, weekly after the trip, in the daytime, until
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-09-27T10:00:00Z'))).toEqual([]);// last day: not yet
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-09-28T03:00:00Z'))).toEqual([]);// night
  const first=await sendSettleReminders(store,send,'https://trips.example',at('2026-09-28T08:00:00Z'));
- expect(first).toEqual([{tripId:id,familyId:'M',to:['will@example.com']}]);
- expect(mails[0].subject).toBe('Reminder: Moncrief still owes €50.00 for Algarve');
- expect(mails[0].text).toContain('€50.00 to Uhl');expect(mails[0].text).toContain(`https://trips.example/trips/${id}/settle`);expect(mails[0].text).toContain('ended 1 day ago');
+ expect(first).toEqual([{tripId:id,familyId:'M',to:['theo@example.com']}]);
+ expect(mails[0].subject).toBe('Reminder: Rowan still owes €50.00 for Algarve');
+ expect(mails[0].text).toContain('€50.00 to Linden');expect(mails[0].text).toContain(`https://trips.example/trips/${id}/settle`);expect(mails[0].text).toContain('ended 1 day ago');
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-10-02T08:00:00Z'))).toEqual([]);// within the week
  expect(await sendSettleReminders(store,send,'https://trips.example',at('2026-10-05T07:30:00Z'))).toHaveLength(1);// a week later
  expect(mails.at(-1)!.text).toContain('ended 8 days ago');
@@ -64,11 +64,11 @@ it('sends USD amounts only to accepted, active trip members',async()=>{
  const {store,id}=trip('USD');
  const messages:string[]=[];
  const remind=()=>sendSettleReminders(store,async(_to,subject)=>{messages.push(subject);},'https://trips.example',at('2026-09-28T08:00:00Z'));
- store.removeMember(actor,id,will.email);
+ store.removeMember(actor,id,theo.email);
  expect(await remind()).toEqual([]);
- const invitation=store.addMember(actor,id,will.email,'member');
+ const invitation=store.addMember(actor,id,theo.email,'member');
  expect(await remind()).toEqual([]);
- store.respondToInvite(will,invitation,'accept');
+ store.respondToInvite(theo,invitation,'accept');
  expect(await remind()).toHaveLength(1);
  expect(messages[0]).toContain('$50.00');
 });

@@ -4,7 +4,7 @@ import {InputError} from './store.js';
 const EXTRA=1_000_000;
 /** The parts a WebP file may be cut into. */
 const PIECES=10_000;
-const tooMuch=()=>{throw new InputError('This photo carries too much besides the picture. Save it as a JPEG');};
+const tooMuch=()=>{throw new InputError('PHOTO_EXTRAS');};
 
 /** Leaves only what the picture needs: a PNG's texts are compressed, and a decoder unpacks and keeps all of them.
  *  Works within `source` and returns the part of it that is left. */

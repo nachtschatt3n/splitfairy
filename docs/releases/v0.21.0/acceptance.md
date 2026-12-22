@@ -1,5 +1,14 @@
 # Open acceptance criteria
 
-Demonstrate independent off-volume recovery within an hour from a backup under 24 hours old. Verify alerts, rollback and compatible application image.
+- No amount is saved that differs from what was typed or shown, in either language, and no text has two values.
+- English output is unchanged apart from what the [plan](plan.md) names: screens, emails, API and MCP texts, CSV.
+- The list of unconverted screens is empty, and the check fails when an English text is added to a screen.
+- Every German screen and dialog fits a phone 375 px wide: nothing is cut off and no button runs out of its card.
+- The language follows the account, offline too, and never reaches the next account on the same device.
+- Emails arrive in the language the recipient chose, and names and titles in them stay escaped.
+- v0.20.0 opens a database with a stored language, and the choice is still there after upgrading again.
+- One word per idea, as in the [glossary](../../engineering/translating.md#words). No label for an action reads as a state.
+- Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit.
+- Independent code and security reviews approve the shipped tree.
 
-Use the [test gates](../../testing/strategy.md) and [shared evidence](../integration.md). Capture reruns against the exact release, review dispositions, restore evidence and deployment read-back.
+Local results so far are in [progress](progress.md). They do not close a criterion. Use the [test gates](../../testing/strategy.md).

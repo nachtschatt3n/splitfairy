@@ -1,4 +1,5 @@
 import type {FastifyReply,FastifyRequest} from 'fastify';
+import {CodedError} from '../../../packages/domain/src/errors.js';
 
 /** The largest body any route takes. */
 export const LARGEST=16_000_000;
@@ -55,7 +56,7 @@ export function openRoom(who:(request:FastifyRequest)=>string,{each,total,queue,
     if(seat.inside){
      used-=seat.size;if(seat.ahead)ahead-=seat.size;const rest=held.get(user)!-seat.size;
      if(rest)held.set(user,rest);else held.delete(user);
-    }else{waiting=waiting.filter(other=>other!==seat);reject(Object.assign(new Error('Request stopped'),{statusCode:400}));}
+    }else{waiting=waiting.filter(other=>other!==seat);reject(Object.assign(new CodedError('REQUEST_STOPPED'),{statusCode:400}));}
     next();
    }};
   // A sender can hang up while the request is being worked on. It is still in memory then.
@@ -63,7 +64,7 @@ export function openRoom(who:(request:FastifyRequest)=>string,{each,total,queue,
   reply.raw.once('finish',gone).once('close',gone);
   const refuse=()=>{
    waiting=waiting.filter(other=>other!==seat);seat.leave=()=>{};next();
-   reply.header('Retry-After','10');reject(Object.assign(new Error('Too much at once. Try again in a moment.'),{statusCode:429}));
+   reply.header('Retry-After','10');reject(Object.assign(new CodedError('TOO_MUCH_AT_ONCE'),{statusCode:429}));
   };
   waiting.push(seat);next();
   if(seat.inside)return;

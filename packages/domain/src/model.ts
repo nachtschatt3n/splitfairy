@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {ERRORS,errorMessage} from './errors.js';
+import type {Language} from './language.js';
 /** A list that is refused at its first bad item. Zod describes every bad item it finds, and thousands of
  *  descriptions take far more memory than the list itself. */
 function list<T extends z.ZodType>(item:T,max=Infinity,min=0){
@@ -30,7 +32,7 @@ export const paymentSchema=z.object({id,from:id,to:id,amount:money.positive(),da
 export const transportSchema=z.object({id,name:z.string().trim().min(1).max(80),kind:z.enum(['car','plane','train','bus','other']).default('car'),familyId:id.nullable().default(null),note:z.string().trim().max(300).default(''),version});
 /** Packing and equipment: who brings what. familyId null means nobody has taken it yet; transportId says how it travels. */
 export const gearSchema=z.object({id,text:z.string().trim().min(1).max(200),familyId:id.nullable().default(null),transportId:id.nullable().default(null),route:list(id,10).default([]),quantity:z.number().int().min(1).max(99).default(1),note:z.string().trim().max(300).default(''),packed:z.boolean().default(false),
- /** 'family': only that family sees it (e.g. personal things). */visibility:z.enum(['everyone','family']).default('everyone'),version}).refine(g=>g.visibility==='everyone'||!!g.familyId,{message:'A private item belongs to a family'});
+ /** 'family': only that family sees it (e.g. personal things). */visibility:z.enum(['everyone','family']).default('everyone'),version}).refine(g=>g.visibility==='everyone'||!!g.familyId,{message:ERRORS.PRIVATE_ITEM_NO_FAMILY});
 /** buyerId: the family that buys it; null means anyone can. */
 /** `boughtBy`: the family that ticked it off, so others see whose cart it is in. */
 export const shoppingSchema=z.object({id,text:z.string().trim().min(1).max(200),eventId:id.nullable(),buyerId:id.nullable().default(null),done:z.boolean(),boughtBy:id.nullable().default(null),version});
@@ -44,7 +46,7 @@ export type Currency=typeof CURRENCIES[number];
  */
 export const RATE_PLACES=6;
 export const rate=z.number().finite().gt(0).max(1000)
- .refine(r=>Number(r.toFixed(RATE_PLACES))===r,{message:`Use at most ${RATE_PLACES} decimal places`});
+ .refine(r=>Number(r.toFixed(RATE_PLACES))===r,{message:ERRORS.RATE_DECIMALS});
 const RATE_SCALE=10n**BigInt(RATE_PLACES);
 /**
  * A rate carries at most RATE_PLACES decimals, so `digits / RATE_SCALE` is its exact decimal value.
@@ -142,14 +144,14 @@ export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),
  entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),version})
  .superRefine((expense,ctx)=>{
   const present=[expense.entryCurrency,expense.entryTotal,expense.entryRate].filter(v=>v!==undefined).length;
-  if(present!==0&&present!==3)ctx.addIssue({code:'custom',message:'A foreign amount needs its currency, amount and rate'});
+  if(present!==0&&present!==3)ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_INCOMPLETE});
   if(expense.entryTotal===undefined||expense.entryRate===undefined)return;
   // Zod still runs an object-level check when one of its fields already failed, so a rate of 0 or
   // 1e21 would reach convertCents and throw out of validation — a 500 where the answer is plainly
   // a 400. The field's own error is already recorded; stop here and let it speak.
   if(!rate.safeParse(expense.entryRate).success||!money.safeParse(expense.entryTotal).success)return;
-  if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:'The foreign amount must have the same sign as the total'});
-  if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:'The converted amount does not match the total'});
+  if(Math.sign(expense.entryTotal)!==Math.sign(expense.total))ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_SIGN});
+  if(convertCents(expense.entryTotal,expense.entryRate)!==expense.total)ctx.addIssue({code:'custom',message:ERRORS.FOREIGN_MISMATCH});
  });
 // Trips saved before these fields existed simply lack them.
 export type Family=Omit<z.infer<typeof familySchema>,'solo'>&{solo?:boolean};
@@ -163,11 +165,11 @@ export type Transport=z.infer<typeof transportSchema>;
 const optionalDate=z.union([z.literal(''),z.iso.date()]).default('');
 /** When a family (or one person) arrives at and leaves a stay, if it differs from the stay's own dates. */
 export const scheduleSchema=z.object({id,familyId:id.nullable().default(null),personId:id.nullable().default(null),arriveDate:optionalDate,arriveTime:clock,departDate:optionalDate,departTime:clock})
- .refine(s=>!!s.familyId!==!!s.personId,{message:'Choose a family or a person'}).refine(s=>!s.arriveDate||!s.departDate||s.departDate>=s.arriveDate,{message:'Departure must be after arrival'});
+ .refine(s=>!!s.familyId!==!!s.personId,{message:ERRORS.ARRIVAL_WHO}).refine(s=>!s.arriveDate||!s.departDate||s.departDate>=s.arriveDate,{message:ERRORS.ARRIVAL_ORDER});
 export const staySchema=z.object({id,name:z.string().trim().min(1).max(120),address:z.string().trim().max(300).default(''),from:z.iso.date(),to:z.iso.date(),checkIn:clock,checkOut:clock,note:z.string().trim().max(4000).default(''),url:z.union([z.literal(''),z.url({protocol:/^https?$/}).max(500)]).default(''),
- schedule:list(scheduleSchema,50).default([]),guests:list(weightedSchema,100).default([]),expenseId:id.nullable().default(null),version}).refine(s=>s.to>=s.from,{message:'Check-out must be on or after the first night'});
+ schedule:list(scheduleSchema,50).default([]),guests:list(weightedSchema,100).default([]),expenseId:id.nullable().default(null),version}).refine(s=>s.to>=s.from,{message:ERRORS.STAY_DATES});
 /** One leg of travel in a car or flight: where from and to, when, and who is on board. */
-export const legSchema=z.object({id,transportId:id,from:z.string().trim().min(1).max(120),to:z.string().trim().min(1).max(120),departDate:z.iso.date(),departTime:clock,arriveDate:z.iso.date(),arriveTime:clock,people:list(id,100).default([]),note:z.string().trim().max(1000).default(''),flightNo:z.string().trim().toUpperCase().regex(/^([A-Z0-9]{2}\s?\d{1,4}[A-Z]?)?$/,'Use a flight number like LH 1172').default(''),version}).refine(l=>`${l.arriveDate}${l.arriveTime||'99:99'}`>=`${l.departDate}${l.departTime||'00:00'}`,{message:'Arrival must be after departure'});
+export const legSchema=z.object({id,transportId:id,from:z.string().trim().min(1).max(120),to:z.string().trim().min(1).max(120),departDate:z.iso.date(),departTime:clock,arriveDate:z.iso.date(),arriveTime:clock,people:list(id,100).default([]),note:z.string().trim().max(1000).default(''),flightNo:z.string().trim().toUpperCase().regex(/^([A-Z0-9]{2}\s?\d{1,4}[A-Z]?)?$/,ERRORS.FLIGHT_NUMBER).default(''),version}).refine(l=>`${l.arriveDate}${l.arriveTime||'99:99'}`>=`${l.departDate}${l.departTime||'00:00'}`,{message:ERRORS.LEG_ORDER});
 export type Stay=z.infer<typeof staySchema>;
 export type Leg=z.infer<typeof legSchema>;
 export type ExpenseInput=z.infer<typeof expenseSchema>;
@@ -196,7 +198,7 @@ export type Trip={currency?:Currency;foreignRate?:number;id:string;name:string;s
  *  the switch: clearing it turns foreign entry off. Null is what a rate cleared offline looks like
  *  until the server has caught up. Expenses already recorded are not affected either way. */
 export const foreignEntryOpen=(trip:{foreignRate?:number|null}):boolean=>!!trip.foreignRate;
-export const foreignEntryClosed=(currency:Currency)=>`This trip is not taking ${currency} amounts: no exchange rate is set. An organizer can set one in trip settings.`;
+export const foreignEntryClosed=(currency:Currency)=>errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
 /** The currencies an amount may be stated in. `stated` are those already in use on the form or the
  *  record: dropping one would relabel its amount as the trip's own money. */
 export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|null},...stated:(Currency|undefined)[]):Currency[]{
@@ -204,7 +206,8 @@ export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|nul
 }
 export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
 export type Command=z.infer<typeof commandSchema>;
-export type User={id:string;email:string;name:string;admin:boolean};
+/** `language` is what this person chose for the app and their emails; without one the app follows the device and emails are English. */
+export type User={id:string;email:string;name:string;admin:boolean;language?:Language};
 export const ROLES=['organizer','member','viewer'] as const;
 export type Role=typeof ROLES[number];
 export type Invitation={id:string;tripId:string;tripName:string;role:Role;expiresAt:string};

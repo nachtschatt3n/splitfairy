@@ -5,9 +5,12 @@ import {balances} from '../../../packages/domain/src/accounting.js';
 import type {Currency,Trip} from '../../../packages/domain/src/model.js';
 import {Button,fmt} from './common.js';
 import {formatCurrency} from './currency.js';
+import {t as common} from './i18n/common.js';
+import {t} from './i18n/statements.js';
 
 type StatementRow={
- id:string;date:string;kind:'expense'|'repayment';description:string;
+ /** `description` is for the CSV, which is the same in every language; a repayment also has the other family, to be shown. */
+ id:string;date:string;kind:'expense'|'repayment';description:string;to?:string;from?:string;
  paid:number;allocated:number;repaid:number;received:number;net:number;
 };
 type FamilyStatement={id:string;name:string;balance:number;rows:StatementRow[]};
@@ -38,8 +41,8 @@ export function buildStatements(trip:Trip):FamilyStatement[]{
  for(const payment of trip.payments){
   const from=statements.get(payment.from)!,to=statements.get(payment.to)!;
   const entry={id:`repayment-${payment.id}`,date:payment.date,kind:'repayment' as const,paid:0,allocated:0};
-  from.rows.push({...entry,description:`Repayment to ${to.name}`,repaid:payment.amount,received:0,net:payment.amount});
-  to.rows.push({...entry,description:`Repayment from ${from.name}`,repaid:0,received:payment.amount,net:-payment.amount});
+  from.rows.push({...entry,description:`Repayment to ${to.name}`,to:to.name,repaid:payment.amount,received:0,net:payment.amount});// i18n-ignore: the CSV is always English
+  to.rows.push({...entry,description:`Repayment from ${from.name}`,from:from.name,repaid:0,received:payment.amount,net:-payment.amount});// i18n-ignore: the CSV is always English
  }
  for(const statement of statements.values())statement.rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
  return [...statements.values()];
@@ -71,7 +74,7 @@ function downloadCsv(trip:Trip,statements:FamilyStatement[]){
 }
 
 function PrintableStatement({trip,statement}:{trip:Trip;statement:FamilyStatement}){
- const amount=(value:number)=>formatCurrency(value,trip.currency);
+ const amount=(value:number)=>formatCurrency(value,trip.currency),{balance}=statement,open=amount(Math.abs(balance));
  return createPortal(<article className="family-statement-print">
   <style>{`
    @media screen{.family-statement-print{display:none}}
@@ -86,13 +89,13 @@ function PrintableStatement({trip,statement}:{trip:Trip;statement:FamilyStatemen
     .family-statement-print tr{break-inside:avoid}
    }
   `}</style>
-  <h1>{statement.name} · Family statement</h1>
+  <h1>{t.title(statement.name)}</h1>
   <p>{trip.name} · {fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</p>
-  <p><strong>{statement.balance>0?'Is owed':statement.balance<0?'Owes':'Settled'} {amount(Math.abs(statement.balance))}</strong></p>
+  <p><strong>{balance>0?t.isOwed(open):balance<0?t.owes(open):t.settled(open)}</strong></p>
   {statement.rows.length?<table>
-   <thead><tr><th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Paid</th><th scope="col">Share</th><th scope="col">Repaid</th><th scope="col">Received</th><th scope="col">Net</th></tr></thead>
-   <tbody>{statement.rows.map(row=><tr key={row.id}><td>{fmt(row.date)}</td><td>{row.description}</td><td>{amount(row.paid)}</td><td>{amount(row.allocated)}</td><td>{amount(row.repaid)}</td><td>{amount(row.received)}</td><td>{amount(row.net)}</td></tr>)}</tbody>
-  </table>:<p>No expenses or repayments for this family.</p>}
+   <thead><tr><th scope="col">{common.date}</th>{Object.entries(t.columns).map(([key,label])=><th scope="col" key={key}>{label}</th>)}</tr></thead>
+   <tbody>{statement.rows.map(row=><tr key={row.id}><td>{fmt(row.date)}</td><td>{row.to!==undefined?t.repaymentTo(row.to):row.from!==undefined?t.repaymentFrom(row.from):row.description}</td><td>{amount(row.paid)}</td><td>{amount(row.allocated)}</td><td>{amount(row.repaid)}</td><td>{amount(row.received)}</td><td>{amount(row.net)}</td></tr>)}</tbody>
+  </table>:<p>{t.none}</p>}
  </article>,document.body);
 }
 
@@ -101,15 +104,15 @@ export function Statements({trip}:{trip:Trip}){
  const statements=useMemo(()=>{
   try{return buildStatements(trip);}catch{return null;}
  },[trip]);
- if(!statements)return <p className="helper" role="status">Statements are unavailable until the ledger can be reconciled.</p>;
+ if(!statements)return <p className="helper" role="status">{t.unavailable}</p>;
  const selected=statements.find(statement=>statement.id===familyId)??statements[0];
  if(!selected)return null;
- return <section className="card narrow-card" aria-label="Financial reports">
-  <div className="card-head"><h2>Financial reports</h2></div>
+ return <section className="card narrow-card" aria-label={t.reports}>
+  <div className="card-head"><h2>{t.reports}</h2></div>
   <div className="form-stack">
-   <Button kind="secondary" disabled={!statements.some(statement=>statement.rows.length)} onClick={()=>downloadCsv(trip,statements)}><Download size={17}/> Download trip ledger CSV</Button>
-   <label>Family statement<select value={selected.id} onChange={event=>setFamilyId(event.target.value)}>{statements.map(statement=><option key={statement.id} value={statement.id}>{statement.name}</option>)}</select></label>
-   <Button kind="secondary" onClick={()=>window.print()}><Printer size={17}/> Print family statement</Button>
+   <Button kind="secondary" disabled={!statements.some(statement=>statement.rows.length)} onClick={()=>downloadCsv(trip,statements)}><Download size={17}/> {t.download}</Button>
+   <label>{t.family}<select value={selected.id} onChange={event=>setFamilyId(event.target.value)}>{statements.map(statement=><option key={statement.id} value={statement.id}>{statement.name}</option>)}</select></label>
+   <Button kind="secondary" onClick={()=>window.print()}><Printer size={17}/> {t.print}</Button>
   </div>
   <PrintableStatement trip={trip} statement={selected}/>
  </section>;

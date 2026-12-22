@@ -1,3 +1,5 @@
+import {CodedError} from '../../../packages/domain/src/errors.js';
+
 const OBJECT=0x7b,ARRAY=0x5b,QUOTE=0x22,BACKSLASH=0x5c;
 /** Nothing the app sends is nested deeper than 10. */
 const DEPTH=32;
@@ -17,7 +19,7 @@ export function checkShape(body:Buffer,limit:number){
    }
   }else if(byte===OBJECT||byte===ARRAY||byte===0x2c||byte===0x3a){
    parts++;if(byte>0x3a)depth++;
-   if(parts>limit||depth>DEPTH)throw Object.assign(new Error('This has too many parts for the server to accept.'),{statusCode:413});
+   if(parts>limit||depth>DEPTH)throw Object.assign(new CodedError('TOO_MANY_PARTS'),{statusCode:413});
   }else if(byte===0x7d||byte===0x5d)depth--;
  }
 }

@@ -1,23 +1,28 @@
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+import type {ErrorParams} from '../../../packages/domain/src/errors.js';
+import type {Language} from '../../../packages/domain/src/language.js';
+import {LOCAL_ERRORS,unreachable} from './i18n/errors.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
-export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false){super(message);}}
+/** `code` and `params` are what a refusal is translated by (i18n/errors.ts). */
+export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false,public code?:string,public params?:ErrorParams){super(message);}}
+const unreadable=()=>new ApiError(LOCAL_ERRORS.SERVER_UNREADABLE,503,false,'SERVER_UNREADABLE');
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
 let account='';
 export function bindAccount(id:string){account=id;}
 async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Promise<T>{
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
- const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
+ const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}}).catch(error=>{throw unreachable(error);});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  if(response.status===204)return undefined as T;
  // Sending it again cannot help, whoever refused it: the app keeps the change for review instead of retrying.
- if(response.status===413)throw new ApiError('This is too large for the server to accept.',413);
- const result=await response.json().catch(()=>{throw new ApiError('Unexpected server response. Reconnect and try again.',503);});
+ if(response.status===413)throw new ApiError(LOCAL_ERRORS.REFUSED_AS_TOO_LARGE,413,false,'REFUSED_AS_TOO_LARGE');
+ const result=await response.json().catch(()=>{throw unreadable();});
  if(!response.ok){
   const tripRead=(!init.method||init.method==='GET')&&/^\/trips\/[^/]+$/.test(path);
   const denied=tripRead&&response.status===403&&result?.code==='TRIP_ACCESS_DENIED';
-  if(!result||typeof result.error!=='string')throw new ApiError('Unexpected server response. Reconnect and try again.',503);
-  throw new ApiError(result.error,response.status,denied);
+  if(!result||typeof result.error!=='string')throw unreadable();
+  throw new ApiError(result.error,response.status,denied,result.code,result.params);
  }
  return result as T;
 }
@@ -37,7 +42,8 @@ export const api={
  setAdminSettings:(settings:{signupOpen:boolean})=>request<{signupOpen:boolean}>('/admin/settings',{method:'PUT',body:JSON.stringify(settings)}),
  requestCode:(email:string)=>request<{ok:boolean}>('/auth/request',{method:'POST',body:JSON.stringify({email})}),
  verify:(email:string,code:string,name?:string)=>request<User&{isNew?:boolean}>('/auth/verify',{method:'POST',body:JSON.stringify({email,code,...(name?{name}:{})})}),
- rename:(name:string)=>request<User>('/me',{method:'PUT',body:JSON.stringify({name})}),
+ /** Without `language` the account keeps the one it has; null goes back to following the device. */
+ rename:(name:string,language?:Language|null)=>request<User>('/me',{method:'PUT',body:JSON.stringify({name,language})}),
  logout:()=>request('/auth/logout',{method:'POST'}),
  trips:()=>request<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>('/trips'),
  createTrip:(name:string,start:string,end:string,theme?:string,currency?:Currency)=>request<Trip>('/trips',{method:'POST',body:JSON.stringify({name,start,end,theme,currency})}),

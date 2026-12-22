@@ -8,8 +8,8 @@ test('when another family grabs something at the store, everyone sees it within 
  const wolf=`wolf-${testInfo.project.name}-${Date.now().toString(36)}@splitfairy.test`;
  await signInAsAdmin(page);
  const name=unique(testInfo,'Live');await createTrip(page,name);
- await openSection(page,'People');await addFamily(page,'Uhl');await addFamily(page,'Wolf');
- await addPerson(page,'Mathias','Uhl',{email:ADMIN});await addPerson(page,'Wilma','Wolf',{email:wolf});
+ await openSection(page,'People');await addFamily(page,'Linden');await addFamily(page,'Wolf');
+ await addPerson(page,'Jonas','Linden',{email:ADMIN});await addPerson(page,'Wilma','Wolf',{email:wolf});
  await invite(page,wolf);
  await openSection(page,'Shop');
  const list=page.getByRole('region',{name:'Shopping list'});
@@ -27,7 +27,7 @@ test('when another family grabs something at the store, everyone sees it within 
  await phone.getByRole('button',{name:'We’re at the store'}).click();
  const started=Date.now();
  await phone.locator('.shop-row',{hasText:'Butter'}).getByRole('checkbox').click();
- // Mathias gets a note and sees it in the Wolf cart, well before the 15-second refresh.
+ // Jonas gets a note and sees it in the Wolf cart, well before the 15-second refresh.
  await expect(page.getByRole('status').filter({hasText:'Wolf grabbed Butter'})).toBeVisible({timeout:6000});
  expect(Date.now()-started).toBeLessThan(6000);
  await expect(list.locator('.shop-row',{hasText:'Butter'})).toContainText('In Wolf’s cart');

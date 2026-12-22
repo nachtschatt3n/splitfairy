@@ -840,3 +840,100 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(state.sent).toHaveLength(1);
  expect(get().shopping).toHaveLength(1);
 });
+
+test('refused changes are explained in German and fit a small phone',async({page,world})=>{
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ const casa={id:'casa',name:'Casa',address:'',from:'2026-05-01',to:'2026-05-03',checkIn:'',checkOut:'',note:'',url:'',schedule:[],guests:[{id:'alex',weight:1}],expenseId:null,version:1};
+ world.other('stay',{...casa,version:0});world.other('shopping',milk('Milk',{version:0}));
+ world.other('stay',{...casa,name:'Casa Azul'},1);world.other('shopping',milk('Milk'),1,'delete');
+ await world.queue('stay',{...casa,name:'Casa am Meer',address:'Strandweg 12'},1);await world.queue('shopping',milk('Hafermilch'),1);
+ await world.online();await expect(world.parked).toHaveCount(2);
+ const stay=world.parked.filter({hasText:'Unterkunft: Jemand anderes hat inzwischen auch etwas geändert'});
+ await expect(stay).toHaveCount(1);
+ for(const card of await world.parked.all())await card.getByText('Mit dem Server vergleichen').click();
+ await expect(stay.locator('dl')).toContainText('Auf dem Server · Casa Azul');await expect(stay.locator('dl')).toContainText('Deine Version · Casa am Meer');
+ await expect(stay.getByRole('button',{name:'Meine Version speichern'})).toBeVisible();await expect(world.parked.getByRole('button',{name:'Wieder hinzufügen'})).toBeVisible();
+ expect(await world.parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,dd,dt,p')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+ const asked=answer(page,true);await stay.getByRole('button',{name:'Meine Version speichern'}).click();
+ await expect.poll(()=>world.get().stays![0].name).toBe('Casa am Meer');expect(asked).toEqual(['Die aktuellen Angaben durch deine Version ersetzen, auch die Änderungen anderer Mitglieder?']);
+});
+
+test('changes over a limit are kept with the reason in German and fit a small phone',async({page,world})=>{
+ test.setTimeout(90_000);
+ const {store,id,parked,get,outbox}=world,item=(id:string,text:string)=>({id,text,eventId:null,buyerId:null,done:false,version:0});
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ await world.queue('shopping',{...item('large','Brot'),padding:'x'.repeat(16_000_000)},0);
+ await world.online();
+ await expect(parked).toContainText('Einkauf: Deine Änderung wurde nicht angenommen',{timeout:30_000});
+ await expect(parked).toContainText('Das ist zu groß. Der Server nimmt es nicht an.');
+ answer(page,true);await parked.getByRole('button',{name:'Meine Änderung verwerfen'}).click();await expect(parked).toHaveCount(0);
+ // Now the trip itself is full. The server says so with a code, and the change stays for later.
+ world.state.offline=true;const milk=await world.queue('shopping',item('milk','Milch'),0);
+ const saveTrip=store.saveTrip.bind(store);store.saveTrip=(trip,limit)=>saveTrip(trip,limit===Infinity?limit:10);
+ await world.online();
+ await expect(parked).toContainText('Diese Reise hat ihre maximale Größe erreicht. Entferne oder kürze zuerst etwas');
+ expect(await outbox()).toMatchObject([{id:milk,state:'rejected',code:'TRIP_FULL'}]);
+ expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+ store.saveTrip=saveTrip;await parked.getByRole('button',{name:'Unverändert noch einmal senden'}).click();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Milch']);await expect(parked).toHaveCount(0);expect(store.getTrip(owner,id).shopping).toHaveLength(1);
+});
+
+test('a full device says that a change was not kept, instead of blaming the connection',async({page,world})=>{
+ test.setTimeout(120_000);
+ const {outbox,state,other,parked}=world,devices=await page.context().newCDPSession(page),origin=new URL(page.url()).origin;
+ // One refused change waits already.
+ other('shopping',milk('Milk'));await world.offline();const waiting=await world.queue('shopping',milk('Oat milk'),1);other('shopping',milk('Whole milk'),1);
+ await world.online();await expect(parked).toHaveCount(1);expect(state.sent).toHaveLength(1);
+ await devices.send('Storage.overrideQuotaForOrigin',{origin,quotaSize:1000});
+ await page.goto(page.url().replace('/people','/shop'));await page.setViewportSize({width:375,height:812});
+ await expect(page.getByRole('heading',{name:'Shopping'}).first()).toBeVisible();
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ const text=page.locator('.qa-main input');await expect(text).toBeVisible();
+ // Chromium remembers for about 30 seconds how much room there was. Wait until a small write of our own is refused.
+ await expect.poll(()=>page.evaluate(()=>new Promise<string>(done=>{
+  const open=indexedDB.open('probe',1);open.onupgradeneeded=()=>open.result.createObjectStore('rows',{autoIncrement:true});open.onerror=()=>done(open.error?.name??'');
+  open.onsuccess=()=>{const db=open.result,tx=db.transaction('rows','readwrite');tx.objectStore('rows').add('x');tx.oncomplete=()=>{db.close();done('written');};tx.onabort=()=>{db.close();done(tx.error?.name??'');};};
+ })),{timeout:60_000}).toBe('QuotaExceededError');
+ await text.fill('Milch');await text.press('Enter');
+ const toast=page.locator('.toast'),full='Auf diesem Gerät ist kein Speicherplatz mehr frei. Deine Änderung wurde nicht gespeichert.';
+ await expect(toast).toHaveText(full);await expect(text).toHaveValue('Milch');
+ expect(await toast.evaluate(e=>e.getBoundingClientRect().right<=375&&e.scrollWidth<=e.clientWidth+1)).toBe(true);
+ expect(await outbox()).toMatchObject([{id:waiting,state:'conflict'}]);expect(state.sent).toHaveLength(1);
+ // Other ways onto the device: a receipt photo, the reviewed version of a refused change, and switching on offline access. English keeps the browser's words.
+ const others=await page.evaluate(async({id,waiting})=>{
+  const base='/apps/web/src/',at=(file:string)=>import(base+file),offline=await at('offline.ts'),{errorText}=await at('i18n/errors.ts'),{setLanguage}=await at('language.ts');
+  const [entry]=await offline.pendingFor(id),view=await offline.cachedTrip(id),texts:{german:string;english:string;original:string}[]=[];
+  for(const work of [()=>offline.queuePhoto(id,new File(['x'.repeat(5000)],'a.jpg')),()=>offline.replaceRefused(waiting,{...entry.command,expectedVersion:2}),()=>offline.saveTrip(view,true)]){
+   const error=await work().then(()=>new Error('kept'),(e:unknown)=>e),german=errorText(error,'x');
+   setLanguage('en');texts.push({german,english:errorText(error,'x'),original:error.message});setLanguage('de');
+  }
+  return texts;
+ },{id:world.id,waiting});
+ expect(others.map(o=>o.german)).toEqual([full,full,full]);
+ for(const {english,original} of others){expect(english).toBe(original);expect(english).toContain('QuotaExceededError');}
+ // With room again, the same change goes through.
+ await devices.send('Storage.overrideQuotaForOrigin',{origin});
+ await text.press('Enter');await expect.poll(()=>world.get().shopping.map(s=>s.text)).toEqual(['Whole milk','Milch']);
+});
+
+test('a refused expense is described in German words on a small phone',async({page,world})=>{
+ const {other,parked,get}=world;
+ other('trip',{foreignRate:.92},get().version);
+ other('event',{id:'trip',title:'Bootsfahrt',date:'2026-05-02',kind:'activity',participants:[{id:'alex',weight:1},{id:'jordan',weight:1}]});
+ other('expense',ride({version:0}));
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ await world.queue('expense',ride({title:'Taxi zum Hafen',total:4600,entryTotal:5000,payers:[{familyId:'cedar',amount:4600}],lines:[{id:'l',label:'Taxi',amount:4600,splits:[{amount:4600,eventId:null,mode:'exact',weights:[],fixed:[],personFixed:[{personId:'alex',amount:1600},{personId:'jordan',amount:3000}]}]}]}),1);
+ other('expense',ride({notes:'Nachttarif'}),1);
+ await world.online();await expect(parked).toContainText('Ausgabe: Jemand anderes hat inzwischen auch etwas geändert');
+ await parked.getByText('Meine Änderung ansehen').click();
+ const words=(await parked.locator('details',{hasText:'Meine Änderung ansehen'}).locator('pre').innerText()).replace(/[\u00a0\u202f]/g,' ');
+ for(const line of ['Titel: Taxi zum Hafen','Kategorie: Transport','Summe: 46,00 €','Bezahlt von: Cedar 46,00 €','Positionen: Taxi 46,00 € · genaue Beträge · 2 Personen · Alex 16,00 €, Jordan 30,00 €','Status: Eingetragen','Bezahlter Betrag: 50,00 $','Wechselkurs: 0,92'])expect(words.split('\n')).toContain(line);
+ await parked.getByText('Ausgabe vergleichen und neu senden').click();
+ for(const field of ['Notizen geändert','Zahler geändert','Positionen geändert','Bezahlter Betrag geändert'])await parked.getByText(field).click();
+ await expect(parked).toContainText('Taxi 92,00 € · für Bootsfahrt · Alex 46,00 €, Jordan 46,00 €');
+ expect(await parked.innerText()).not.toMatch(/[{}"]|familyId|4600/);
+ expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p,pre')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+});

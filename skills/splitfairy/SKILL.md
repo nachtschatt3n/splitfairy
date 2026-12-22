@@ -39,11 +39,11 @@ Prefer the MCP tools when a `splitfairy` MCP server is connected (`${SPLITFAIRY_
 
 ## Common tasks (MCP)
 
-- "Add dinner at Tasca do Chico on Friday for the Uhls": `save_item` entity `event` `{title, date, time, kind:"restaurant", address, participants:[{id, weight}]}`; later `add_expense` with `plan_id` for the bill.
-- "Mathias paid 84 € for the boat, split 50/30/20": `add_expense {title:"Boat", amount_eur:84, paid_by:"Uhl", split:{mode:"percent", values:{"Mathias":50,"Andrea":30,"Will":20}}}`.
+- "Add dinner at Tasca do Chico on Friday for the Lindens": `save_item` entity `event` `{title, date, time, kind:"restaurant", address, participants:[{id, weight}]}`; later `add_expense` with `plan_id` for the bill.
+- "Jonas paid 84 € for the boat, split 50/30/20": `add_expense {title:"Boat", amount_eur:84, paid_by:"Linden", split:{mode:"percent", values:{"Jonas":50,"Clara":30,"Theo":20}}}`.
 - "Put the travel cot in the Weber plane, then the Silva car": `save_item` entity `gear` `{id, route:[planeId, carId]}`.
 - "Who paid for the hotel?": read the **expenses** list. A stay's `expenseId` is an optional link and is usually `null`; `null` means no expense is linked to it, **not** that the stay is unpaid.
-- "The Moncriefs arrive at the house on Sunday at 18:00": `save_item` entity `stay` `{id, schedule:[…existing, {familyId, arriveDate, arriveTime}]}` (send the whole list; the booking link goes in `url`). Stay documents are uploaded in the app.
+- "The Rowans arrive at the house on Sunday at 18:00": `save_item` entity `stay` `{id, schedule:[…existing, {familyId, arriveDate, arriveTime}]}` (send the whole list; the booking link goes in `url`). Stay documents are uploaded in the app.
 - "Who owes whom?": `get_balances`.
 
 ## REST fallback (curl)

@@ -23,7 +23,7 @@ it('operator code lets an invited address sign in without email, and refuses str
    const store=new Store(db);
    const app=await createApp({store,adminEmail:env.ADMIN_EMAIL,secret:env.AUTH_SECRET,sendMail:async()=>{},dataDir:dir,startWorker:false});
    try{
-    const res=await app.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'admin@example.com',code,name:'Mathias'}});
+    const res=await app.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'admin@example.com',code,name:'Jonas'}});
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({email:'admin@example.com',admin:true});
    }finally{await app.close();}

@@ -242,20 +242,20 @@ describe('forgiving code entry',()=>{
   await a.inject({method:'POST',url:'/api/v1/auth/request',payload:{email:' Admin@Example.com '}});
   const code=mails[0].subject.match(/^\d{6}/)![0];
   expect(mails[0].body).toContain(`\n\n${code}\n\n`);expect(mails[0].body).toContain('30 minutes');
-  const res=await a.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'admin@example.com ',code:` ${code.slice(0,3)} ${code.slice(3)}.`,name:'Mathias'}});
+  const res=await a.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'admin@example.com ',code:` ${code.slice(0,3)} ${code.slice(3)}.`,name:'Jonas'}});
   expect(res.statusCode).toBe(200);
  });
 });
 describe('first sign-in and names',()=>{
  it('marks the first sign-in, derives a starting name from the address, and lets people rename themselves',async()=>{
   const store=new Store(new DatabaseSync(':memory:'));const mails:{to:string;subject:string}[]=[];
-  const a=await createApp({store,adminEmail:'mathias.uhl@example.com',secret:'a very long integration test secret',sendMail:async(to,subject)=>{mails.push({to,subject});},dataDir:'/tmp/splitfairy-api-tests',startWorker:false});
-  const signIn=async()=>{await a.inject({method:'POST',url:'/api/v1/auth/request',payload:{email:'mathias.uhl@example.com'}});const code=mails.at(-1)!.subject.slice(0,6);return a.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'mathias.uhl@example.com',code}});};
-  const first=await signIn();expect(first.json()).toMatchObject({name:'Mathias Uhl',isNew:true});
+  const a=await createApp({store,adminEmail:'jonas.linden@example.com',secret:'a very long integration test secret',sendMail:async(to,subject)=>{mails.push({to,subject});},dataDir:'/tmp/splitfairy-api-tests',startWorker:false});
+  const signIn=async()=>{await a.inject({method:'POST',url:'/api/v1/auth/request',payload:{email:'jonas.linden@example.com'}});const code=mails.at(-1)!.subject.slice(0,6);return a.inject({method:'POST',url:'/api/v1/auth/verify',payload:{email:'jonas.linden@example.com',code}});};
+  const first=await signIn();expect(first.json()).toMatchObject({name:'Jonas Linden',isNew:true});
   const cookie=`splitfairy_session=${first.cookies.find(c=>c.name==='splitfairy_session')!.value}`;
-  expect((await a.inject({method:'PUT',url:'/api/v1/me',headers:{cookie},payload:{name:'Mathias'}})).json().name).toBe('Mathias');
+  expect((await a.inject({method:'PUT',url:'/api/v1/me',headers:{cookie},payload:{name:'Jonas'}})).json().name).toBe('Jonas');
   expect((await a.inject({method:'PUT',url:'/api/v1/me',headers:{cookie},payload:{name:'  '}})).statusCode).toBe(400);
-  expect((await signIn()).json()).toMatchObject({name:'Mathias',isNew:false});
+  expect((await signIn()).json()).toMatchObject({name:'Jonas',isNew:false});
  });
 });
 describe('photos of places',()=>{
@@ -403,23 +403,23 @@ describe('private packing items',()=>{
   const admin=await signIn('admin@example.com');
   const trip=(await a.inject({method:'POST',url:'/api/v1/trips',headers:admin,payload:{name:'Algarve',start:'2026-10-01',end:'2026-10-05'}})).json();
   let n=0;const cmd=(headers:any,action:'save'|'delete',entity:string,value:any,expectedVersion=0)=>a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/commands`,headers,payload:{mutationId:`g${n++}`,entity,action,expectedVersion,value:{version:0,...value}}});
-  await cmd(admin,'save','family',{id:'U',name:'Uhl',solo:false});await cmd(admin,'save','family',{id:'M',name:'Moncrief',solo:false});
-  await cmd(admin,'save','person',{id:'m',name:'Mathias',familyId:'U',weight:1,email:'admin@example.com'});
-  await cmd(admin,'save','person',{id:'w',name:'Will',familyId:'M',weight:1,email:'will@example.com'});
-  await a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/invites`,headers:admin,payload:{email:'will@example.com'}});
-  const will=await signIn('will@example.com');
-  await acceptInvite(a,will.cookie,trip.id);
+  await cmd(admin,'save','family',{id:'U',name:'Linden',solo:false});await cmd(admin,'save','family',{id:'M',name:'Rowan',solo:false});
+  await cmd(admin,'save','person',{id:'m',name:'Jonas',familyId:'U',weight:1,email:'admin@example.com'});
+  await cmd(admin,'save','person',{id:'w',name:'Theo',familyId:'M',weight:1,email:'theo@example.com'});
+  await a.inject({method:'POST',url:`/api/v1/trips/${trip.id}/invites`,headers:admin,payload:{email:'theo@example.com'}});
+  const theo=await signIn('theo@example.com');
+  await acceptInvite(a,theo.cookie,trip.id);
   expect((await cmd(admin,'save','gear',{id:'u1',text:'Underwear',familyId:'U',visibility:'family'})).statusCode).toBe(200);
   await cmd(admin,'save','gear',{id:'g1',text:'Grill',familyId:'U'});
   const texts=async(headers:any)=>(await a.inject({method:'GET',url:`/api/v1/trips/${trip.id}`,headers})).json().trip.gear.map((g:any)=>g.text).sort();
   expect(await texts(admin)).toEqual(['Grill','Underwear']);
-  expect(await texts(will)).toEqual(['Grill']);
+  expect(await texts(theo)).toEqual(['Grill']);
   // The command response is filtered too.
-  expect((await cmd(will,'save','gear',{id:'w1',text:'Tent',familyId:'M'})).json().trip.gear.map((g:any)=>g.text)).not.toContain('Underwear');
-  // Will cannot change or delete it, and cannot make items private for another family.
-  expect((await cmd(will,'save','gear',{id:'u1',text:'Mine now',familyId:'M'},1)).json().error).toBe('Item not found');
-  expect((await cmd(will,'delete','gear',{id:'u1'},1)).json().error).toBe('Item not found');
-  expect((await cmd(will,'save','gear',{id:'w2',text:'Secret',familyId:'U',visibility:'family'})).json().error).toMatch(/own family/);
+  expect((await cmd(theo,'save','gear',{id:'w1',text:'Tent',familyId:'M'})).json().trip.gear.map((g:any)=>g.text)).not.toContain('Underwear');
+  // Theo cannot change or delete it, and cannot make items private for another family.
+  expect((await cmd(theo,'save','gear',{id:'u1',text:'Mine now',familyId:'M'},1)).json().error).toBe('Item not found');
+  expect((await cmd(theo,'delete','gear',{id:'u1'},1)).json().error).toBe('Item not found');
+  expect((await cmd(theo,'save','gear',{id:'w2',text:'Secret',familyId:'U',visibility:'family'})).json().error).toMatch(/own family/);
   expect((await cmd(admin,'save','gear',{id:'x',text:'Nobody',visibility:'family'})).statusCode).toBe(400);
  });
 });
