@@ -1,3 +1,5 @@
 # Security review pending
 
-Planned reviewer is Claude. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Demonstrate independent off-volume recovery within an hour from a backup under 24 hours old. Verify alerts, rollback and compatible application image.
+The candidate has not been reviewed. Record the reviewed commit, findings, fixes and what was not checked.
+
+Look first at whether a stored language or anything else of one account reaches the next one on a shared device, at escaping of names and titles in the German emails, and at what the new error codes and parameters tell a caller without access.

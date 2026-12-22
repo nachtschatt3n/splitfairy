@@ -23,14 +23,16 @@ A code audit in December 2026 found that these planned features already existed.
 
 ## Planned
 
+Work that can be finished without the operator comes first. Real devices, the recovery drill and the alert need the operator, so they are together in v1.0.0. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.23.0.
+
 | Version | Features | Scope |
 |---|---|---|
 | [v0.20.0](../releases/v0.20.0/plan.md) | D13, E10, F10 | **Next.** Bounded receipt memory, a signal for the age of the last backup, and more statement tests. |
-| [v0.21.0](../releases/v0.21.0/plan.md) | F09, F11 | What is left of lane F: the monitoring alert and a recovery drill from an off-volume copy. |
-| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02 | Integrated acceptance, including real devices, and 24 hours of production observation. |
-| v1.1.0 | L02–06 | Localisation, German first. |
-| v1.2.0 | B24, M02–03 | Currencies beyond EUR and USD. An account screen. |
-| [v1.3.0](../releases/v1.3.0/plan.md) | N01–05, Q01–04, R01–04 | Link an expense to the Wise transaction that paid for it. |
+| [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. |
+| v0.22.0 | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. The design is in the [Wise plan](../releases/v1.3.0/plan.md), which was planned as v1.3.0. |
+| v0.23.0 | B24, M02–03 | Currencies beyond EUR and USD. An account screen. |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11, H18 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, the open v0.16.9 record, and 24 hours of production observation. |
+| Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
 

@@ -1,3 +1,6 @@
-# Follow-up owner
+# Follow-ups
 
-Lane F owns the following evidence before sign-off. Demonstrate independent off-volume recovery within an hour from a backup under 24 hours old. Verify alerts, rollback and compatible application image. Record defects and automate a regression for each reproducible failure. Recheck at the next release.
+- Take the pictures of the sign-in tour in German as well.
+- Describe a refused expense in words in English too (L07 in the [work queue](../../roadmap/backlog.md)).
+- After an offline start and reconnecting, opening the trip list shows the sign-in page until the app is reloaded. This is older than German and happens in both languages.
+- Look at upload progress, address search results and dark mode in German.
