@@ -1,14 +1,16 @@
 import {pruneUsage,recordUsage,usageTotals} from './usage.js';
-import Fastify,{LogController,type FastifyInstance} from 'fastify';
+import Fastify,{LogController,type FastifyInstance,type FastifyReply,type FastifyRequest} from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
 import {join} from 'node:path';
-import {publishPages,recoverPages,retireSources} from './receipt-files.js';
-import {mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
-import sharp from 'sharp';
+import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,samePicture} from './receipt-files.js';
+import {openRoom,uploadRoom,LARGEST} from './rooms.js';
+import {checkShape} from './body-shape.js';
+import {mkdir,open,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
-import {Store,AccessError,ConflictError,InputError,visibleTrip} from './store.js';
+import {Store,AccessError,ConflictError,InputError,visibleTrip,TRIP_LIMIT} from './store.js';
 import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
 import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_RECEIPT_PAGES} from './receipt.js';
 import {inviteEmail,signInEmail} from './mail.js';
@@ -18,6 +20,15 @@ import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 
+/** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
+ *  escaped. Routes that take more say so, and decide who is calling before they read it. */
+const BODY_LIMIT=16_000;
+/** The parts (see body-shape.ts) a body may have. No route needs more, but for commands: the largest expense the app
+ *  can make is 500 items, each with two lists for 100 people, at five parts for each person. */
+const PARTS=20_000,COMMAND_PARTS=600_000;
+/** An upload is a handful of long strings. */
+const UPLOAD_PARTS=100;
+declare module 'fastify'{interface FastifyContextConfig{/** The parts a body may have. */parts?:number;/** Neither answers with a trip nor with anything else of its size. */small?:boolean}}
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
 const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
@@ -32,7 +43,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  if(!site||!/^https?:\/\/[^/?#@\s\\]+\/?$/i.test(raw)||(secure&&site.protocol!=='https:'))throw new Error('PUBLIC_URL must be an HTTPS origin in production');
  const origin=site.origin;
  const adminEmail=emailSchema.parse(config.adminEmail);
- const app=Fastify({logger:config.logLevel?{level:config.logLevel}:false,logController:new LogController({disableRequestLogging:true}),bodyLimit:16_000_000,trustProxy:config.trustedProxies?.length?config.trustedProxies:false});
+ const app=Fastify({logger:config.logLevel?{level:config.logLevel}:false,logController:new LogController({disableRequestLogging:true}),bodyLimit:BODY_LIMIT,
+  // Longer than the app waits for any answer. An open live update is an answer, not a request, and may last.
+  requestTimeout:300_000,trustProxy:config.trustedProxies?.length?config.trustedProxies:false});
+ app.server.maxConnections=1000;
+ const parseJson=app.getDefaultJsonParser('error','error');
+ app.addContentTypeParser('application/json',{parseAs:'buffer'},(request,body:Buffer,done)=>{
+  try{checkShape(body,request.routeOptions.config.parts??PARTS);}catch(error){return done(error as Error);}
+  parseJson(request,body.toString(),done);
+ });
  await app.register(cookie);
  await app.register(rateLimit,{global:false,keyGenerator:request=>request.ip});
  app.setErrorHandler((error,request,reply)=>{
@@ -56,6 +75,16 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(tripId)config.store.writeRole(auth(request),tripId);
   const source=request.headers.origin;
   if(source){try{if(secure?source!==origin:new URL(source).host!==request.headers.host){reply.status(403).send({error:'Cross-origin write denied'});}}catch{reply.status(403).send({error:'Invalid origin'});}}
+ });
+ const person=(request:FastifyRequest)=>auth(request).id;
+ // Most answers about a trip carry the whole of it, and stay in memory until they have been read.
+ // Asked for after the body is in, so that nobody holds this room while waiting for the other.
+ const answers=openRoom(person,{each:TRIP_LIMIT,total:1.5*TRIP_LIMIT,queue:16,least:16_000});
+ app.addHook('preHandler',async(request,reply)=>{
+  const {tripId,expenseId}=request.params as {tripId?:string;expenseId?:string};
+  if(!tripId||request.routeOptions.config.small||reply.sent)return;
+  config.store.role(auth(request),tripId);
+  await answers.enter(request,reply,config.store.answerSize(tripId,expenseId));
  });
  /** Who is calling: a personal access token (Authorization: Bearer sfp_…) or the app's session cookie. */
  function auth(request:any):User{
@@ -185,11 +214,14 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.put('/api/v1/me',async(request)=>{const user=auth(request),{name}=z.object({name:z.string().trim().min(1).max(80)}).parse(request.body);config.store.renameUser(user.id,name);return config.store.userById(user.id);});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
- app.get('/api/v1/trips',async(request)=>config.store.listTrips(auth(request)).map(t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
+ app.get('/api/v1/trips',async(request)=>Array.from(config.store.tripsOf(auth(request)),t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
  app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
  // Live updates while the app is open: a tiny event whenever the trip changes; the app then fetches it.
- app.get('/api/v1/trips/:tripId/events',async(request,reply)=>{
+ // Everybody may have the app open many times, but not take all the connections there are.
+ const live=openRoom(person,{each:20,total:800,queue:0,limited:false});
+ app.get('/api/v1/trips/:tripId/events',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),id=(request.params as any).tripId;config.store.role(user,id);
+  await live.enter(request,reply,1);
   reply.hijack();
   reply.raw.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache, no-transform','connection':'keep-alive','x-accel-buffering':'no'});
   reply.raw.write('retry: 3000\n\n');
@@ -211,13 +243,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
  app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
- app.post('/api/v1/trips/:tripId/commands',async(request)=>{
+ const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:room.enter,config:{parts:UPLOAD_PARTS,small:true}};
+ // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
+ app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
   const trip=config.store.mutate(user,id,command);
   if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await prunePhotoFiles(id,trip);
   if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
- });
+ }));
  app.get('/api/v1/trips/:tripId/expenses/:expenseId/revisions',async request=>{
   const {tripId,expenseId}=request.params as {tripId:string;expenseId:string};
   return config.store.expenseRevisions(auth(request),tripId,expenseId);
@@ -228,34 +262,40 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!status.valid)throw new InputError('Invalid balances. Review the ledger before settling.');
   return {currency:trip.currency,balances:status.balances,transfers:status.transfers,optimal:status.optimal};
  });
- app.post('/api/v1/trips/:tripId/receipts',async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/receipts',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');
   // `more`: further photos of the same long receipt, top to bottom.
-  const body=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
-  const normalize=async(data:string)=>{
-   const source=Buffer.from(data,'base64');if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
-   try{const format=(await sharp(source).metadata()).format;if(!['jpeg','png','webp','heif'].includes(format??''))throw new Error('format');return await sharp(source,{limitInputPixels:30_000_000}).rotate().resize({width:1800,withoutEnlargement:true}).jpeg({quality:83}).toBuffer();}catch{throw new InputError('Invalid photo');}
-  };
-  const pages=[await normalize(body.image)];for(const page of body.more)pages.push(await normalize(page));
-  const id=body.uploadId??randomUUID();
-  const prior=config.store.getTrip(user,tripId).receipts.find(r=>r.id===id);
-  if(prior){
-   if(prior.authorId!==user.id||(prior.pages??1)!==pages.length)throw new ConflictError('Upload ID reused');
-   for(const [i,page] of pages.entries())if(!page.equals(await readFile(receiptPage(config.dataDir,tripId,id,i+1))))throw new ConflictError('Upload ID reused');
-   config.store.writeRole(auth(request),tripId);
-   return prior;
-  }
-  return publishPages(config.dataDir,tripId,id,1,pages,()=>{
+  const {image,more,uploadId}=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
+  const images=[image,...more],id=uploadId??randomUUID();
+  // Each photo is let go when it has been read, not only when all of them have.
+  request.body=undefined;const take=(i:number)=>{const photo=images[i];images[i]='';return photo;};
+  return publishPages(config.dataDir,tripId,id,1,images.map((_,i)=>()=>normalizePage(take(i))),()=>{
    config.store.writeRole(auth(request),tripId);
    const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
    if(trip.receipts.some(r=>r.id===id)||config.store.db.prepare('SELECT 1 FROM receipt_sources WHERE trip_id=? AND source_id=?').get(tripId,id))throw new ConflictError('Upload ID reused');
-   const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(pages.length>1?{pages:pages.length}:{})};
+   const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(images.length>1?{pages:images.length}:{})};
    trip.receipts.push(receipt);trip.version++;
-   config.store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);
+   config.store.saveTrip(trip);
    recordUsage(config.store.db,'receipt');
    config.store.notifyChange(tripId);reply.status(201);return receipt;
+  },async staged=>{
+   const prior=config.store.getTrip(user,tripId).receipts.find(r=>r.id===id);if(!prior)return;
+   if(prior.authorId!==user.id||(prior.pages??1)!==staged.length)throw new ConflictError('Upload ID reused');
+   for(const [i,page] of staged.entries())await heavy(async()=>{const saved=receiptPage(config.dataDir,tripId,id,i+1);
+    // An earlier version may have written the same pixels as another file.
+    if(!(await readFile(page)).equals(await readFile(saved))&&!await samePicture(page,saved))throw new ConflictError('Upload ID reused');});
+   config.store.writeRole(auth(request),tripId);
+   return prior;
   });
- });
+ }));
+ /** Sends a stored file piece by piece, so that a slow reader does not keep all of it in memory. */
+ const sendStored=async(request:FastifyRequest,reply:FastifyReply,path:string)=>{
+  const file=await open(path);
+  try{
+   const {size}=await file.stat();config.store.role(auth(request),(request.params as {tripId:string}).tripId);
+   return reply.header('Content-Length',size).header('Cache-Control','no-store').send(file.createReadStream());
+  }catch(error){await file.close();throw error;}
+ };
  const photoFolder=(tripId:string)=>join(config.dataDir,'photos',tripId);
  /** Removes image files whose photo is no longer on the trip (after a stay was deleted). */
  const prunePhotoFiles=async(tripId:string,trip:Trip)=>{
@@ -263,7 +303,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const files=await readdir(photoFolder(tripId)).catch(()=>[] as string[]);
   await Promise.all(files.filter(f=>!keep.has(f.replace(/(-thumb)?\.jpg$/,''))).map(f=>rm(join(photoFolder(tripId),f),{force:true})));
  };
- app.post('/api/v1/trips/:tripId/photos',async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
   const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:'Choose a stay or a plan'}).parse(request.body);
@@ -271,26 +311,17 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('Stay not found');
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('Plan not found');
   if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
-  const source=Buffer.from(body.image,'base64');if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
-  let image:Buffer,thumb:Buffer;
-  try{
-   const format=(await sharp(source).metadata()).format;if(!['jpeg','png','webp','heif'].includes(format??''))throw new Error('format');
-   const upright=sharp(source,{limitInputPixels:40_000_000}).rotate();
-   image=await upright.clone().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();
-   thumb=await upright.clone().resize({width:480,height:360,fit:'cover'}).jpeg({quality:76,mozjpeg:true}).toBuffer();
-  }catch{throw new InputError('Invalid photo');}
+  const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
   const id=body.uploadId??randomUUID();await mkdir(photoFolder(tripId),{recursive:true});
   await writeFile(join(photoFolder(tripId),`${id}.jpg`),image,{mode:0o600});await writeFile(join(photoFolder(tripId),`${id}-thumb.jpg`),thumb,{mode:0o600});
   try{const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;}
   catch(error){await prunePhotoFiles(tripId,config.store.getTrip(user,tripId));throw error;}
- });
- app.get('/api/v1/trips/:tripId/photos/:photoId',async(request,reply)=>{
+ }));
+ app.get('/api/v1/trips/:tripId/photos/:photoId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string},trip=config.store.getTrip(user,tripId);
   if(!(trip.photos??[]).some(p=>p.id===photoId))throw new AccessError();
   const size=(request.query as {size?:string}).size==='thumb'?'-thumb':'';
-  const image=await readFile(join(photoFolder(tripId),`${photoId}${size}.jpg`));
-  config.store.role(auth(request),tripId);
-  reply.header('Content-Type','image/jpeg').header('Cache-Control','no-store');return reply.send(image);
+  return sendStored(request,reply.header('Content-Type','image/jpeg'),join(photoFolder(tripId),`${photoId}${size}.jpg`));
  });
  app.delete('/api/v1/trips/:tripId/photos/:photoId',async(request)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string};
@@ -312,7 +343,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const names=await readdir(fileFolder(tripId)).catch(()=>[] as string[]);
   await Promise.all(names.filter(n=>!keep.has(n)).map(n=>rm(join(fileFolder(tripId),n),{force:true})));
  };
- app.post('/api/v1/trips/:tripId/files',async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
@@ -323,15 +354,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
   try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
   catch(error){await rm(join(fileFolder(tripId),id),{force:true});throw error;}
- });
- app.get('/api/v1/trips/:tripId/files/:fileId',async(request,reply)=>{
+ }));
+ app.get('/api/v1/trips/:tripId/files/:fileId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
   const file=(config.store.getTrip(user,tripId).files??[]).find(f=>f.id===fileId);if(!file)throw new AccessError();
-  const data=await readFile(join(fileFolder(tripId),file.id));
-  config.store.role(auth(request),tripId);
   // Always a download, never rendered inside the app's origin.
-  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`).header('Cache-Control','no-store');
-  return reply.send(data);
+  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  return sendStored(request,reply,join(fileFolder(tripId),file.id));
  });
  app.delete('/api/v1/trips/:tripId/files/:fileId',async(request)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
@@ -352,12 +381,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const plan=config.store.receiptsToMerge(user,tripId,ids);
   await retireSources(config.store,config.dataDir,tripId);
   const total=plan.reduce((n,r)=>n+r.pages,0);if(total>MAX_RECEIPT_PAGES)throw new InputError(`A receipt can have at most ${MAX_RECEIPT_PAGES} photos`);
-  const copies:Buffer[]=[];
+  const copies:(()=>Promise<Buffer>)[]=[];
   for(const source of plan){
    for(let p=1;p<=source.pages;p++){
-    const image=await readFile(receiptPage(config.dataDir,tripId,source.id,p));
-    if(!image.length)throw new InputError('Missing receipt page');
-    if(source!==plan[0])copies.push(image);
+    const page=receiptPage(config.dataDir,tripId,source.id,p);
+    if(!(await stat(page)).size)throw new InputError('Missing receipt page');
+    if(source!==plan[0])copies.push(()=>readFile(page).catch(()=>{throw new ConflictError('Receipt pages have changed');}));
    }
   }
   const trip=await publishPages(config.dataDir,tripId,plan[0].id,plan[0].pages+1,copies,()=>{
@@ -373,11 +402,11 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(action!=='retry'&&action!=='manual'&&action!=='dismiss')throw Object.assign(new Error('Not found'),{statusCode:404});
   return {trip:visibleTrip(config.store.updateReceipt(user,tripId,receiptId,action),user),role:config.store.role(user,tripId)};
  });
- app.get('/api/v1/trips/:tripId/receipts/:receiptId/image',async(request,reply)=>{
+ app.get('/api/v1/trips/:tripId/receipts/:receiptId/image',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,receiptId}=request.params as any,trip=config.store.getTrip(user,tripId);
   const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new AccessError();
   const page=Math.trunc(Number((request.query as any)?.page??1));if(!(page>=1&&page<=(receipt.pages??1)))throw new InputError('No such page');
-  const image=await readFile(receiptPage(config.dataDir,tripId,receiptId,page));config.store.role(auth(request),tripId);reply.header('Content-Type','image/jpeg').header('Cache-Control','no-store');return reply.send(image);
+  return sendStored(request,reply.header('Content-Type','image/jpeg'),receiptPage(config.dataDir,tripId,receiptId,page));
  });
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
@@ -387,7 +416,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  };
  expireUsage();
  if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl??'http://192.168.30.111:11434',config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
- registerMcp(app,origin);
+ registerMcp(app,origin,openRoom(person,{each:2_000_000,total:16_000_000,queue:16,least:500_000}).enter);
  // Weekly settle-up reminders after a trip ended: checked every hour (sent in the daytime, once a week per family).
  if(config.startWorker!==false){
   const remind=()=>sendSettleReminders(config.store,config.sendMail,origin,{timeZone:config.timeZone}).then(sent=>{for(const s of sent)app.log.info({recipients:s.to.length},'settle reminder sent');}).catch(error=>app.log.error('settle reminders failed'));

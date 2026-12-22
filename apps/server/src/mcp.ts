@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {localDay} from './day.js';
-import type {FastifyInstance} from 'fastify';
+import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
+import {ORDINARY} from './rooms.js';
 import {CURRENCIES,convertCents,foreignEntryClosed,foreignEntryOpen,type Currency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
@@ -71,6 +72,9 @@ function tripView(trip:Trip,requested:readonly Section[]){
  };
 }
 
+/** What one request is answered with at most, all its calls together: more than any assistant can use, and far above a
+ *  real trip. */
+const RESULT_LIMIT=2_000_000;
 type Api=(method:'GET'|'POST'|'PUT'|'DELETE',url:string,body?:unknown)=>Promise<any>;
 // Compact, not pretty-printed. A client reads this, not a person, and indentation cost roughly 59% on
 // top of a real trip — paid in the one budget that decides whether the caller sees the end of the
@@ -111,7 +115,10 @@ function tools(server:McpServer,api:Api,baseUrl:string){
  const link=(tripId:string,path='')=>`${baseUrl}/trips/${tripId}${path}`;
  /** People or families by id or (case-insensitive) name. */
  const find=<T extends {id:string;name:string}>(list:T[],key:string,what:string)=>{const hit=list.find(x=>x.id===key)??list.find(x=>x.name.toLowerCase()===key.toLowerCase());if(!hit)throw new Error(`Unknown ${what} "${key}". Known: ${list.map(x=>x.name).join(', ')||'none yet'}`);return hit;};
- const guard=async(work:()=>Promise<unknown>)=>{try{return text(await work());}catch(error){return fail(error instanceof Error?error.message:String(error));}};
+ let answered=0;
+ const guard=async(work:()=>Promise<unknown>)=>{try{const result=text(await work()),{length}=result.content[0].text;
+  if(answered+length>RESULT_LIMIT)return fail('This is too long for one answer. Ask for fewer sections, or open the trip in the app.');
+  answered+=length;return result;}catch(error){return fail(error instanceof Error?error.message:String(error));}};
 
  server.registerTool('list_trips',{title:'List trips',description:'Trips the token owner belongs to, with their id, dates and a link.',inputSchema:{}},
   ()=>guard(async()=>(await api('GET','/api/v1/trips') as any[]).map(t=>({...t,url:link(t.id)}))));
@@ -209,13 +216,24 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
 }
 
 /** Registers POST /mcp (stateless Streamable HTTP; one server per request, bound to the caller's token). */
-export function registerMcp(app:FastifyInstance,origin:string){
- app.post('/mcp',{config:{rateLimit:{max:240,timeWindow:'1 minute'}}},async(request,reply)=>{
-  const authorization=request.headers.authorization;
-  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization)){reply.header('WWW-Authenticate','Bearer').status(401);return {error:'Use a personal access token: Authorization: Bearer sfp_…'};}
+export function registerMcp(app:FastifyInstance,origin:string,enter:(request:FastifyRequest,reply:FastifyReply)=>Promise<unknown>){
+ // Checked after the rate limit and before the body is read.
+ const checkToken=async(request:FastifyRequest,reply:FastifyReply)=>{
+  const {authorization}=request.headers;
+  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization))return reply.header('WWW-Authenticate','Bearer').status(401).send({error:'Use a personal access token: Authorization: Bearer sfp_…'});
   const check=await app.inject({method:'GET',url:'/api/v1/me',headers:{authorization}});
-  if(check.statusCode!==200||!check.json()){reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401);return {error:'Invalid or revoked access token'};}
-  const api:Api=async(method,url,body)=>{
+  if(check.statusCode!==200||!check.json())return reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401).send({error:'Invalid or revoked access token'});
+  // Kept until the answer has been read: the calls made here wait for room of their own, never for this.
+  await enter(request,reply);
+ };
+ // A tool call carries one item without the lines of an expense: under 0.3 MB with every character escaped.
+ app.post('/mcp',{bodyLimit:ORDINARY,config:{rateLimit:{max:240,timeWindow:'1 minute'}},preParsing:checkToken},async(request,reply)=>{
+  const {authorization}=request.headers;
+  // One after the other: a request may hold a hundred calls, and each of them may read a whole trip.
+  // The answer to one is only freed when the event loop goes round.
+  let last:Promise<unknown>=Promise.resolve();
+  const api:Api=(method,url,body)=>{const turn=last.then(()=>new Promise(resolve=>setImmediate(resolve))).then(()=>call(method,url,body));last=turn.catch(()=>{});return turn;};
+  const call:Api=async(method,url,body)=>{
    const res=await app.inject({method,url,headers:{authorization,...(body!==undefined?{'content-type':'application/json'}:{})},payload:body===undefined?undefined:JSON.stringify(body)});
    const data=res.body?JSON.parse(res.body):null;
    if(res.statusCode>=400)throw new Error(data?.error??`Request failed (${res.statusCode})`);

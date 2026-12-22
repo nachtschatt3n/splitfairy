@@ -10,6 +10,8 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
  const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  if(response.status===204)return undefined as T;
+ // Sending it again cannot help, whoever refused it: the app keeps the change for review instead of retrying.
+ if(response.status===413)throw new ApiError('This is too large for the server to accept.',413);
  const result=await response.json().catch(()=>{throw new ApiError('Unexpected server response. Reconnect and try again.',503);});
  if(!response.ok){
   const tripRead=(!init.method||init.method==='GET')&&/^\/trips\/[^/]+$/.test(path);

@@ -1,9 +1,72 @@
 import {linkSync,statSync,unlinkSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
+import sharp from 'sharp';
 import type {Trip} from '../../../packages/domain/src/model.js';
+import {heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
+import {checkContainer} from './picture-container.js';
 import {receiptPage} from './receipt.js';
-import {ConflictError,type Store} from './store.js';
+import {ConflictError,InputError,type Store} from './store.js';
+
+/** What decoding one photo may hold in memory. Ordinary JPEG and PNG are read a few lines at a time and are far
+ *  below it at any accepted size. */
+const DECODE_BYTES=125_000_000;
+/** Refuses anything but a photo in a format we take, of at most `maxPixels`, that can be decoded within
+ *  DECODE_BYTES. The first bytes are looked at first, so that no other decoder ever sees the upload. */
+async function checkPhoto(source:Buffer,maxPixels:number){
+ const start=source.subarray(0,12).toString('latin1');
+ if(!/^(\xff\xd8\xff|\x89PNG|RIFF[^]{4}WEBP|[^]{4}ftyp)/.test(start))throw new InputError('Invalid photo');
+ const photo=await sharp(source).metadata(),{format,depth,channels,isProgressive,chromaSubsampling,orientation=1,autoOrient}=photo;
+ const pixels=autoOrient.width*autoOrient.height;
+ if(!['jpeg','png','webp','heif'].includes(format)||pixels>maxPixels)throw new InputError('Invalid photo');
+ // Bytes held for each pixel, measured: WebP and AVIF decode the whole picture at once, more than once over.
+ // So does a picture stored in passes, and one that has to be turned must be whole before it can be.
+ const raw=channels*(depth==='uchar'?1:2);let held=orientation>1?raw:0;
+ if(format==='heif')held+=raw*7;
+ else if(format==='webp')held+=10;
+ else if(isProgressive)held+=format==='png'?raw:2*(channels===3&&chromaSubsampling==='4:2:0'?1.5:channels);
+ if(pixels*held>DECODE_BYTES)throw new InputError('This photo is too large for its format. Save it as a smaller JPEG');
+ return autoOrient;
+}
+const decoded=(data:string)=>{
+ const source=Buffer.from(data,'base64');
+ if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
+ return source;
+};
+/** Whether two stored pages show the same: compared in strips, so that neither is decoded whole. */
+export async function samePicture(a:string,b:string){
+ const [one,two]=[await sharp(a).metadata(),await sharp(b).metadata()],{width,height}=one;
+ if(two.width!==width||two.height!==height)return false;
+ const strip=Math.max(1,Math.floor(8_000_000/width));
+ for(let top=0;top<height;top+=strip){
+  const pixels=(page:string)=>sharp(page).extract({left:0,top,width,height:Math.min(strip,height-top)}).raw().toBuffer();
+  if(!(await pixels(a)).equals(await pixels(b)))return false;
+ }
+ return true;
+}
+const orInvalid=(error:unknown)=>{throw error instanceof InputError?error:new InputError('Invalid photo');};
+/** An uploaded receipt page (base64) as it is stored: upright, at most 1800 pixels wide, JPEG. The height is not
+ *  limited beyond the pixel limit: shrinking a long narrow till receipt is what would make it unreadable. */
+export async function normalizePage(data:string){
+ let source=decoded(data);
+ try{
+  source=checkContainer(source);
+  const {width,height}=await checkPhoto(source,MAX_PIXELS),scale=Math.min(1,1800/width);
+  return await sharp(source,{limitInputPixels:MAX_PIXELS}).rotate().resize({width:1800,withoutEnlargement:true})
+   .jpeg({quality:83,optimiseCoding:width*height*scale**2<=OPTIMISED_PIXELS}).toBuffer();
+ }catch(error){return orInvalid(error);}
+}
+/** A photo of a stay or a plan (base64) and its thumbnail, as they are stored. */
+export async function normalizePhoto(data:string){
+ let source=decoded(data);const limitInputPixels=40_000_000;
+ try{
+  source=checkContainer(source);
+  await checkPhoto(source,limitInputPixels);
+  const upright=sharp(source,{limitInputPixels}).rotate();
+  return {image:await upright.clone().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer(),
+   thumb:await upright.clone().resize({width:480,height:360,fit:'cover'}).jpeg({quality:76,mozjpeg:true}).toBuffer()};
+ }catch(error){return orInvalid(error);}
+}
 
 const staging=(root:string)=>join(root,'.receipt-work');
 const sameFile=(a:string,b:string)=>{
@@ -13,21 +76,25 @@ const sameFile=(a:string,b:string)=>{
 
 // Stage and verify the bytes asynchronously. No other request in the single writer can
 // run between linking the first page, committing SQLite and rolling back failed links.
-export async function publishPages<T>(root:string,tripId:string,id:string,first:number,pages:Buffer[],commit:()=>T){
+// A page given as a function is made only when its turn comes, so one page at a time is in memory.
+// `published` can answer from what is already there instead, once every page is staged.
+export async function publishPages<T>(root:string,tripId:string,id:string,first:number,pages:(Buffer|(()=>Promise<Buffer>))[],commit:()=>T,published?:(staged:string[])=>Promise<T|undefined>){
  await mkdir(join(root,'receipts',tripId),{recursive:true});
  await mkdir(staging(root),{recursive:true,mode:0o700});
  const dir=await mkdtemp(join(staging(root),tripId+'.'));
- const files=pages.map((bytes,i)=>{
+ const files=pages.map((page,i)=>{
   const dest=receiptPage(root,tripId,id,first+i);
-  return {bytes,dest,temp:join(dir,basename(dest))};
+  return {page,dest,temp:join(dir,basename(dest))};
  });
  let clean=true;
  try{
-  for(const {bytes,temp} of files){
+  for(const {page,temp} of files)await heavy(async()=>{
+   const bytes=typeof page==='function'?await page():page;
    if(!bytes.length)throw new Error('Empty receipt page');
    await writeFile(temp,bytes,{flag:'wx',mode:0o600,flush:true});
    if(!bytes.equals(await readFile(temp)))throw new Error('Page verification failed');
-  }
+  });
+  const earlier=await published?.(files.map(file=>file.temp));if(earlier!==undefined)return earlier;
   try{
    for(const {temp,dest} of files)linkSync(temp,dest);
    return commit();

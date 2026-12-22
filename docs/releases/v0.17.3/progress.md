@@ -1,6 +1,6 @@
 # J handover
 
-Planned only. No commits, no branch and no candidate SHA or digest.
+Planned only, and blocked until a Duo simulator or device is available. No commits, no branch and no candidate SHA or digest.
 
 J01 is blocking and unstarted: Safari's reported viewport and safe-area insets on the Duo outer
 display are unmeasured, and nothing in Apple's Duo documentation answers them because it addresses

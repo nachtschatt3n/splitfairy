@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {z} from 'zod';
 import {money,type Currency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
-import {canTurn,estimateTilt,MAX_PIXELS} from './deskew.js';
+import {canTurn,estimateTilt,heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
  const cents=Math.round(n*100);
@@ -47,6 +47,7 @@ function parseTrip(row:Row){
    typeof r.id==='string'&&/^[a-z0-9_-]+$/i.test(r.id)&&Number.isSafeInteger(r.version)&&Number.isInteger(r.pages??1)&&(r.pages??1)>=1&&(r.pages??1)<=MAX_RECEIPT_PAGES))return trip;
  }catch{/* Leave the damaged row untouched. */}
 }
+/** Not held to the size limit of a trip: a reading has a small limit of its own, and losing it would lose the receipt. */
 function persist(store:Store,row:Row,trip:Trip){
  trip.version++;
  const updated=store.db.prepare('UPDATE trips SET data=? WHERE id=? AND data=?').run(JSON.stringify(trip),row.id,row.data);
@@ -54,7 +55,7 @@ function persist(store:Store,row:Row,trip:Trip){
  return !!updated.changes;
 }
 function transition(store:Store,reset:boolean):Job|null{
- for(const row of store.db.prepare('SELECT id,data FROM trips').all() as Row[]){
+ for(const row of store.everyTrip()){
   const trip=parseTrip(row);if(!trip)continue;
   const matches=trip.receipts.filter(r=>r.status===(reset?'processing':'queued'));
   if(!matches.length)continue;
@@ -88,11 +89,31 @@ type Reading=z.infer<typeof extracted>;
 const cents=(n:number)=>Math.round(n*100);
 const gap=(r:Reading)=>Math.abs(r.items.reduce((sum,i)=>sum+cents(i.amount),0)-cents(r.total));
 
+/** The request body, made while it is being sent. Written out whole, eight pages would be in memory as base64
+ *  and again in each copy `fetch` keeps until the model answers, which can take minutes. */
+function streamed(payload:object,images:Buffer[]){
+ // Quotes inside a JSON string are escaped, so this text can only be the empty list itself.
+ const [before,after]=JSON.stringify(payload).split('"images":[]'),CHUNK=3*65_536;
+ const head=Buffer.from(before+'"images":['),tail=Buffer.from(']'+after);
+ async function* chunks(){
+  yield head;
+  for(const [i,image] of images.entries()){
+   yield Buffer.from(i?',"':'"');
+   for(let at=0;at<image.length;at+=CHUNK)yield Buffer.from(image.toString('base64',at,Math.min(image.length,at+CHUNK)),'latin1');
+   yield Buffer.from('"');
+  }
+  yield tail;
+ }
+ const encoded=images.reduce((sum,image)=>sum+4*Math.ceil(image.length/3),0),quotes=2*images.length,commas=images.length-1;
+ return {length:head.length+encoded+quotes+commas+tail.length,[Symbol.asyncIterator]:chunks,
+  /** The same body as text, for a stand-in model that reads it in one piece. */
+  toString:()=>head+images.map(image=>JSON.stringify(image.toString('base64'))).join()+tail};
+}
 /** Asks the vision model; a second message can show it its first answer and what does not add up. */
 async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,previous?:Reading){
  // A long receipt comes in several photos, top to bottom, that may overlap.
  const parts=images.length>1?`This receipt was photographed in ${images.length} parts, given in order from top to bottom. Read them as one receipt; where the photos overlap, a line that appears in two photos is listed only once. `:'';
- const messages:any[]=[{role:'user',content:parts+prompt(),images:images.map(i=>i.toString('base64'))}];
+ const messages:any[]=[{role:'user',content:parts+prompt(),images:[]}];
  if(previous){
   const sum=previous.items.reduce((n,i)=>n+cents(i.amount),0)/100;
   // Naming the shortfall without naming what may be missing invites the model to close it by
@@ -100,7 +121,18 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
   // and say plainly that inventing a number is worse than leaving the gap.
   messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items add up to ${sum.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
  }
- const response=await fetcher(`${url.replace(/\/$/,'')}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(300_000),body:JSON.stringify({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages})});
+ const body=()=>streamed({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages},images);
+ const signal=AbortSignal.timeout(300_000);
+ const send=(to:string)=>{
+  const sent=body();
+  // The length is stated so that the request on the wire is the same as an unstreamed one, not chunked.
+  return fetcher(to,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(sent.length)},signal,redirect:'manual',body:sent as unknown as BodyInit,duplex:'half'} as RequestInit);
+ };
+ let to=`${url.replace(/\/$/,'')}/api/chat`,response=await send(to);
+ // `fetch` cannot send a streamed body a second time, so a redirect that keeps the body is followed here.
+ for(let hops=0;hops<5&&(response.status===307||response.status===308);hops++){
+  await response.body?.cancel();to=new URL(response.headers.get('location')??'',to).href;response=await send(to);
+ }
  if(!response.ok)throw new Error(`Vision service returned ${response.status}`);
  const envelope=await response.json() as any;return extracted.parse(JSON.parse(envelope.message?.content??'{}'));
 }
@@ -108,10 +140,22 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
 /** Where page `n` (from 1) of a receipt's photos is stored. */
 export const receiptPage=(dataDir:string,tripId:string,receiptId:string,n:number)=>join(dataDir,'receipts',tripId,n<=1?`${receiptId}.jpg`:`${receiptId}.p${n}.jpg`);
 export const MAX_RECEIPT_PAGES=8;
+/** What all pages of one receipt may weigh together on their way to the model: 2 MB each when there are eight.
+ *  An ordinary page is about 1 MB. */
+const MODEL_BYTES=16_000_000;
 
 /** Greyscale, stretched contrast and a little sharpening help the model read phone photos, and turning
- *  the print level keeps each price on its label's line. The stored photo is untouched. */
-async function forModel(image:Buffer){
+ *  the print level keeps each price on its label's line. The stored photo is untouched. The result is at most
+ *  `limit` bytes: a page over it is compressed harder, and made smaller only if that is not enough. */
+async function forModel(image:Buffer,limit:number){
+ const ready=await levelled(image);
+ if(ready.length<=limit)return ready;
+ const {width}=await sharp(ready).metadata();let smaller=ready;
+ for(let scale=1;smaller.length>limit;scale*=.8)
+  smaller=await sharp(ready).resize({width:Math.ceil(width*scale)}).grayscale().jpeg({quality:75,optimiseCoding:false}).toBuffer();
+ return smaller;
+}
+async function levelled(image:Buffer){
  try{
   const grey=sharp(image,{limitInputPixels:MAX_PIXELS}).rotate().grayscale().normalize();
   const {autoOrient:{width,height}}=await sharp(image).metadata(),tilt=await estimateTilt(image);
@@ -122,7 +166,7 @@ async function forModel(image:Buffer){
    return await sharp(data,{raw:{width:info.width,height:info.height,channels:info.channels}})
     .rotate(-tilt,{background:'#fff'}).grayscale().sharpen({sigma:1}).jpeg({quality:90,optimiseCoding:false}).toBuffer();
   }
-  return await grey.sharpen({sigma:1}).jpeg({quality:90}).toBuffer();
+  return await grey.sharpen({sigma:1}).jpeg({quality:90,optimiseCoding:width*height<=OPTIMISED_PIXELS}).toBuffer();
  }catch{return image;}
 }
 
@@ -142,7 +186,11 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   const pages=start.receipt.pages??1;
   // One page at a time: eight decoded photos at once is memory a small server may not have.
   const image:Buffer[]=[];
-  for(let page=1;page<=pages;page++)image.push(await forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,page))));
+  let left=MODEL_BYTES;
+  for(let page=1;page<=pages;page++){
+   const ready=await heavy(async()=>forModel(await readFile(receiptPage(dataDir,job.tripId,job.receiptId,page)),left/(pages-page+1)));
+   left-=ready.length;image.push(ready);
+  }
   let parsed=await ask(url,model,image,fetcher);
   // Items that do not add up to the total usually mean a misread line: one self-check, kept only if it is closer.
   if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}

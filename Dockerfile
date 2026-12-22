@@ -19,6 +19,8 @@ LABEL org.opencontainers.image.source=https://github.com/nachtschatt3n/splitfair
       org.opencontainers.image.description="Splitfairy - so we split fairly" \
       org.opencontainers.image.licenses=MIT
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data SHARP_IGNORE_GLOBAL_LIBVIPS=1
+# glibc keeps freed memory in up to eight pools for each core. Two pools, and large blocks go back to the system at once.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 WORKDIR /app
 COPY --from=production /usr/local/bin/node /usr/local/bin/node
 COPY --from=production /flock /usr/local/bin/flock

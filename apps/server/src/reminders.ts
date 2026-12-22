@@ -20,7 +20,7 @@ export async function sendSettleReminders(store:Store,send:Send,publicUrl:string
  const {day,hour}=local(now,timeZone);
  const sent:{tripId:string;familyId:string;to:string[]}[]=[];
  if(hour<9||hour>=20||!publicUrl)return sent;
- for(const row of store.db.prepare('SELECT id,data FROM trips').all() as {id:string;data:string}[]){
+ for(const row of store.everyTrip()){
   const trip:Trip=JSON.parse(row.data);if(trip.archived||trip.remindersOff)continue;
   const status=settleStatus(trip,day);if(!status.valid||!status.ended||!status.open)continue;
   for(const familyId of new Set(status.transfers.map(t=>t.from))){
