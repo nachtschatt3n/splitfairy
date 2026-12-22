@@ -1,6 +1,6 @@
 # 013. Links between expenses and Wise transactions
 
-**Status** Accepted for v1.3.0, not built. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
+**Status** Accepted for v1.3.0 and built, not released. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
 
 A link says: my Wise transaction paid for this expense. It is a private note. It never changes an expense, total, rate or balance.
 
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS wise_links(
 
 The foreign key ties a link to its owner's membership. Deleting a trip or removing a member already deletes memberships, so SQLite deletes the links in the same transaction and no deletion code has to remember this table. The rule is stored in the database file, so v0.19.0 follows it too after a rollback. `email` is how memberships identify an account, and one address belongs to one account.
 
-A trial with the v0.19.0 code on a database holding this table passed: it opened the database, removed a member, deleted a trip, and made and restored a backup. Exactly the right links were gone each time. The implementation must turn that trial into a permanent test.
+A trial with the v0.19.0 code on a database holding this table passed: it opened the database, removed a member, deleted a trip, and made and restored a backup. Exactly the right links were gone each time. [`tests/wise-links.test.ts`](../../../tests/wise-links.test.ts) repeats it with the code from the tag.
 
 ### What a link keeps
 
@@ -104,17 +104,19 @@ The whole file is refused, with a reason and a line number but never the content
 - the direction is not `DEBIT` or `CREDIT`, or contradicts the sign
 - it contains separate fee rows. The same payment would then have another amount than in a normal export and would not be recognized.
 
-Rows about the user's own money are counted but not listed: conversions, money added, movements between balances, interest, adjustments, account charges, investments, cashback and card orders. So are rows of zero. A type the API does not list is shown like any other row, without a suggestion.
+Rows about the user's own money are counted but not listed: conversions, money added, movements between balances, interest, adjustments, account charges, investments, cashback and card orders. So are rows of zero. Suggestions are only made for the types `CARD`, `TRANSFER`, `DIRECT_DEBIT` and `DEPOSIT`. Any other type is shown without one.
 
 ## The matching screen
 
-The screen is one new file, `apps/web/src/wise.tsx`, with its text in one object at the top. A card on the Settle tab opens it as a sheet, so the existing screens change by one import and one line and the router does not change. The card also shows while the trip is offline or has unsent changes.
+The screen is one new file, `apps/web/src/wise.tsx`, with its text in one object at the top. A card on the Settle tab opens it as a sheet, so that tab changes by one import and one line and the router does not change. The card also shows while the trip is offline or has unsent changes.
 
 1. **Linked** lists the user's links in this trip, with **Unlink**. It needs no file, so a second device shows it after sign-in. A void or missing expense is marked.
 2. **Choose a file** explains the export and says that the file stays on the device.
-3. **To match** lists rows from 14 days before the trip to 14 days after, with a switch for all dates. A row offers a suggested expense or a list to pick from. Each link takes one click. There is no button that links several rows.
+3. **To match** lists rows from 14 days before the trip to 14 days after, with a switch for all dates. A row offers a suggested expense or a list to pick from. Each link takes one click. There is no button that links several rows. Rows with a suggestion are listed. The others wait behind **Show other transactions**, so ignoring them takes no action and rent or salary is not on screen by default.
 
-A suggestion needs the same amount, currency and direction, and dates at most five days apart. The row's charged amount and shop-currency amount are compared with the expense total, the amount it was entered in, and the part the user's own family paid. If a participant has the user's email, only expenses that family paid are suggested. All other posted expenses can still be picked. Both amounts are shown when the file has them. No rate is calculated, offered or saved.
+A suggestion needs the same amount, currency and direction, and dates at most five days apart. The row's charged amount and shop-currency amount are compared with the expense total, the amount it was entered in, and the part the user's own family paid. If a participant has the user's email, only expenses that family paid are suggested. Expenses the user already linked are not suggested again. All other posted expenses can still be picked. Nothing is linked by choosing an expense, only by **Link**. Both amounts are shown when the file has them. No rate is calculated, offered or saved.
+
+An open expense shows its owner's links: "Linked to your Wise transaction", the amount and the date. It asks for the caller's own links when the expense opens, so nobody else's answer contains one. Nothing is shown when the links cannot be loaded.
 
 Matching and parsing are pure functions in `packages/domain/src/wise.ts`.
 
@@ -152,7 +154,7 @@ Links are in the database, so every backup has them and a restore brings them ba
 
 Someone who runs the server or holds a backup can read the links. The app cannot prevent that. The [privacy page](../../security/privacy.md) must say it when this ships. Other members see nothing, also not on a restored server.
 
-SQLite leaves deleted rows in the file, and backups copy the whole file. In the trial above, a deleted reference was still in a backup made afterwards. The store must set `PRAGMA secure_delete=ON`, which removed it. Older backups keep it until they expire. v0.19.0 does not set this, so what is deleted during a rollback can stay in the file.
+SQLite leaves deleted rows in the file, and backups copy the whole file. In the trial above, a deleted reference was still in a backup made afterwards. The store sets `PRAGMA secure_delete=ON`, which removes it. The script that revokes old memberships does the same. Older backups keep it until they expire. v0.19.0 does not set this, so what is deleted during a rollback can stay in the file.
 
 ## Rejected
 

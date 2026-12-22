@@ -6,6 +6,7 @@ import {formatCurrency} from './currency.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
 import {convertCents,entryCurrencies,foreignEntryClosed,foreignEntryOpen,money as validCents,rate,type Currency,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {WiseMark} from './wise.js';
 import {Button,Sheet,cents,fmt,money,today,uid,type Remove,type Save} from './common.js';
 
 const CATEGORIES:[Expense['category'],string][]=[['food','Food'],['activity','Activity'],['transport','Transport'],['stay','Stay'],['other','Other']];
@@ -141,6 +142,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
   {!editing||!editable?<div className="detail">
    <dl className="facts"><div><dt>Amount</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{expense.entryCurrency&&expense.entryRate&&expense.entryTotal!==undefined&&<div><dt>Paid in {expense.entryCurrency}</dt><dd>{formatCurrency(expense.entryTotal,expense.entryCurrency)} <small>at {expense.entryRate}</small></dd></div>}<div><dt>Date</dt><dd>{fmt(expense.date)}</dd></div><div><dt>Paid by</dt><dd>{expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`).join(', ')}</dd></div><div><dt>Category</dt><dd>{CATEGORIES.find(([c])=>c===expense.category)?.[1]}</dd></div><div className="wide"><dt>Split</dt><dd>{describeSplit(trip,expense).replace(/^./,c=>c.toUpperCase())}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
+   <WiseMark tripId={trip.id} expenseId={expense.id}/>
    {expense.lines.length>1&&<div className="detail-block"><h3>Items</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s).replace(/^./,c=>c.toUpperCase())).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>Who pays what</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
    {expense.version>1&&<RevisionHistory key={JSON.stringify([trip.id,expense.id,expense.version])} trip={trip} expenseId={expense.id}/>}

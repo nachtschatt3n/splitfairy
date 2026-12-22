@@ -17,6 +17,7 @@ import {sendSettleReminders} from './reminders.js';
 import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
+import {listLinks,removeLink,saveLink} from './wise.js';
 
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
@@ -103,6 +104,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   reply.status(201);return config.store.createAccessToken(user,name);
  });
  app.delete('/api/v1/me/tokens/:id',async request=>{config.store.revokeAccessToken(sessionUser(request),(request.params as {id:string}).id);return {ok:true};});
+ // Links to one's own Wise transactions: browser session only, and never under /trips, whose data every member shares.
+ app.get('/api/v1/me/wise-links',async request=>listLinks(config.store,sessionUser(request)));
+ app.post('/api/v1/me/wise-links',{bodyLimit:2048},async(request,reply)=>{const link=saveLink(config.store,sessionUser(request),request.body);reply.status(201);return link;});
+ app.delete('/api/v1/me/wise-links/:id',async request=>{removeLink(config.store,sessionUser(request),(request.params as {id:string}).id);return {ok:true};});
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
  app.get('/api/v1/config',async()=>({signupOpen:signupOpen()}));

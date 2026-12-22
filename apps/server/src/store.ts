@@ -49,7 +49,8 @@ export class Store{
  notifyChange(tripId:string){this.changed(tripId);}
  private changed(tripId:string){setImmediate(()=>{for(const l of this.listeners)try{l(tripId);}catch{/* a closed stream */}});}
  constructor(public db:DatabaseSync){
-  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
+  // secure_delete: a removed bank link must not survive in the free space that backups copy along.
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS admin_audit(user_id TEXT NOT NULL,admin INTEGER NOT NULL,at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt_sources(trip_id TEXT NOT NULL,source_id TEXT NOT NULL,target_id TEXT NOT NULL,first_page INTEGER NOT NULL,source TEXT NOT NULL,pending INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(trip_id,source_id));
@@ -69,7 +70,9 @@ export class Store{
   CREATE TABLE IF NOT EXISTS mutations(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,user_id TEXT NOT NULL,created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS repayment_mutations(id TEXT PRIMARY KEY REFERENCES mutations(id) ON DELETE CASCADE,digest TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS auth_throttle(email TEXT PRIMARY KEY,window_start INTEGER NOT NULL,requests INTEGER NOT NULL,failures INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));`);
+  CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));
+  CREATE TABLE IF NOT EXISTS wise_links(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,email TEXT NOT NULL,expense_id TEXT NOT NULL,reference TEXT NOT NULL,date TEXT NOT NULL,amount INTEGER NOT NULL,currency TEXT NOT NULL,
+   UNIQUE(email,trip_id,expense_id,reference,date,amount,currency),FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);`);
   this.migrateMemberships();
  }
  private migrateMemberships(){

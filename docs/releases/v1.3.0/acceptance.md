@@ -3,7 +3,16 @@
 Lanes N and Q and items R01–R03 ship together when a person can connect an expense to the Wise
 transaction that paid for it, that connection survives a reinstall, and no other trip member can tell
 that the Wise account exists. The design is
-[decision 013](../../architecture/decisions/013-bank-links.md). Nothing below has been run on product code.
+[decision 013](../../architecture/decisions/013-bank-links.md).
+
+N01–05, Q01–04 and R01–03 are built. All gates below pass except **A real header**, which needs a person with a Wise account.
+
+| Gate | Evidence |
+|---|---|
+| Containment, session only, durability on the server, nothing moves, lifecycle, rollback, really deleted | [`tests/wise-links.test.ts`](../../../tests/wise-links.test.ts) |
+| The parser refuses, duplicates in a file, suggestions | [`tests/wise.test.ts`](../../../tests/wise.test.ts) |
+| Only linked rows leave the browser, many to many, duplicates on screen, degrades. 375 px and desktop | [`tests/browser/wise.spec.ts`](../../../tests/browser/wise.spec.ts) |
+| A second browser and a second family on the real server | [`tests/e2e/wise.spec.ts`](../../../tests/e2e/wise.spec.ts), run in Chromium only |
 
 Gates:
 

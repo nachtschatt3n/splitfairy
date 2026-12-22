@@ -1,4 +1,5 @@
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+import type {WiseLink,WiseLinkInput} from '../../../packages/domain/src/wise.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
 export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false){super(message);}}
@@ -53,6 +54,9 @@ export const api={
  tokens:()=>request<AccessToken[]>('/me/tokens'),
  createToken:(name:string)=>request<AccessToken&{token:string}>('/me/tokens',{method:'POST',body:JSON.stringify({name})}),
  revokeToken:(id:string)=>request<{ok:boolean}>(`/me/tokens/${id}`,{method:'DELETE'}),
+ wiseLinks:()=>request<WiseLink[]>('/me/wise-links',{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
+ linkWise:(link:WiseLinkInput)=>request<WiseLink>('/me/wise-links',{method:'POST',headers:{'X-Splitfairy-Account':account},body:JSON.stringify(link)}),
+ unlinkWise:(id:string)=>request<{ok:boolean}>(`/me/wise-links/${encodeURIComponent(id)}`,{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
  file:async(id:string,stayId:string,file:File)=>request<StayFile>(`/trips/${id}/files`,{method:'POST',body:JSON.stringify({stayId,name:file.name,data:await base64(file)})},90_000),
  deleteFile:(id:string,fileId:string)=>request<TripView>(`/trips/${id}/files/${fileId}`,{method:'DELETE'}),
  photo:async(id:string,target:{stayId?:string;eventId?:string},file:File,uploadId:string)=>request<Photo>(`/trips/${id}/photos`,{method:'POST',body:JSON.stringify({image:await base64(file),...target,uploadId})},90_000),

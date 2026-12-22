@@ -1,0 +1,161 @@
+import {describe,expect,it} from 'vitest';
+import {MAX_STATEMENT_BYTES,MAX_STATEMENT_ROWS,STATEMENT_COLUMNS,StatementError,nearTrip,parseStatement,rowKey,suggester,type WiseLink} from '../packages/domain/src/wise.js';
+import {freshTrip} from '../apps/server/src/store.js';
+import type {Expense,Trip} from '../packages/domain/src/model.js';
+import {csv,statement,statementRow} from './support/wise-statement.js';
+
+const read=(input:string|Uint8Array)=>parseStatement(typeof input==='string'?new TextEncoder().encode(input):input);
+/** The refusal, after checking that it repeats nothing from the file. */
+const refusal=(input:string|Uint8Array)=>{
+ try{read(input);}
+ catch(error){
+  expect(error).toBeInstanceOf(StatementError);
+  const {reason,line,message}=error as StatementError;
+  expect(JSON.stringify([reason,line,message,Object.keys(error as object)])).not.toMatch(/SECRET|CARD-1001|Harbour/);
+  return line?`${reason}:${line}`:reason;
+ }
+ return 'accepted';
+};
+
+describe('reading a Wise statement',()=>{
+ it('keeps only what matching needs',()=>{
+  const {rows,skipped}=read(statement({'Exchange To':'USD','Exchange To Amount':'92.10'}));
+  expect(rows).toEqual([{reference:'CARD-1001',date:'2026-10-03',amount:-8400,currency:'EUR',text:'Harbour Grill',other:{amount:-9210,currency:'USD'},known:true,count:1}]);
+  expect(skipped).toBe(0);
+  expect(JSON.stringify(rows)).not.toMatch(/SECRET|98765|4417|19:42|0\.37/);
+ });
+ it('reads a byte order mark, CRLF, quotes, line breaks in cells and columns in another order',()=>{
+  const text='Bar "Sol", upstairs\nroom 2';
+  const order=[...STATEMENT_COLUMNS].reverse();
+  const file=csv([statementRow({'Merchant':text}).reverse(),statementRow({'TransferWise ID':'CARD-1002','Merchant':'','Description':'Tram'}).reverse()],order);
+  const {rows}=read('\ufeff'+file.replaceAll('\n','\r\n')+'\r\n');
+  expect(rows.map(r=>[r.reference,r.text])).toEqual([['CARD-1001','Bar "Sol", upstairs room 2'],['CARD-1002','Tram']]);
+ });
+ it('reads amounts exactly',()=>{
+  const {rows}=read(statement(...['-0.01','-0.1','-1234567.89','-8.29','-70'].map((amount,i)=>({'TransferWise ID':`CARD-${i}`,'Amount':amount}))));
+  expect(rows.map(r=>r.amount)).toEqual([-1,-10,-123456789,-829,-7000]);
+ });
+ it('counts the user’s own money without listing it',()=>{
+  const own=['CONVERSION','MONEY_ADDED','INCOMING_CROSS_BALANCE','OUTGOING_CROSS_BALANCE','BALANCE_INTEREST','BALANCE_ADJUSTMENT','ACCRUAL_CHARGE','CARD_CASHBACK'];
+  const {rows,skipped}=read(statement(...own.map(type=>({'Transaction Details Type':type})),{'Amount':'0.00'},{'TransferWise ID':'X-1','Transaction Details Type':'SOMETHING_NEW'}));
+  expect(skipped).toBe(own.length+1);
+  expect(rows).toMatchObject([{reference:'X-1',known:false}]);
+ });
+ it('folds rows equal in all four values and keeps bookings under one reference apart',()=>{
+  const {rows}=read(statement({},{'Amount':'-4.00'},{},{'Date':'04-10-2026'}));
+  expect(rows.map(r=>[r.date,r.amount,r.count])).toEqual([['2026-10-03',-8400,2],['2026-10-03',-400,1],['2026-10-04',-8400,1]]);
+ });
+ it('strips characters that could disguise an amount or a name',()=>{
+  expect(read(statement({'Merchant':'Grill\u202e00.48-\u0007\u2066 x'+'y'.repeat(500)})).rows[0].text).toMatch(/^Grill 00\.48- xy{100,}$/);
+  expect(read(statement({'Merchant':'y'.repeat(500)})).rows[0].text).toHaveLength(160);
+ });
+});
+
+describe('files that are refused',()=>{
+ const without=(name:string)=>STATEMENT_COLUMNS.filter(c=>c!==name);
+ const german=['TransferWise ID','Datum','Datum und Uhrzeit','Betrag','Währung','Beschreibung','Zahlungsreferenz','Laufender Saldo',...STATEMENT_COLUMNS.slice(8)];
+ it.each([
+  ['nothing','','empty'],
+  ['only a header',csv([]),'empty'],
+  ['a PDF','%PDF-1.7\nSECRET','pdf'],
+  ['an Excel file','PK\u0003\u0004\u0014\u0000[Content_Types].xml','excel'],
+  ['a ZIP','PK\u0003\u0004\u0014\u0000statement.csv','zip'],
+  ['the Transactions export','ID,Status,Direction,Created on,Finished on,Source fee amount\nCARD-1001,COMPLETED,OUT,x,y,0\n','columns'],
+  ['a German header',csv([statementRow()],german),'columns'],
+  ['a semicolon file',statement({}).replaceAll(',',';'),'columns'],
+  ['a missing column',csv([statementRow().slice(1)],STATEMENT_COLUMNS.slice(1)),'columns'],
+  ['an extra column',csv([[...statementRow(),'']],[...STATEMENT_COLUMNS,'Extra']),'columns'],
+  ['a repeated column',csv([statementRow()],[...without('Note'),'Merchant']),'columns'],
+  ['column names in lower case',csv([statementRow()],STATEMENT_COLUMNS.map(c=>c.toLowerCase())),'columns'],
+  ['a short row',csv([statementRow(),statementRow().slice(1)]),'cells:3'],
+  ['a long row',csv([[...statementRow(),'SECRET']]),'cells:2'],
+  ['an empty line in the middle',statement({}).trimEnd()+'\n\n'+statementRow().join(','),'cells:3'],
+  ['an open quote',statement({}).trimEnd()+'\n"SECRET,','quote:3'],
+  ['text after a quote',statement({}).trimEnd()+'\n"SECRET"x,','quote:3'],
+  ['a quote inside a cell',statement({}).trimEnd()+'\nSEC"RET,','quote:3'],
+  ['a comma amount',statement({'Amount':'-84,00'}),'amount:2'],
+  ['a thousands separator',statement({'Amount':'-1,084.00'}),'amount:2'],
+  ['31 February',statement({},{'Date':'31-02-2026'}),'date:3'],
+  ['an ISO date',statement({'Date':'2026-10-03'}),'date:2'],
+  ['a dotted date',statement({'Date':'03.10.2026'}),'date:2'],
+  ['a small currency code',statement({'Currency':'eur'}),'currency:2'],
+  ['a currency symbol',statement({'Exchange To':'€','Exchange To Amount':'1'}),'currency:2'],
+  ['a comma in the exchanged amount',statement({'Exchange To':'USD','Exchange To Amount':'92,10'}),'amount:2'],
+  ['no ID',statement({'TransferWise ID':''}),'reference:2'],
+  ['a formula as ID',statement({'TransferWise ID':'=SECRET()'}),'reference:2'],
+  ['a long ID',statement({'TransferWise ID':'A'.repeat(65)}),'reference:2'],
+  ['an unknown direction',statement({'Transaction Type':'SECRET'}),'direction:2'],
+  ['a sign against the direction',statement({'Amount':'84.00'}),'direction:2'],
+  ['a refund marked as a payment',statement({'Transaction Type':'CREDIT'}),'direction:2'],
+  ['a fee row',statement({},{'TransferWise ID':'FEE-CARD-1001'}),'fees:3'],
+  ['an older fee row',statement({'Description':'Wise Charges for: SECRET','Merchant':''}),'fees:2'],
+  ['a NUL byte',statement({'Merchant':'a\u0000b'}),'text'],
+ ])('%s',(_name,file,reason)=>{expect(refusal(file)).toBe(reason);});
+ it.each(['1e3','NaN','Infinity','0x10','+84.00','-84.001','--84','-','.5',' -84.00','-٨٤','99999999999.99'])('the amount %s',amount=>{
+  expect(refusal(statement({'Amount':amount}))).toBe('amount:2');
+ });
+ it('counts lines, not rows, so the line can be found in an editor',()=>{
+  expect(refusal(statement({'Merchant':'two\nlines'},{'Date':'SECRET'}))).toBe('date:4');
+ });
+ it('text that is not UTF-8',()=>{
+  expect(refusal(Uint8Array.from([0xff,0xfe,0x41,0x00]))).toBe('text');
+  expect(refusal(Buffer.from(statement({'Merchant':'Café'}),'latin1'))).toBe('text');
+ });
+ it('files over the limits, quickly',()=>{
+  expect(refusal(new Uint8Array(MAX_STATEMENT_BYTES+1))).toBe('size');
+  const line=statementRow().join(',')+'\n';
+  expect(refusal(csv([])+line.repeat(MAX_STATEMENT_ROWS+1).slice(0,MAX_STATEMENT_BYTES))).toMatch(/^(size|rows|cells:)/);
+  const small=STATEMENT_COLUMNS.map(c=>({'TransferWise ID':'A','Date':'03-10-2026','Amount':'1','Currency':'EUR','Transaction Type':'CREDIT'} as Record<string,string>)[c]??'').join(',')+'\n';
+  expect(read(csv([])+small.repeat(MAX_STATEMENT_ROWS)).rows).toMatchObject([{count:MAX_STATEMENT_ROWS}]);
+  expect(refusal(csv([])+small.repeat(MAX_STATEMENT_ROWS+1))).toBe('rows');
+  const start=performance.now();
+  for(const bomb of [',','"','\n','a,','""'])refusal(csv([])+bomb.repeat(Math.floor(4_900_000/bomb.length)));
+  expect(performance.now()-start).toBeLessThan(5_000);
+ });
+});
+
+const expense=(id:string,over:Partial<Expense>={}):Expense=>({id,title:id,date:'2026-10-03',category:'food',total:8400,payers:[{familyId:'cedar',amount:8400}],lines:[],notes:'',receiptIds:[],status:'posted',version:1,allocations:[],authorId:'u',...over});
+const trip=(expenses:Expense[]):Trip=>({...freshTrip('trip','Coast','2026-10-01','2026-10-08'),currency:'EUR',expenses,
+ families:[{id:'cedar',name:'Cedar',version:1},{id:'elm',name:'Elm',version:1}],people:[{id:'alex',name:'Alex',familyId:'cedar',weight:1,email:'alex@example.invalid',version:1}]});
+const row=(cells={})=>read(statement(cells)).rows[0];
+const suggested=(expenses:Expense[],cells={},links:WiseLink[]=[],email='alex@example.invalid')=>suggester(trip(expenses),email,links)(row(cells)).map(e=>e.id);
+
+describe('suggesting an expense',()=>{
+ it('needs the same amount, currency and direction',()=>{
+  expect(suggested([expense('dinner')])).toEqual(['dinner']);
+  expect(suggested([expense('cent',{total:8401,payers:[{familyId:'cedar',amount:8401}]})])).toEqual([]);
+  expect(suggested([expense('dinner')],{'Currency':'USD'})).toEqual([]);
+  expect(suggested([expense('refund',{total:-8400,payers:[{familyId:'cedar',amount:-8400}]})])).toEqual([]);
+  expect(suggested([expense('refund',{total:-8400,payers:[{familyId:'cedar',amount:-8400}]})],{'Amount':'84.00','Transaction Type':'CREDIT'})).toEqual(['refund']);
+ });
+ it('allows five days, closest first',()=>{
+  expect(suggested([expense('far',{date:'2026-10-08'}),expense('near',{date:'2026-10-02'}),expense('late',{date:'2026-10-09'})])).toEqual(['near','far']);
+ });
+ it('compares the shop amount, the entered amount and the part the own family paid',()=>{
+  const cells={'Exchange To':'USD','Exchange To Amount':'92.10'};
+  expect(suggested([expense('entered',{total:8473,payers:[{familyId:'cedar',amount:8473}],entryCurrency:'USD',entryTotal:9210,entryRate:.92})],cells)).toEqual(['entered']);
+  expect(suggested([expense('shared',{total:20000,payers:[{familyId:'cedar',amount:8400},{familyId:'elm',amount:11600}]})])).toEqual(['shared']);
+  expect(suggested([expense('theirs',{total:20000,payers:[{familyId:'elm',amount:8400},{familyId:'cedar',amount:11600}]})])).toEqual([]);
+ });
+ it('leaves out other families’ expenses once it knows the own family',()=>{
+  const theirs=expense('theirs',{payers:[{familyId:'elm',amount:8400}]});
+  expect(suggested([theirs])).toEqual([]);
+  expect(suggested([theirs],{},[],'someone@example.invalid')).toEqual(['theirs']);
+ });
+ it('leaves out void and already linked expenses and unknown types',()=>{
+  const link:WiseLink={id:'l',tripId:'trip',expenseId:'dinner',reference:'CARD-9',date:'2026-10-03',amount:-8400,currency:'EUR'};
+  expect(suggested([expense('dinner',{status:'void'})])).toEqual([]);
+  expect(suggested([expense('dinner'),expense('lunch')],{},[link])).toEqual(['lunch']);
+  expect(suggested([expense('dinner')],{},[{...link,tripId:'other'}])).toEqual(['dinner']);
+  expect(suggested([expense('dinner')],{'Transaction Details Type':'SOMETHING_NEW'})).toEqual([]);
+ });
+ it('opens on two weeks around the trip',()=>{
+  const near=(date:string)=>nearTrip(trip([]),{date});
+  expect(['2026-09-16','2026-09-17','2026-10-22','2026-10-23'].map(near)).toEqual([false,true,true,false]);
+ });
+ it('identifies a transaction by all four values',()=>{
+  const base=row();
+  expect(new Set([base,row({'Date':'04-10-2026'}),row({'Amount':'-84.01'}),row({'Currency':'USD'}),row({'TransferWise ID':'CARD-2'})].map(rowKey)).size).toBe(5);
+  expect(rowKey(row({'Merchant':'renamed'}))).toBe(rowKey(base));
+ });
+});
