@@ -135,6 +135,8 @@ function rebaseCost(v:any,current:any,trip:Trip,newId:string):string|undefined{
  if(!linked&&prior?.status==='posted')return t.costSeparate;
  v.bookingExpense={...cost,id:linked?.id??(prior?newId:cost.id),version:linked?.version??0,receiptIds:[]};
  v.expenseId=v.bookingExpense.id;
+ // From before the cost was restated in this currency, or from a version that does not know it: as for any other expense.
+ if(linked?.paid&&cost.paid===undefined&&!cost.entryCurrency&&cost.total!==linked.total)return t.paidUnknown(linked.paid.currency);
  if(v.bookingExpense.payers.some((p:any)=>!has(trip.families,p.familyId)))return t.costPayerGone;
  try{costShares(v.bookingExpense,trip);}catch{return t.costSharerGone;}
 }

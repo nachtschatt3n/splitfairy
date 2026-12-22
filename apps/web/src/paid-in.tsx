@@ -8,7 +8,7 @@ import {t} from './i18n/expenses.js';
 /** A rate as text for its field, empty when there is none. */
 export const rateField=(rate:number|null|undefined)=>rate===null||rate===undefined?'':number(rate);
 /** What stands in an empty rate field as an example: the trip's own rate, else a rough one. */
-export const rateExample=(trip:Trip,currency:PaidCurrency)=>number(tripRate(trip,currency)??exampleRate[currency]);
+export const rateExample=(trip:Trip,currency:PaidCurrency)=>number(tripRate(trip,currency)??exampleRate(currency,trip.currency??'EUR'));
 
 /**
  * The currency a new amount is typed in, and its rate. A trip settles in one currency. Picking another one

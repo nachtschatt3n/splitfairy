@@ -13,13 +13,12 @@ import {settleStatus} from '../packages/domain/src/settle-status.js';
 import {createBackup,databaseName} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
 import {command,currencyTrip,expense,organizer,scanned,sent} from './support/currency-trip.js';
-import {draftFromReceipt,storedReview} from '../apps/web/src/receipt-draft.js';
+import {draftFromReceipt,restoreReview,storedReview} from '../apps/web/src/receipt-draft.js';
 import {ensureFlock,missing} from './support/tools.js';
 
-/** The releases a rollback goes back to, run from their tag. CI checks out every tag; a clone without it skips.
- *  Until v0.21.0 is tagged, the candidate this version was built on stands in for it. */
-const RELEASES=([['v0.19.0'],['v0.21.0','5962e64']] as const).map(([name,...candidate])=>{
- const commit=[name,...candidate].map(ref=>{try{return execFileSync('git',['rev-parse','--verify','--quiet',`${ref}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}}).find(Boolean)??null;
+/** The releases a rollback goes back to, run from their tag. CI checks out every tag; a clone without it skips. */
+const RELEASES=(['v0.19.0','v0.21.0'] as const).map(name=>{
+ let commit:string|null=null;try{commit=execFileSync('git',['rev-parse','--verify','--quiet',`refs/tags/${name}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{/* no such tag here */}
  if(!commit&&process.env.CI)throw new Error(`CI must provide the ${name} tag`);
  return [name,commit] as const;
 });
@@ -148,6 +147,9 @@ describe.each(RELEASES)('%s and paid amounts',(release,commit)=>{describe.skipIf
   const mine=draftFromReceipt(receipt,trip,'2026-03-05',key);expect(mine).toMatchObject({currency:'GBP',total:'87.65'});
   const open=(stored:object)=>old.restoreDraft(JSON.parse(JSON.stringify(stored)),old.draftFromReceipt(receipt,trip,'2026-03-05',key));
   expect(open(storedReview(mine,{},receipt,trip).draft)).toMatchObject({currency:'EUR',total:'',items:[]});
+  // What someone types there comes back without a currency, so this version asks; an untouched one shows what was read.
+  const back=(typed:object)=>restoreReview(JSON.parse(JSON.stringify({draft:{...old.draftFromReceipt(receipt,trip,'2026-03-05',key),...typed},splits:{}})),mine,receipt);
+  expect(back({total:'102.55'})).toMatchObject({currency:'',total:'102.55'});expect(back({title:'Pie'})).toMatchObject({title:'Pie',currency:'GBP',total:'87.65'});
   // Without the empty one beside it, the pounds would turn into euros.
   expect(open(mine)).toMatchObject({currency:'EUR',total:'87.65'});
  });

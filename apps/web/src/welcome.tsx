@@ -77,13 +77,16 @@ export function LanguageField({value,onChange}:{value:Language|'';onChange:(valu
   <p className="helper" id={hint}>{value?t.name.languageHelper:t.name.deviceHelper}</p></>;
 }
 
+/** Saves both for the signed-in person. Nothing when the answer came after they had left. Without `language` it stays as it is. */
+export type Rename=(name:string,language?:Language|null)=>Promise<User|null>;
+
 /** Asked once after the first sign-in, so the group sees a real name instead of an email address. The account page changes it later. */
-export function NameSheet({user,onSaved,onClose}:{user:User;onSaved:(user:User)=>void;onClose:()=>void}){
+export function NameSheet({user,onRename,onClose}:{user:User;onRename:Rename;onClose:()=>void}){
  const [name,setName]=useState(user.name),[error,setError]=useState('');
  // The language on screen is the obvious answer; keeping it also decides the emails.
  const [language,setLanguage]=useState<Language|''>(user.language??getLanguage());
  return <Sheet title={t.name.first} eyebrow={t.name.welcome} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;try{onSaved(await api.rename(name.trim(),language===(user.language??'')?undefined:language||null));}catch(err){setError(errorText(err,common.couldNotSave));}}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;try{await onRename(name.trim(),language===(user.language??'')?undefined:language||null);}catch(err){setError(errorText(err,common.couldNotSave));}}}>
    <label>{t.name.label}<input value={name} onChange={e=>setName(e.target.value)} autoFocus required/></label>
    <p className="helper">{t.name.helper} {t.name.later}</p>
    <LanguageField value={language} onChange={setLanguage}/>

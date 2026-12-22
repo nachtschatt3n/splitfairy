@@ -1,7 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowLeft,RefreshCw} from 'lucide-react';
 import type {TripView,User} from '../../../packages/domain/src/model.js';
-import {api} from './api.js';
 import {DeviceSettings} from './access.js';
 import {Button,Notice,getDisplay,type DisplaySettings} from './common.js';
 import {errorText} from './i18n/errors.js';
@@ -10,15 +9,15 @@ import {t} from './i18n/account.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import {AccessTokens} from './tokens.js';
 import {applyUpdate,checkForUpdate,runningBuild,type UpdateCheck} from './update.js';
-import {LanguageField} from './welcome.js';
+import {LanguageField,type Rename} from './welcome.js';
 
 /** Your name as the group sees it, and your language. Both belong to the account. */
-function Profile({user,onSaved}:{user:User;onSaved:(user:User)=>void}){
+function Profile({user,onRename}:{user:User;onRename:Rename}){
  const [name,setName]=useState(user.name),[language,setLanguage]=useState<Language|''>(user.language??''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const unsaved=name!==user.name||language!==(user.language??'');
  const submit=async(e:FormEvent)=>{
   e.preventDefault();if(busy||!name.trim())return;setBusy(true);setError('');
-  try{const saved=await api.rename(name.trim(),language===(user.language??'')?undefined:language||null);setName(saved.name);setLanguage(saved.language??'');onSaved(saved);}
+  try{const saved=await onRename(name.trim(),language===(user.language??'')?undefined:language||null);if(saved){setName(saved.name);setLanguage(saved.language??'');}}
   catch(err){setError(errorText(err,common.couldNotSave));}finally{setBusy(false);}
  };
  return <form className="form-stack" onSubmit={submit} data-unsaved={unsaved||undefined}>
@@ -48,7 +47,7 @@ function Version(){
  * Everything about the person, not about a trip. `user` is missing after a start without a connection: then
  * only what this device knows can be shown. `view` is the trip that is open behind this page, if any.
  */
-export function Account({user,view,back,onBack,onSaved,onDisplay,onLogout,onReconnect}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onSaved:(user:User)=>void;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>}){
+export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onReconnect}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onRename:Rename;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>}){
  const heading=useRef<HTMLHeadingElement>(null);
  // The page replaces another one, so start at its top, for the eyes and for a screen reader.
  useEffect(()=>{window.scrollTo(0,0);heading.current?.focus({preventScroll:true});},[]);
@@ -61,7 +60,7 @@ export function Account({user,view,back,onBack,onSaved,onDisplay,onLogout,onReco
    <div className="account-column">
     {user&&<section className="card" aria-labelledby="account-you"><h2 id="account-you">{t.you}</h2>
      <p>{t.email} <strong>{user.email}</strong></p><p className="helper">{t.emailHint}</p>
-     <Profile user={user} onSaved={onSaved}/>
+     <Profile user={user} onRename={onRename}/>
     </section>}
     <section className="card" aria-labelledby="account-display"><h2 id="account-display">{t.display.title}</h2>
      <div className="form-stack">

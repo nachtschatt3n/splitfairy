@@ -60,7 +60,7 @@ Before the refund the only transfer is Cedar to Elm, 64 cents.
 
 ## Old and new versions
 
-Extract v0.19.0 and v0.21.0 with `git archive` and run their own code, as the bank link tests do. Fail if one is missing in CI. Until v0.21.0 is tagged, commit 5962e64 stands in for it. The steps name v0.19.0 and apply to both.
+Extract v0.19.0 and v0.21.0 with `git archive` and run their own code, as the bank link tests do. Fail if one is missing in CI. The steps name v0.19.0 and apply to both.
 
 1. Write a database with the new code: `rates`, a posted and a void `paid` expense, a receipt with a `reading`.
 2. With v0.19.0: open it, edit the trip, edit, void, restore and re-price the expense, delete an unrelated plan, back up, restore. Balances after each step equal the calculated ones.
@@ -69,7 +69,7 @@ Extract v0.19.0 and v0.21.0 with `git archive` and run their own code, as the ba
 5. Negative control: the same with `entryCurrency: 'GBP'` must crash the old screen and be refused by the old server. This proves the test can fail.
 6. Send the commands of an old app to the new server, one per row of the table in the decision. Check that a refused one stays on the device with its reason.
 7. Send a new command with `paid` to the v0.19.0 server: accepted with the right total.
-8. Load a new review draft with the v0.19.0 `restoreDraft`: empty, no amounts.
+8. Load a new review draft with the v0.19.0 `restoreDraft`: empty, no amounts. Type an amount there and load it here: no currency, and the review asks. Without a typed amount it shows what was read.
 
 ## Receipts
 

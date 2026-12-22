@@ -221,11 +221,55 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
   expect(await stored()).toMatchObject({draft:{currency:'EUR',total:'',items:[]},foreign:{currency:'GBP',items:[{label:'Pie'}]}});
   world.settings({rates:{GBP:1.17}});await page.reload();await review();
   await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Pie night');await expect(dialog.getByLabel(w.rate('GBP'))).toHaveValue(local('1.17'));await dialog.getByRole('button',{name:w.close}).click();
-  // One an older version wrote, where the amount was typed off the paper under the wrong name.
-  await page.evaluate(async id=>{const path='/apps/web/src/offline.ts',s=(await import(path)).receiptDraftStorage(id,'r1',1),{draft}=await s.load();
-   await s.save({draft:{...draft,title:'Old pie',total:'87.65',items:[{key:'k',label:'Pie',amount:'87.65',target:''}]},splits:{}});},id);
-  await page.reload();await review();await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Old pie');await expect(dialog.getByLabel(w.total('GBP'))).toHaveValue('87.65');
-  await confirm.click();await expect(dialog).toHaveCount(0);await expect.poll(()=>world.trip().expenses[0]).toMatchObject({title:'Old pie',total:10255,paid:{currency:'GBP',total:8765,rate:1.17}});
+ });
+
+ test('amounts typed in an older version, which called them euros, are asked about',async({page,world})=>{
+  world.settings({rates:{GBP:1.17}});
+  const read={printed:'£',currency:'GBP',total:4000,items:[{label:'Pie',amount:4000}],pages:1};world.put(trip=>{for(const id of ['r1','r2'])trip.receipts.push(scanned({id,reading:read}));});
+  await world.open('spend');const {dialog,id}=world,confirm=dialog.getByRole('button',{name:w.confirm}),question=dialog.getByRole('group',{name:w.question('£')});
+  await expect(page.locator('.receipt-row')).toHaveCount(2);
+  for(const receipt of ['r1','r2'])await page.evaluate(async([trip,receipt])=>{const path='/apps/web/src/offline.ts';
+   await (await import(path)).receiptDraftStorage(trip,receipt,1).save({draft:{title:'Old pie',date:'2026-03-03',category:'food',payer:'cedar',currency:'EUR',rate:'',total:'46.80',items:[{key:'k',label:'Pie',amount:'46.80',target:''}]},splits:{}});},[id,receipt]);
+  // Converted by hand back then, or copied off the paper: the same number, and only the person knows.
+  for(const [i,[currency,stored]] of ([['EUR',{total:4680}],['GBP',{total:5476,paid:{currency:'GBP',total:4680,rate:1.17}}]] as const).entries()){
+   await page.getByRole('button',{name:w.review,exact:true}).first().click();
+   await expect(question.getByRole('button')).toHaveText([/^EUR/,/^GBP/]);await expect(question.getByLabel(w.other)).toHaveValue('');await expect(dialog.getByLabel(w.printed)).toHaveCount(0);
+   await expect(dialog.getByText(w.chooseIt)).toBeVisible();await expect(confirm).toBeDisabled();await fits(page,'typed in an older version');
+   await question.getByRole('button',{name:new RegExp('^'+currency)}).click();await expect(dialog.getByLabel(w.total(currency))).toHaveValue('46.80');
+   await confirm.click();await expect(dialog).toHaveCount(0);await expect.poll(()=>world.trip().expenses[i]).toMatchObject({title:'Old pie',...stored});
+  }
+  expect(entryOf(world.trip().expenses[0])).toBeUndefined();
+ });
+
+ test('a rate typed for one currency is not taken for the next, and comes back with its own',async({page,world})=>{
+  world.settings({rates:{GBP:1.17,CHF:1.0725}});world.save('expense',expense(5000));await world.open('spend');const {dialog}=world,f=form(world);
+  const total=dialog.locator('form strong').first(),paidIn=dialog.getByRole('combobox',{name:w.paidIn,exact:true}),rate=(c:string)=>dialog.getByLabel(w.one(c,'EUR'));
+  const check=async(amounts:()=>Promise<string>)=>{
+   await rate('GBP').fill(local('1.3'));expect(await amounts()).toContain(euro(13000));
+   await paidIn.selectOption('CHF');await expect(rate('CHF')).toHaveValue(local('1.0725'));expect(await amounts()).toContain(euro(10725));
+   await paidIn.selectOption('GBP');await expect(rate('GBP')).toHaveValue(local('1.3'));expect(await amounts()).toContain(euro(13000));
+  };
+  await f.start(page);await f.fill('GBP','100','Tickets','cedar');await check(async()=>plain(await total.innerText()));
+  await paidIn.selectOption('CHF');await dialog.getByLabel(w.amount('CHF')).fill('100');await f.save();
+  await expect.poll(()=>world.trip().expenses[1]).toMatchObject({total:10725,paid:{currency:'CHF',total:10000,rate:1.0725}});
+  await page.getByRole('button',{name:w.open('Dinner')}).click();await dialog.getByRole('button',{name:w.edit,exact:true}).click();
+  await paidIn.selectOption('GBP');await dialog.getByLabel(w.amount('GBP')).fill('100');
+  await check(async()=>{for(const c of ['CHF','GBP']){const field=dialog.getByLabel(w.amount(c));if(await field.count()&&await field.inputValue()!=='100')await field.fill('100');}return plain(await dialog.locator('form').innerText());});
+  await paidIn.selectOption('CHF');await dialog.getByLabel(w.amount('CHF')).fill('100');await dialog.getByRole('button',{name:w.saveChanges}).click();await expect(dialog).toHaveCount(0);
+  await expect.poll(()=>world.find()).toMatchObject({total:10725,paid:{currency:'CHF',total:10000,rate:1.0725}});
+ });
+
+ test('an open review follows a corrected trip rate until someone types one',async({page,world})=>{
+  world.settings({rates:{GBP:1.7}});world.put(trip=>{trip.receipts.push(scanned({reading:{printed:'£',currency:'GBP',total:4000,items:[{label:'Pie',amount:4000}],pages:1}}));});
+  await world.open('spend');const {dialog}=world,rate=dialog.getByLabel(w.rate('GBP')),open=()=>page.getByRole('button',{name:w.review,exact:true}).click();
+  await open();await dialog.getByRole('button',{name:w.all}).click();await expect(rate).toHaveValue(local('1.7'));
+  world.settings({rates:{GBP:1.17}});await world.online();await expect(rate).toHaveValue(local('1.17'));
+  // The same for the one kept on the device.
+  world.settings({rates:{GBP:1.18}});await page.reload();await open();await expect(rate).toHaveValue(local('1.18'));
+  await rate.fill(local('1.2'));world.settings({rates:{GBP:1.19}});
+  await expect.poll(()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts';return (await (await import(path)).receiptDraftStorage(id,'r1',1).load())?.foreign?.rate;},world.id)).toBe(local('1.2'));
+  await page.reload();await open();await expect(rate).toHaveValue(local('1.2'));
+  await dialog.getByRole('button',{name:w.confirm}).click();await expect(dialog).toHaveCount(0);await expect.poll(()=>world.trip().expenses[0]).toMatchObject({total:4800,paid:{total:4000,rate:1.2}});
  });
 
  test('offline, an amount and a rate are shown as they will be, and go through once online',async({page,world})=>{
@@ -289,5 +333,8 @@ test.describe('a trip in dollars',()=>{
   await page.getByRole('button',{name:EN.add}).first().click();await dialog.getByRole('combobox',{name:EN.paidIn,exact:true}).selectOption('GBP');await dialog.getByLabel(EN.amount('GBP')).fill('102.50');await dialog.getByLabel(EN.what).fill('Dinner');
   await expect(dialog.getByText('$130.33',{exact:true})).toBeVisible();await dialog.getByRole('button',{name:EN.save}).click();await expect(dialog).toHaveCount(0);
   await expect.poll(()=>world.trip().expenses[0]?.total).toBe(13033);
+  // The example says what one euro is worth in dollars, not the other way round.
+  await world.open('people');await page.getByRole('button',{name:EN.editTrip}).click();await dialog.getByRole('button',{name:EN.another}).click();await dialog.getByLabel(EN.which).selectOption('EUR');
+  await expect(dialog.getByLabel(EN.one('EUR','USD'))).toHaveAttribute('placeholder','1.09');
  });
 });

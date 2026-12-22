@@ -19,4 +19,9 @@ The language moved out of the name sheet, which is now shown only at the first s
 
 **No new data.** The server is unchanged by M02–03. Offline, the page does not know the name or email, because storing them on the device would be new personal data. There was no light or dark setting to move: the app follows the device, and the page says so. It names the build, not the release, because an image is built before its version is chosen.
 
+## Also changed
+
+- With the app open on a trip, stopping the server waited 15 seconds and ended with an error. It now ends the live connections first, exits with 0 and closes the database. This was older than v0.22.0.
+- **After a rollback, check the receipts scanned meanwhile.** An older version reads a foreign receipt as the trip currency, and upgrading again does not correct it. Amounts typed there into a review of a foreign receipt are asked about ([decision 015](../../architecture/decisions/015-more-currencies.md)).
+
 **Not in this release.** The Wise links, which were planned here, are now v0.23.0. They wait for one fact from the operator.

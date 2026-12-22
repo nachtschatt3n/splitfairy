@@ -6,7 +6,7 @@ import {currencyName,formatCurrency} from './currency.js';
 import {convertCents,entryCurrencies,receiptReading,tripRate,PAID_CURRENCIES,type PaidCurrency} from '../../../packages/domain/src/model.js';
 import {useExpenseSave} from './use-expense-save.js';
 import {AmountRead,fmt,money,number,useBackToClose,type Save} from './common.js';
-import {CUSTOM,targetName,currencyChoices,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,printedSign,readingOf,restoreReview,reviewSummary,storedReview,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
+import {CUSTOM,targetName,currencyChoices,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,printedSign,rateText,readingOf,restoreReview,reviewSummary,storedReview,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
 import {receiptDraftStorage} from './offline.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 import {getLanguage} from './language.js';
@@ -63,8 +63,8 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
  const reading=receiptReading(receipt),read=readingOf(receipt,trip).currency,printed=printedSign(reading?.printed);
  const currencyField=useRef<HTMLSelectElement>(null),[answered,setAnswered]=useState(false);
  useEffect(()=>{if(answered)currencyField.current?.focus();},[answered]);
- const answer=(currency:PaidCurrency)=>{setDraft(d=>withCurrency(d,currency,trip));setAnswered(true);};
- const choices=currencyChoices(printed,trip);
+ const answer=(currency:PaidCurrency)=>{setDraft(d=>withCurrency(d,currency));setAnswered(true);};
+ const choices=currencyChoices(printed,trip,read);
  const problems=closed&&draft.currency?[foreignClosed(draft.currency),...summary.problems.filter((_,i)=>i!==summary.missingRate)]:summary.problems;
  const events=[...trip.events].sort((a,b)=>a.date.localeCompare(b.date));
  const setItem=(key:string,patch:Partial<ReceiptDraft['items'][number]>)=>setDraft(d=>({...d,items:d.items.map(i=>i.key===key?{...i,...patch}:i)}));
@@ -91,7 +91,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
      <p className="helper">{t.unknownCurrency(tripCurrency)}</p>
     </fieldset>}
     <div className="form-row"><label>{common.name}<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>{common.date}<input type="date" value={draft.date} required onChange={e=>changeDate(e.target.value)}/></label></div>
-    <div className="form-row"><label>{spend.paidBy}<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{spend.category}<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}>{(['food','activity','transport','stay','other'] as const).map(c=><option key={c} value={c}>{spend.categories[c]}</option>)}</select></label>{draft.currency&&<label>{t.printedIn}<select ref={currencyField} value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as PaidCurrency,trip))}>{(read?entryCurrencies(trip,read,draft.currency):PAID_CURRENCIES).map(c=><option key={c} value={c}>{c}</option>)}</select></label>}<label>{t.total(draft.currency)}<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
+    <div className="form-row"><label>{spend.paidBy}<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{spend.category}<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}>{(['food','activity','transport','stay','other'] as const).map(c=><option key={c} value={c}>{spend.categories[c]}</option>)}</select></label>{draft.currency&&<label>{t.printedIn}<select ref={currencyField} value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as PaidCurrency))}>{(read?entryCurrencies(trip,read,draft.currency):PAID_CURRENCIES).map(c=><option key={c} value={c}>{c}</option>)}</select></label>}<label>{t.total(draft.currency)}<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
     <AmountRead value={draft.total} currency={draft.currency} read={parseCents}/>
     {draft.currency&&(reading||draft.currency!==read)&&<p className="helper currency-read">{printed&&`${t.shows(printed)} `}{read?t.readAs(read,currencyName(read)):t.notRead}{draft.currency!==read&&` ${t.youChose(draft.currency)}`}</p>}
     <div className="receipt-bulk"><label>{t.assignEvery}<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk,suggested:false,needsTarget:false}))}))}>{t.applyAll}</button></div>
@@ -121,7 +121,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
      <span className="eyebrow">{t.whoSharesWhat}</span>
      {summary.groups.map(g=><div className={`assignment-row ${g.people?'':'empty'}`} key={g.target||'general'}><span className="list-icon">{g.target.startsWith(`${CUSTOM}:`)?<SlidersHorizontal size={16}/>:g.target.startsWith('person:')?<User size={16}/>:g.target&&!g.target.startsWith('family:')?<CalendarDays size={16}/>:<Users size={16}/>}</span><div><strong>{g.name}</strong><small>{t.groupCount(g.items,g.people)}</small></div><b>{formatCurrency(g.amount,draft.currency)}</b></div>)}
     </div>
-    {summary.foreign&&!closed&&<div className="form-row receipt-foreign"><label>{t.paidAtRate(draft.currency)}<input inputMode="decimal" aria-describedby="receipt-rate-help" value={draft.rate} onChange={e=>setDraft({...draft,rate:e.target.value})}/></label>
+    {summary.foreign&&!closed&&<div className="form-row receipt-foreign"><label>{t.paidAtRate(draft.currency)}<input inputMode="decimal" aria-describedby="receipt-rate-help" value={rateText(draft,trip)} onChange={e=>setDraft({...draft,rate:e.target.value})}/></label>
      <p className="helper" id="receipt-rate-help">{t.rateHelp(draft.currency,tripCurrency)}</p></div>}
     <div className={`receipt-total ${summary.difference===0?'matched':'mismatch'}`} role="status"><span>{t.compare(formatCurrency(summary.reviewed,draft.currency),summary.total===null?'—':formatCurrency(summary.total,draft.currency))}</span><strong>{summary.difference===0?t.match:summary.difference===null?t.totalMissing:t.difference(formatCurrency(summary.difference,draft.currency))}</strong></div>
     {summary.foreign&&!closed&&summary.rate!==null&&summary.total!==null&&summary.difference===0&&<p className="helper" role="status">{t.thatIs(formatCurrency(convertCents(summary.total,summary.rate),tripCurrency),number(summary.rate))}</p>}

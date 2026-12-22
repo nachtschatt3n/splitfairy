@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -198,4 +199,21 @@ it('the running server reports receipt and mail failures without trip data',{tim
  expect(await server.stop()).toBe(0);
  expect(server.events('receipt_failed')).toHaveLength(1);
  for(const secret of [address,trip.id,'synthetic-receipt','Synthetic secret trip'])expect(server.output()).not.toContain(secret);
+});
+
+it('stops at once and closes the database while an app has a trip open',{timeout:90_000},async()=>{
+ const store=new Store(new DatabaseSync(join(dataDir,'splitfairy.sqlite'))),user={id:'u',email:address,name:'Alice',admin:true};
+ store.addUser(user);const {id}=store.createTrip(user,'Lake','2026-06-01','2026-06-08');
+ store.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update('synthetic').digest('hex'),'u',noon+DAY);store.db.close();
+ const server=serve(''),url=await server.url();
+ const live=await Promise.all([1,2].map(()=>fetch(`${url}/api/v1/trips/${id}/events`,{headers:{cookie:'splitfairy_session=synthetic'}})));
+ const readers=live.map(r=>r.body!.getReader());for(const r of readers)expect(new TextDecoder().decode((await r.read()).value)).toContain('retry');
+ expect(existsSync(join(dataDir,'splitfairy.sqlite-wal'))).toBe(true);
+ const asked=Date.now();
+ expect(await server.stop()).toBe(0);
+ // The process gives up by itself after 15 seconds, with exit code 1.
+ expect(Date.now()-asked).toBeLessThan(12_000);
+ for(const r of readers)expect((await r.read()).done).toBe(true);
+ // SQLite removes this file when the last connection is closed properly.
+ expect(existsSync(join(dataDir,'splitfairy.sqlite-wal'))).toBe(false);
 });

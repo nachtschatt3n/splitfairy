@@ -1,18 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 import {expect,test,type Page} from '@playwright/test';
 
-const me={id:'u1',name:'Clara Example',email:'clara@example.invalid',admin:false};
+const me={id:'u1',name:'Clara Example',email:'clara@example.invalid',admin:false},other={id:'u2',name:'Dora Sample',email:'dora@example.invalid',admin:false};
 const trust={'splitfairy-personal-device':me.id};
 const trip={id:'lake',name:'Lake weekend',currency:'EUR',start:'2026-10-01',end:'2026-10-05',version:1,archived:false,families:[],people:[],events:[{id:'e',title:'Picnic',date:'2030-10-03',kind:'lunch',owner:'',notes:'',participants:[],version:1}],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
 async function serve(page:Page,{stored={},user=me}:{stored?:Record<string,string>;user?:typeof me&{language?:string}}={}){
- const state={user:user as (typeof me&{language?:string})|null,down:false,refuse:false,sent:[] as object[]};
+ const state={user:user as (typeof me&{language?:string})|null,down:false,refuse:false,sent:[] as object[],held:null as {what:string;fail:boolean;arrived:boolean;gate:Promise<void>}|null};
  await page.addInitScript(values=>{
   if(sessionStorage.getItem('test-seeded'))return;
   sessionStorage.setItem('test-seeded','yes');
   for(const [key,value] of Object.entries(values))localStorage.setItem(key,value);
  },stored);
  await page.route('**/api/v1/**',async route=>{
-  const request=route.request(),path=new URL(request.url()).pathname.replace('/api/v1',''),put=request.method()==='PUT';
+  const request=route.request(),path=new URL(request.url()).pathname.replace('/api/v1',''),put=request.method()==='PUT',held=state.held?.what===`${request.method()} ${path}`?state.held:null;
   if(state.down)return route.abort('internetdisconnected');
   if(path.endsWith('/events'))return route.fulfill({status:204});
   if(path==='/me'&&put){
@@ -21,9 +21,11 @@ async function serve(page:Page,{stored={},user=me}:{stored?:Record<string,string
    const {language,...rest}=state.user!,next=body.language===undefined?language:body.language;
    state.user={...rest,name:body.name,...(next?{language:next}:{})};
   }
+  const mine=state.user?.id===me.id,json=path==='/me'?state.user:path==='/invites'||path==='/me/tokens'?[]:path==='/config'?{signupOpen:true}:path==='/trips'?request.method()==='POST'?trip:mine?[trip]:[]:path==='/trips/lake'?{trip,role:'member',members:[]}:{ok:true};
+  if(held){state.held=null;held.arrived=true;await held.gate;return held.fail?route.abort('timedout'):route.fulfill({json});}
   if(path==='/auth/logout')state.user=null;
   if(path==='/me/tokens'&&request.method()==='POST')return route.fulfill({json:{id:'k',name:'Laptop',prefix:'sfp_x',token:'sfp_example',createdAt:'2026-10-01T00:00:00Z',lastUsedAt:null}});
-  return route.fulfill({json:path==='/me'?state.user:path==='/invites'||path==='/me/tokens'?[]:path==='/config'?{signupOpen:false}:path==='/trips'?[trip]:path==='/trips/lake'?{trip,role:'member',members:[]}:{ok:true}});
+  return route.fulfill({json});
  });
  return state;
 }
@@ -175,3 +177,88 @@ test('M03 a trip list left without a connection comes back by itself',async({pag
  state.down=false;await page.evaluate(()=>window.dispatchEvent(new Event('online')));
  await expect(page.locator('.trip-card')).toBeVisible();await expect(page.getByRole('banner').getByText(me.email)).toBeVisible();
 });
+
+test.describe('an answer that comes too late',()=>{
+ test.setTimeout(60_000);
+ /** Keeps back the next answer to one request, until `release` has let it reach the page and take effect. */
+ const hold=(page:Page,state:Awaited<ReturnType<typeof serve>>,what:string,fail=false)=>{
+  let open=()=>{};const held={what,fail,arrived:false,gate:new Promise<void>(done=>{open=done;})};state.held=held;
+  return {arrived:()=>expect.poll(()=>held.arrived).toBe(true),release:async()=>{
+   const matches=(r:{url():string;method():string})=>`${r.method()} ${new URL(r.url()).pathname.replace('/api/v1','')}`===what;
+   const done=fail?page.waitForEvent('requestfailed',matches):page.waitForResponse(r=>matches(r.request()));
+   open();await done;await page.evaluate(()=>new Promise(r=>setTimeout(r,200)));}};
+ };
+ const signOut=async(page:Page)=>{await page.getByRole('button',{name:'Sign out',exact:true}).last().click();await expect(page.getByLabel('Email address')).toBeVisible();};
+ const signIn=async(page:Page,state:Awaited<ReturnType<typeof serve>>,user=other,isNew=false)=>{
+  await page.route('**/api/v1/auth/verify',route=>{state.user=user;return route.fulfill({json:{...user,isNew}});});
+  await page.getByLabel('Email address').fill(user.email);await page.getByRole('button',{name:'I already have a code'}).click();
+  await page.getByLabel('Your six-digit code').fill('123456');await page.getByRole('button',{name:'Sign in',exact:true}).click();
+ };
+ const language=(page:Page)=>page.evaluate(()=>[localStorage.getItem('splitfairy-language'),document.documentElement.lang]);
+ const banner=(page:Page)=>page.getByRole('banner');
+
+ for(const next of ['nobody','somebody else','the same person again'])test(`M03 saving name and language changes nothing once ${next} is signed in`,async({page})=>{
+  const state=await serve(page);await page.goto('/account');
+  await page.getByLabel('Your name').fill('Clara Late');await page.getByLabel('Language').selectOption('de');
+  const save=hold(page,state,'PUT /me');await page.getByRole('button',{name:'Save',exact:true}).click();await save.arrived();
+  await signOut(page);
+  const user=next==='somebody else'?other:me;
+  if(next!=='nobody'){await signIn(page,state,user);await expect(banner(page).getByText(user.email)).toBeVisible();}
+  await save.release();
+  expect(await language(page)).toEqual([null,'en']);await expect(page.getByText('Clara Late')).toHaveCount(0);
+  if(next==='nobody')return expect(page.getByLabel('Email address')).toBeVisible();
+  await expect(banner(page).getByText(user.name)).toBeVisible();
+  await banner(page).getByRole('button').click();await expect(page.getByLabel('Your name')).toHaveValue(user.name);await expect(page.getByText(user.email).first()).toBeVisible();
+ });
+
+ test('M03 the first question about the name changes nothing for the next person, whose own stays open',async({page})=>{
+  const state=await serve(page);state.user=null;await page.goto('/trips');await signIn(page,state,me,true);
+  const sheet=page.getByRole('dialog',{name:'What should we call you?'}),name=sheet.getByLabel('Your name');
+  await name.fill('Clara Late');await sheet.getByLabel('Language').selectOption('de');
+  const save=hold(page,state,'PUT /me');await sheet.getByRole('button',{name:'Continue'}).click();await save.arrived();
+  await sheet.getByRole('button',{name:'Close'}).click();await signOut(page);await signIn(page,state,other,true);await expect(name).toHaveValue(other.name);
+  await save.release();
+  await expect(name).toHaveValue(other.name);await expect(banner(page).getByText(other.email)).toBeVisible();expect(await language(page)).toEqual([null,'en']);
+ });
+
+ test('M03 a trip list that fails after a change of account signs nobody out',async({page})=>{
+  const state=await serve(page),list=hold(page,state,'GET /trips',true);await page.goto('/account');await list.arrived();
+  await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();
+  await list.release();
+  await expect(banner(page).getByText(other.email)).toBeVisible();
+ });
+
+ test('M03 a second sign-out does not take the next person out',async({page})=>{
+  const state=await serve(page);await page.goto('/account');
+  const button=page.getByRole('region',{name:'Sign out'}).getByRole('button',{name:'Sign out'}),second=hold(page,state,'POST /auth/logout');
+  // The first request is kept back, the second goes through.
+  await button.click();await second.arrived();await button.click();await expect(page.getByLabel('Email address')).toBeVisible();
+  await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();
+  await page.evaluate(id=>localStorage.setItem('splitfairy-personal-device',id),other.id);
+  await second.release();
+  await expect(banner(page).getByText(other.email)).toBeVisible();expect(await page.evaluate(()=>localStorage.getItem('splitfairy-personal-device'))).toBe(other.id);
+ });
+
+ test('M03 trips asked for or created before a change of account do not appear after it',async({page})=>{
+  const state=await serve(page);await page.goto('/trips');await page.locator('.trip-card').click();await expect(page.getByText('Thu 03.10.30')).toBeVisible();
+  const list=hold(page,state,'GET /trips');await page.goBack();await list.arrived();
+  await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();await list.release();
+  await expect(page.locator('.trip-card')).toHaveCount(0);
+  await signOut(page);await signIn(page,state,me);await expect(page.locator('.trip-card')).toBeVisible();
+  await page.getByRole('button',{name:'Create a vacation'}).click();const sheet=page.getByRole('dialog');await sheet.getByRole('textbox').first().fill('Lake weekend');
+  const create=hold(page,state,'POST /trips');await sheet.locator('button[type=submit]').click();await create.arrived();await sheet.getByRole('button',{name:'Close'}).click();
+  await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();await create.release();
+  await expect(page.locator('.trip-card')).toHaveCount(0);await expect(page).toHaveURL(/\/trips$/);await expect(banner(page).getByText(other.email)).toBeVisible();
+ });
+});
+
+for(const [how,back] of [['Try again',(page:Page)=>page.getByRole('button',{name:'Try again'}).click()],['the connection itself',(page:Page)=>page.evaluate(()=>{window.dispatchEvent(new Event('online'));})]] as const)
+ for(const signedIn of [true,false])test(`M03 after offline access was switched off, ${how} still leads to ${signedIn?'the person':'the sign-in'}`,async({page})=>{
+  const state=await serve(page,{stored:trust});state.down=true;await page.goto('/account');
+  const box=page.getByRole('checkbox',{name:/Allow offline access/});await box.click();await expect(box).not.toBeChecked();
+  // Whatever draws the page again keeps it.
+  await page.getByLabel('Times').selectOption('12h');await expect(title(page)).toBeVisible();
+  state.down=false;if(!signedIn)state.user=null;await back(page);
+  if(signedIn)await expect(page.getByLabel('Your name')).toHaveValue(me.name);else await expect(page.getByLabel('Email address')).toBeVisible();
+  expect(await page.evaluate(()=>localStorage.getItem('splitfairy-personal-device'))).toBeNull();
+ });

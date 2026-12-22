@@ -2,9 +2,9 @@
 
 Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized disclosures, silent financial changes, lost acknowledged saves, false settlement, missing reviews or an unverified restore. Retain unresolved work through migration.
 
-## Next: v0.21.0
+## Next: v0.22.0
 
-German (L02–06), below.
+More currencies (B24) and the account page (M02–03), below.
 
 ## Open, not code
 
@@ -20,7 +20,7 @@ German (L02–06), below.
 | ID | Item | Target |
 |---|---|---|
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
-| L02–06 | [German](../releases/v0.21.0/plan.md). All screens, errors and emails are in German ([decision 013](../architecture/decisions/013-german-and-message-catalogue.md)). Open: the pictures of the sign-in tour still show the English app, and a native speaker outside the project has not read the texts, which is part of the [v1.0.0 acceptance](../releases/v1.0.0/acceptance.md). | v0.21.0 |
+| L02–06 | [German](../releases/v0.21.0/plan.md) shipped in v0.21.0. Open: the pictures of the sign-in tour still show the English app, and a native speaker outside the project has not read the texts, which is part of the [v1.0.0 acceptance](../releases/v1.0.0/acceptance.md). | v1.0.0 |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
 | M02–03 | An [account page](../releases/v0.22.0/plan.md): what belongs to the person and the device, at `/account`. Built. | v0.22.0 |
@@ -33,7 +33,7 @@ German (L02–06), below.
 
 ## Closed since the original plan
 
-B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
+B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. L02–06 shipped in v0.21.0. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
 
 C15 and C16 name two things each: app-shell items in v0.17.4, and earlier offline items in the review TODO. Do not reuse them.
 

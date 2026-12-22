@@ -3,6 +3,7 @@ import Fastify,{LogController,type FastifyInstance,type FastifyReply,type Fastif
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
+import type {ServerResponse} from 'node:http';
 import {join} from 'node:path';
 import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,samePicture} from './receipt-files.js';
 import {openRoom,uploadRoom,LARGEST} from './rooms.js';
@@ -226,6 +227,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  // Live updates while the app is open: a tiny event whenever the trip changes; the app then fetches it.
  // Everybody may have the app open many times, but not take all the connections there are.
  const live=openRoom(person,{each:20,total:800,queue:0,limited:false});
+ const streams=new Set<ServerResponse>();let ending=false;
+ // They never end by themselves, so a stop would wait for every open app. The app connects again once a server is back.
+ app.addHook('preClose',async()=>{ending=true;for(const stream of streams)stream.end();});
  app.get('/api/v1/trips/:tripId/events',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),id=(request.params as any).tripId;config.store.role(user,id);
   await live.enter(request,reply,1);
@@ -239,7 +243,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   };
   const off=config.store.onTripChange(tripId=>{if(tripId===id)send(`data: ${JSON.stringify({trip:id})}\n\n`);});
   const ping=setInterval(()=>send(': ping\n\n'),25_000);
-  reply.raw.on('close',()=>{off();clearInterval(ping);});
+  streams.add(reply.raw);if(ending)reply.raw.end();
+  reply.raw.on('close',()=>{off();clearInterval(ping);streams.delete(reply.raw);});
  });
  app.get('/api/v1/invites',async request=>config.store.invitations(auth(request)));
  for(const action of ['accept','decline'] as const){

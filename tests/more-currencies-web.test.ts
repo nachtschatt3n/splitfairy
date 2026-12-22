@@ -1,7 +1,8 @@
 import {describe,expect,it} from 'vitest';
 import {describeItem} from '../apps/web/src/compare.js';
 import {overlay} from '../apps/web/src/overlay.js';
-import {currencyChoices,draftFromReceipt,expenseFromDraft,printedSign,restoreReview,reviewSummary,storedReview,withCurrency,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {currencyChoices,draftFromReceipt,expenseFromDraft,printedSign,rateText,restoreReview,reviewSummary,storedReview,withCurrency,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {exampleRate} from '../apps/web/src/currency.js';
 import {entryFields,entryOf,PAID_CURRENCIES,withPaidKept,type Receipt} from '../packages/domain/src/model.js';
 import {command,currencyTrip,expense,scanned,sent} from './support/currency-trip.js';
 
@@ -20,6 +21,12 @@ describe('what an entry is stored as',()=>{
   const entry={currency,total:10250,rate:.5};expect(entryOf(entryFields(entry))).toEqual(entry);
  });
  it('is nothing for the trip currency',()=>expect(entryFields(undefined)).toEqual({}));
+});
+
+it('gives example rates in the direction of the trip currency',()=>{
+ expect((['USD','GBP','CZK'] as const).map(c=>exampleRate(c,'EUR'))).toEqual([.92,1.17,.04]);
+ expect((['EUR','GBP','CZK'] as const).map(c=>exampleRate(c,'USD'))).toEqual([1.09,1.27,.04]);
+ for(const own of ['EUR','USD'] as const)for(const c of PAID_CURRENCIES)expect(exampleRate(c,own)).toBeGreaterThan(0);
 });
 
 describe('changes that are still waiting',()=>{
@@ -49,17 +56,18 @@ describe('changes that are still waiting',()=>{
 describe('a receipt in one of the new currencies',()=>{
  it('starts from what was read, at that currency\'s rate',()=>{
   const {draft,trip}=review(pounds);
-  expect(draft).toMatchObject({currency:'GBP',rate:'1.17',total:'87.65',items:[{label:'Pie',amount:'87.65'}]});
+  expect(draft).toMatchObject({currency:'GBP',total:'87.65',items:[{label:'Pie',amount:'87.65'}]});expect(rateText(draft,trip)).toBe('1.17');
   expect(expenseFromDraft(assigned(draft),trip,'r1',key)).toMatchObject({total:10255,paid:{currency:'GBP',total:8765,rate:1.17}});
  });
  it('has no currency, rate or sign until someone answers',()=>{
-  const {draft,trip}=review(unclear);expect(draft).toMatchObject({currency:'',rate:'',total:'105.44'});
+  const {draft,trip}=review(unclear);expect(draft).toMatchObject({currency:'',total:'105.44'});expect(rateText(draft,trip)).toBe('');
   const summary=reviewSummary({...draft,payer:'cedar'},trip);expect(summary.ready).toBe(false);expect(summary.problems.join()).toContain('Choose the currency');expect(summary.problems.join()).not.toMatch(/[€$£]/);
-  expect(withCurrency(draft,'CAD',trip).rate).toBe('0.62');expect(withCurrency(withCurrency(draft,'CAD',trip),'USD',trip).rate).toBe('0.92');expect(withCurrency(draft,'SEK',trip).rate).toBe('');
+  const rate=(d:ReceiptDraft)=>rateText(d,trip);
+  expect(rate(withCurrency(draft,'CAD'))).toBe('0.62');expect(rate(withCurrency({...withCurrency(draft,'CAD'),rate:'0.7'},'USD'))).toBe('0.92');expect(rate(withCurrency(draft,'SEK'))).toBe('');
  });
  it('says so when the answer is the trip currency, and says nothing extra for an ordinary receipt',()=>{
   const asked=review(unclear),plain=review(undefined,{},{total:2000,items:[{label:'Bread',amount:2000}]});
-  expect(expenseFromDraft(assigned(withCurrency(asked.draft,'EUR',asked.trip)),asked.trip,'r1',key)).toMatchObject({total:10544,paid:null});
+  expect(expenseFromDraft(assigned(withCurrency(asked.draft,'EUR')),asked.trip,'r1',key)).toMatchObject({total:10544,paid:null});
   expect('paid' in expenseFromDraft(assigned(plain.draft),plain.trip,'r1',key)!).toBe(false);
  });
  it.each([
@@ -68,6 +76,10 @@ describe('a receipt in one of the new currencies',()=>{
  ])('asks about %j with %j',(printed,rates,likely)=>{
   const t=currencyTrip();t.settings({rates});const choices=currencyChoices(printed,t.trip());
   expect(choices.likely).toEqual(likely);expect([...choices.likely,...choices.others].sort()).toEqual([...PAID_CURRENCIES].sort());
+ });
+ it('offers the currency that was read beside the ones in use, also without a rate',()=>{
+  const t=currencyTrip();expect(currencyChoices('£',t.trip(),'GBP').likely).toEqual(['EUR','GBP']);
+  t.settings({rates:{SEK:.0873,GBP:1.17}});expect(currencyChoices('£',t.trip(),'GBP').likely).toEqual(['EUR','GBP','SEK']);
  });
  it('does not quote a word for nothing',()=>expect(['none','N/A','NULL','unknown',' ',undefined,'$ ','NOK'].map(printedSign)).toEqual(['','','','','','','$','NOK']));
 });
@@ -81,11 +93,24 @@ describe('a review kept on the device',()=>{
   const {draft,trip,receipt}=review(undefined,{},{currency:'USD',total:2000});
   expect(storedReview(draft,{},receipt,trip)).toEqual({draft,splits:{}});
  });
- it('from an older version keeps the typing and takes the currency that was read',()=>{
-  const {draft,receipt}=review(pounds),old={...draft,currency:'EUR' as const,rate:'',title:'Old pie',total:'',items:[]};
-  expect(restoreReview({draft:old,splits:{}},draft,receipt)).toMatchObject({title:'Old pie',currency:'GBP',rate:'1.17',total:'87.65',items:draft.items});
+ it('follows the trip rate until someone types one',()=>{
+  const {t,draft,trip,receipt}=review(pounds),kept=(d:ReceiptDraft)=>restoreReview(JSON.parse(JSON.stringify(storedReview(d,{},receipt,trip))),draft,receipt);
+  const mine=kept({...assigned(draft),title:'Mine'}),typed=kept({...assigned(draft),rate:'1.3'});
+  const corrected=t.settings({rates:{GBP:1.2}});
+  expect(expenseFromDraft(mine,corrected,'r1',key)).toMatchObject({total:10518,paid:{total:8765,rate:1.2}});
+  expect(expenseFromDraft(typed,corrected,'r1',key)).toMatchObject({total:11395,paid:{total:8765,rate:1.3}});
+  // Emptied by hand is not the same as never typed: nothing fills it in again while the review is open.
+  expect(reviewSummary({...mine,rate:''},corrected).ready).toBe(false);
+ });
+ it('from an older version takes what was read only if no amount was typed there, and else asks',()=>{
+  const {draft,receipt,trip}=review(pounds),old={...draft,currency:'EUR' as const,rate:'1.3',title:'Old pie',total:'',items:[]};
+  const untouched=restoreReview({draft:old,splits:{}},draft,receipt);
+  expect(untouched).toMatchObject({title:'Old pie',currency:'GBP',total:'87.65',items:draft.items});expect(rateText(untouched,trip)).toBe('1.17');
   const typed=[{key:'k',label:'Pie',amount:'80',target:''}];
-  expect(restoreReview({draft:{...old,total:'80',items:typed},splits:{}},draft,receipt)).toMatchObject({currency:'GBP',total:'80',items:typed});
-  const open=review(unclear);expect(restoreReview({draft:{...old,total:'80'},splits:{}},open.draft,open.receipt)).toMatchObject({currency:'',rate:'',total:'80'});
+  for(const [r,amounts] of [[{draft,receipt,trip},{total:'80',items:typed}],[{draft,receipt,trip},{total:'80'}],[{draft,receipt,trip},{items:typed}],[review(unclear),{total:'80'}]] as const){
+   const asked=restoreReview({draft:{...old,...amounts} as ReceiptDraft,splits:{}},r.draft,r.receipt);
+   expect(asked).toMatchObject({title:'Old pie',currency:'',...amounts});expect(asked.rate).toBeUndefined();
+   expect(reviewSummary(asked,r.trip).problems.join()).toContain('Choose the currency');
+  }
  });
 });

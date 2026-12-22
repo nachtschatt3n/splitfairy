@@ -87,7 +87,7 @@ Checked by running the code of v0.19.0 and of v0.21.0 on a database with all thr
 
 After upgrading again, an expense that lost `paid` is an ordinary ledger expense with the right total. The history shows what was paid. The app does not put it back by itself, because the amount may have been changed on purpose.
 
-v0.19.0 keeps its own fault: when it scans a pound receipt itself, it still fills in the numbers as the trip currency. This version cannot fix that.
+v0.19.0 keeps its own fault, and v0.21.0 has it too: when it scans a pound receipt itself, it fills in the numbers as the trip currency. £7.00 becomes €7.00 and stays so after upgrading again. A receipt still waiting in the queue at the rollback is read that way as well. This version cannot tell such receipts apart, so **every receipt scanned while rolled back needs checking**.
 
 ### An old app against the new server
 
@@ -183,7 +183,11 @@ The translation of names happens in `mcp.ts` only. REST returns `paid`. The [ski
 | Split editor, `split.tsx` | Take the paid currencies. The symbols are in `currency.ts`. |
 | Wise tab | Not on this branch yet. It has to format all paid currencies. |
 
-A review draft written by an older app for a receipt with a `reading` keeps what was typed and takes the currency that was read. An offline change that leaves `paid` out and has another total cannot be sent again from the comparison, which says why.
+A review draft written by an older app for a receipt with a `reading` keeps what was typed. That screen called every amount the trip's currency, so the person may have copied £40.00 off the paper or converted it to €46.80 first. If a total or an item was entered, the review opens without a currency or a rate and asks the question above, with nothing preselected; confirming is blocked until it is answered. A draft without amounts takes what was read. An earlier form of this decision took the currency that was read in both cases, which relabelled converted amounts.
+
+A review follows the trip's rate until somebody types one. Only a typed rate is stored in the draft.
+
+An offline change that leaves `paid` out and has another total cannot be sent again from the comparison, which says why. This holds for an expense and for the cost of a stay.
 
 Create trip, the Settle amounts, statements and emails stay as they are.
 

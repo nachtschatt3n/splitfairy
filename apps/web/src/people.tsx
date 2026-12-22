@@ -131,7 +131,7 @@ function RateForm({trip,currency,save,busy,onTyped,onSaved}:{trip:Trip;currency:
  const [typed,setTyped]=useState<{text:string;opened:Trip}|null>(null),[error,setError]=useState(''),[turned,setTurned]=useState(false);
  const rateText=typed?.text??rateField(turned&&current?turnedRate(current):current),entered=Number(rateText.trim().replace(',','.'));
  const value=typed?rateText.trim()?turned?inverse(entered):entered:null:current??null,valid=value!==null&&rate.safeParse(value).success;
- const [one,worth]=turned?[own,currency]:[currency,own],example=number(turned?rounded(1/exampleRate[currency],2):exampleRate[currency]);
+ const [one,worth]=turned?[own,currency]:[currency,own],rough=exampleRate(currency,own),example=number(turned?rounded(1/rough,2):rough);
  const send=async(next:number|null,opened:Trip)=>{
   setError('');
   const edit=tripEdit(opened,trip,{[key]:next});
