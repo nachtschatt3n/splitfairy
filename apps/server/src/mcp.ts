@@ -5,6 +5,7 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
 import {ORDINARY} from './rooms.js';
+import {similarTo} from '../../../packages/domain/src/duplicates.js';
 import {ERRORS} from '../../../packages/domain/src/errors.js';
 import {CURRENCIES,EXTRA_CURRENCIES,PAID_CURRENCIES,convertCents,currenciesInUse,entryOf,foreignEntryClosed,isExtra,rate,tripRate,type Expense,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
 
@@ -65,7 +66,7 @@ function refuseRelabel(base:any,item:any){
 }
 
 function tripView(trip:Trip,requested:readonly Section[]){
- const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,...rest}=trip;
+ const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,/* Nothing an assistant can use. */notDuplicates:_,...rest}=trip;
  const all={families,people,expenses:expenses.map(named),payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity};
  // Deduplicated, and compared by membership rather than by length: thirteen sections that are not the
  // default set is not the default set, and thirteen copies of one is not either.
@@ -139,9 +140,24 @@ function refuseUnknownAmounts(input:object){
  const unknown=Object.keys(input).filter(key=>/^(amount|paid)_/.test(key)&&key!=='paid_by'&&!Object.hasOwn(AMOUNTS,key));
  if(unknown.length)throw new Error(`Unknown parameter ${unknown.join(', ')}. Give the amount as one of ${Object.keys(AMOUNTS).join(', ')}`);
 }
+/** For expenses only: what the user said is another payment, although it looks the same. */
+const notDuplicateOf=z.array(z.string()).max(20).optional().describe('Expenses only: ids from possible_duplicates that the user says are separate payments, so nobody is asked about them again. Never decide this yourself');
+/** Those expenses as they are in the trip just read. Unknown ids are ignored. */
+const separate=(trip:Trip,ids:string[]=[])=>{
+ const seen=trip.expenses.filter(e=>ids.includes(e.id)).map(({id,date,total})=>({id,date,total}));
+ return seen.length?{notDuplicateOf:seen}:{};
+};
+/** Saved expenses that may be the same payment as this one; nothing at all if there are none. */
+function possibleDuplicates(trip:Trip,expense:Expense){
+ const found=similarTo(trip,expense).slice(0,5).map(e=>{
+  const paid=entryOf(e),name=(id:string)=>trip.families.find(f=>f.id===id)?.name??id;
+  return {id:e.id,title:e.title,date:e.date,['total_'+(trip.currency??'EUR').toLowerCase()]:e.total/100,...(paid?{['paid_'+paid.currency.toLowerCase()]:paid.total/100}:{}),paid_by:e.payers.filter(p=>p.amount).map(p=>name(p.familyId)).join(', ')};
+ });
+ return found.length?{possible_duplicates:found,possible_duplicates_note:'The expense was saved, but it may be the same payment as these. Ask the user whether it is one payment or two, and change nothing until they have decided.'}:{};
+}
 function tools(server:McpServer,api:Api,baseUrl:string){
  const trip=async(id:string):Promise<{trip:Trip;role:string}>=>api('GET',`/api/v1/trips/${encodeURIComponent(id)}`);
- const command=(tripId:string,entity:string,action:'save'|'delete',expectedVersion:number,value:unknown)=>api('POST',`/api/v1/trips/${encodeURIComponent(tripId)}/commands`,{mutationId:randomUUID(),entity,action,expectedVersion,value});
+ const command=(tripId:string,entity:string,action:'save'|'delete',expectedVersion:number,value:unknown,more={})=>api('POST',`/api/v1/trips/${encodeURIComponent(tripId)}/commands`,{mutationId:randomUUID(),entity,action,expectedVersion,value,...more});
  const link=(tripId:string,path='')=>`${baseUrl}/trips/${tripId}${path}`;
  /** People or families by id or (case-insensitive) name. */
  const find=<T extends {id:string;name:string}>(list:T[],key:string,what:string)=>{const hit=list.find(x=>x.id===key)??list.find(x=>x.name.toLowerCase()===key.toLowerCase());if(!hit)throw new Error(`Unknown ${what} "${key}". Known: ${list.map(x=>x.name).join(', ')||'none yet'}`);return hit;};
@@ -188,8 +204,9 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
   ({trip_id})=>guard(async()=>api('DELETE',`/api/v1/trips/${encodeURIComponent(trip_id)}`)));
 
  server.registerTool('save_item',{title:'Create or update an item',description:`Creates an item (leave out "id") or updates one (give its "id"; only the fields you pass change). Returns the saved item.\n\n${ENTITY_GUIDE}`,
-  inputSchema:{trip_id:z.string(),entity:z.enum(ENTITIES),item:z.record(z.string(),z.unknown()).describe('Fields of the item, see the entity list')}},
-  ({trip_id,entity,item})=>guard(async()=>{
+  inputSchema:{trip_id:z.string(),entity:z.enum(ENTITIES),item:z.record(z.string(),z.unknown()).describe('Fields of the item, see the entity list'),not_duplicate_of:notDuplicateOf}},
+  ({trip_id,entity,item,not_duplicate_of})=>guard(async()=>{
+   if(not_duplicate_of?.length&&entity!=='expense')throw new Error('not_duplicate_of is for expenses only');
    const view=await trip(trip_id),list=(view.trip[LISTS[entity]] as {id:string;version:number}[]|undefined)??[];
    const old=typeof item.id==='string'?list.find(x=>x.id===item.id):undefined;
    if(item.id&&!old)throw new Error(`No ${entity} with id ${String(item.id)}`);
@@ -203,9 +220,9 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
     refusePaid(value.bookingExpense);refuseRelabel(cost?named(cost):{},value.bookingExpense);
     value.bookingExpense=stored(value.bookingExpense);
    }
-   const next=await command(trip_id,entity,'save',old?.version??0,value);
+   const next=await command(trip_id,entity,'save',old?.version??0,value,separate(view.trip,not_duplicate_of));
    const saved=(next.trip[LISTS[entity]] as {id:string}[]).find(x=>x.id===value.id);
-   return entity==='expense'?named(saved as Expense):saved;
+   return entity==='expense'?{...named(saved as Expense),...possibleDuplicates(next.trip,saved as Expense)}:saved;
   }));
 
  server.registerTool('delete_item',{title:'Delete an item',description:'Removes an item. Expenses cannot be deleted: this voids them instead (they leave the balances and can be restored).',
@@ -219,7 +236,7 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
 
  server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. Give the amount in one currency: the trip\'s own, or one the trip has a rate for. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
   inputSchema:z.looseObject({trip_id:z.string(),title:z.string().min(1).max(160),...AMOUNTS,paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
-   category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),
+   category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),not_duplicate_of:notDuplicateOf,
    split:z.object({mode:z.enum(SPLIT_MODES).default('families'),families:z.array(z.string()).optional().describe('families mode: which families (default all)'),
     people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()})},
   input=>guard(async()=>{
@@ -239,10 +256,10 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
    else if(mode==='adjust'){weights=t.people.map(p=>({id:p.id,weight:1}));personFixed=values.map(v=>({personId:v.person.id,amount:exactCents(v.value)*sign}));}
    const id=randomUUID(),date=input.date??localDay();
    const next=await command(input.trip_id,'expense','save',0,stored({id,title:input.title,date,category:input.category,total,payers:[{familyId:payer.id,amount:total}],
-    lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0,...(entry??{})}));
+    lines:[{id:randomUUID(),label:input.title,amount:total,splits:[{amount:total,eventId,eventVersion,weights,fixed,personFixed,...(mode?{mode}:{})}]}],notes:input.notes??'',receiptIds:[],status:'posted',version:0,...(entry??{})}),separate(t,input.not_duplicate_of));
    const saved=next.trip.expenses.find((e:any)=>e.id===id);
    const owes:Record<string,number>={};for(const a of saved.allocations)owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]=(owes[t.families.find(f=>f.id===a.familyId)?.name??a.familyId]??0)+a.amount/100;
-   return {id,title:saved.title,currency,['total_'+currency.toLowerCase()]:saved.total/100,...(entry?{['paid_'+entry.entryCurrency.toLowerCase()]:entry.entryTotal/100,rate:entry.entryRate}:{}),paid_by:payer.name,['owes_'+currency.toLowerCase()]:owes,url:link(input.trip_id,'/spend')};
+   return {id,title:saved.title,currency,['total_'+currency.toLowerCase()]:saved.total/100,...(entry?{['paid_'+entry.entryCurrency.toLowerCase()]:entry.entryTotal/100,rate:entry.entryRate}:{}),paid_by:payer.name,['owes_'+currency.toLowerCase()]:owes,url:link(input.trip_id,'/spend'),...possibleDuplicates(next.trip,saved)};
   }));
 
  server.registerTool('get_balances',{title:'Balances and settle up',description:'What each family is owed (positive) or owes (negative), and the fewest repayments to settle up.',
