@@ -143,6 +143,7 @@ Reference, date, amount and currency together identify a transaction.
 | Role changed | Nothing. |
 | Expense edited | The link stays. The screen shows the current amount beside the charged one. |
 | Expense voided | The link stays, marked. It no longer counts as matched, so the row is offered for the replacement. Restoring the expense makes it count again. |
+| Two expenses answered as one payment | From v0.24.0 the link moves to the expense that is kept, in the same transaction ([decision 016](016-expenses-entered-twice.md)). Nobody is told. |
 | Expense deleted | Not possible in the app. If one is missing, the link stays visible to its owner and can be removed. |
 | Offline | Links are not cached on the device. The screen says it needs a connection. Linking is not queued. A failed link leaves the row as it was, and trying again is safe. |
 | Session ended | The screen closes and drops the file's rows. Signing out in one tab clears the other tabs of that browser at once, also when they are offline. |
