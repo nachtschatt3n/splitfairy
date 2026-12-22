@@ -1,6 +1,6 @@
 # Currency cases
 
-Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). Everything but the suggestions for Wise is built: [amounts, server, reader and MCP](../../tests/more-currencies.test.ts), [drafts and offline changes](../../tests/more-currencies-web.test.ts), [the browser](../../tests/browser/more-currencies.spec.ts), [v0.19.0 and v0.21.0](../../tests/currency-rollback.test.ts) and the [synthetic receipts](../../tests/receipts/fixtures.ts). All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
+Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). All of it is built: [amounts, server, reader and MCP](../../tests/more-currencies.test.ts), [drafts and offline changes](../../tests/more-currencies-web.test.ts), [the browser](../../tests/browser/more-currencies.spec.ts), [v0.19.0 and v0.21.0](../../tests/currency-rollback.test.ts) and the [synthetic receipts](../../tests/receipts/fixtures.ts). All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
 
 ## Worked amounts
 
@@ -105,6 +105,8 @@ Extract v0.19.0 and v0.21.0 with `git archive` and run their own code, as the ba
 - `get_trip` shows the three entry names for every currency and never `paid`. Passing the item back to `save_item` unchanged keeps `paid`. With only `entryCurrency` changed it is refused, also as a stay's `bookingExpense`. So is `paid` itself, in both.
 
 ## Wise and exports
+
+Built in v0.23.0: [suggestions](../../tests/wise.test.ts) in every currency and [the screen](../../tests/browser/wise.spec.ts).
 
 - A row of −102.50 GBP suggests the dinner above; −102.50 EUR and −102.50 CHF do not. −119.93 EUR does.
 - Linking changes no byte of the trip.

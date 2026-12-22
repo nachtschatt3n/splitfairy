@@ -2,7 +2,7 @@
 
 **Status** Accepted for v0.22.0 (B24). Built. Extends [011](011-foreign-currency-entry.md), whose rules all still apply. Worked amounts and the test list are in [currency cases](../../testing/currency-cases.md).
 
-Number 014 is kept for the bank links, which are on an unmerged branch.
+Number 014 is the [bank links](014-bank-links.md).
 
 ## What does not change
 
@@ -181,7 +181,7 @@ The translation of names happens in `mcp.ts` only. REST returns `paid`. The [ski
 | Stay cost, `journey.tsx` | A new cost can be entered in a currency with a rate. A recorded one is shown and is edited in Spend. |
 | Offline comparison, `compare.ts`, `conflicts.tsx`, `overlay.ts` | Compare `paid` and each rate; merge `rates`. |
 | Split editor, `split.tsx` | Take the paid currencies. The symbols are in `currency.ts`. |
-| Wise tab | Not on this branch yet. It has to format all paid currencies. |
+| Wise transactions, `wise.tsx` | Added in v0.23.0. Shows the ledger amount with the paid amount in brackets, and statement amounts in any currency. |
 
 A review draft written by an older app for a receipt with a `reading` keeps what was typed. That screen called every amount the trip's currency, so the person may have copied £40.00 off the paper or converted it to €46.80 first. If a total or an item was entered, the review opens without a currency or a rate and asks the question above, with nothing preselected; confirming is blocked until it is answered. A draft without amounts takes what was read. An earlier form of this decision took the currency that was read in both cases, which relabelled converted amounts.
 

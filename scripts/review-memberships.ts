@@ -61,6 +61,8 @@ function main(){
  if(apply)check(review&&checkpoint&&sha,'Apply requires --review, --checkpoint and --verified-sha256');
  const db=new DatabaseSync(path,{readOnly:!apply});
  try{
+  // Revoking a membership deletes that person's bank links; see apps/server/src/store.ts.
+  if(apply)db.exec('PRAGMA secure_delete=ON');
   db.exec(apply?'BEGIN IMMEDIATE':'BEGIN');
   const audit=!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='access_audit'").get();
   check(!apply||audit,'Upgrade the schema before applying decisions');

@@ -17,4 +17,5 @@ Each decision records the direction and the work it implies. See the [current st
 | [011](011-foreign-currency-entry.md) | Foreign-currency entry on a single-currency ledger |
 | [012](012-retire-unmeasured-estimates.md) | Retire the estimate and actual spend fields |
 | [013](013-german-and-message-catalogue.md) | German, with a typed message catalogue |
+| [014](014-bank-links.md) | Private links between expenses and Wise transactions |
 | [015](015-more-currencies.md) | Currencies beyond EUR and USD |

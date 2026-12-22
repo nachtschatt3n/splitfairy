@@ -1,6 +1,15 @@
-# Code review pending
+# Code review
 
-Planned reviewer is Claude. Bind the independent review to the candidate commit and digest.
+**Approved** at pre-squash commit `4e81462`, on the condition that the header of a real English statement is confirmed before release. The operator waived that condition on 22 December 2026, so the format is still unconfirmed. A file that differs is refused, and no balance can change. Two low findings:
+
+| Finding | Fix |
+|---|---|
+| No test noticed when money that comes back got the wrong sign in the shop's currency. The code was right. | Tested. |
+| Whether `Amount` includes the fee was assumed and not listed as open. | Listed in the [handover](progress.md). |
+
+A rollback rehearsal with real builds of v0.22.0 and this version approved the same commit. Its one low finding is in the [follow-ups](improvements.md).
+
+Not covered: a real statement, WebKit, Firefox, a real phone, dark mode, and a backup in the real container.
 
 ## How this design was chosen
 
@@ -29,11 +38,5 @@ hand during the trip.
 also named: the link lives in one browser profile with no sync and no server copy.
 
 So: the workbench's containment and its many-to-many links, made durable server-side, with the
-credential question isolated in lane R.
-
-## What the reviewer should attack
-
-Containment first and hardest, because it cannot be retrofitted: whether any Wise-derived byte can reach
-a second trip member through the trip document, the SSE stream, an export, a backup, an error message or
-the MCP surface. Then whether linking can move a settled balance under any ordering. Then whether the
-ignore fingerprint can be reversed into an amount, a date or a merchant.
+credential question isolated in lane R. The detailed design is
+[decision 014](../../architecture/decisions/014-bank-links.md).

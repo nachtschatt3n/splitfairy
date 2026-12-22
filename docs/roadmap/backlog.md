@@ -2,18 +2,17 @@
 
 Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized disclosures, silent financial changes, lost acknowledged saves, false settlement, missing reviews or an unverified restore. Retain unresolved work through migration.
 
-## Next: v0.22.0
+## Next: v0.23.0
 
-More currencies (B24) and the account page (M02–03), below.
+Connect an expense to a Wise transaction, below.
 
 ## Open, not code
 
 | ID | Item | Target |
 |---|---|---|
 | G06 | Real-device checks: two physical devices for conflict recovery, account isolation and invitations; a physical phone for the camera, the rate gate and receipt review; an installed app updated between two real builds; real receipt photos, taken with consent and kept outside Git. | v1.0.0 |
-| F09 | Recovery drill: restore an off-volume copy under 24 hours old within one hour, then exercise rollback. | v1.0.0 |
+| F09 | Recovery passed on 22 December 2026, see [v1.0.0](../releases/v1.0.0/plan.md). Open: exercise a rollback. | v1.0.0 |
 | F11 | Monitoring alert on a missing or failed backup, configured with the deployment. The signal (F10) shipped in v0.20.0. | v1.0.0 |
-| H18 | Close the v0.16.9 record. Its tag exists, but `metrics.json` still says in-progress and has no commit or digest. Take the digest from the registry. | v1.0.0 |
 
 ## Open features
 
@@ -23,9 +22,7 @@ More currencies (B24) and the account page (M02–03), below.
 | L02–06 | [German](../releases/v0.21.0/plan.md) shipped in v0.21.0. Open: the pictures of the sign-in tour still show the English app, and a native speaker outside the project has not read the texts, which is part of the [v1.0.0 acceptance](../releases/v1.0.0/acceptance.md). | v1.0.0 |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
-| M02–03 | An [account page](../releases/v0.22.0/plan.md): what belongs to the person and the device, at `/account`. Built. | v0.22.0 |
-| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Built. The Wise suggestions (v0.23.0) do not compare these amounts yet. | v0.22.0 |
-| N01–05, Q01–04, R01–03 | [Link an expense to a Wise transaction](../releases/v1.3.0/plan.md) from a statement file. Waits for one fact from the operator. | v0.23.0 |
+| N01–05, Q01–04, R01–03 | [Link an expense to a Wise transaction](../releases/v0.23.0/plan.md) from a statement file. Built. To be released without comparing a real statement, by decision of the operator. The first import should be compared with the [accepted columns](../releases/v0.23.0/acceptance.md#what-the-parser-accepts). | v0.23.0 |
 | R04 | Fetch from Wise directly. **Needs an operator decision:** whether the server or the browser may keep a Wise credential at all. | Needs a decision |
 | M04 | A light or dark choice of one's own. Today the app follows the device; the look of a trip belongs to the trip. Not asked for yet. | Unscheduled |
 | M05 | Show the release number next to the build on the account page. An image is built before its version is chosen, so the server would have to be told. | Unscheduled |

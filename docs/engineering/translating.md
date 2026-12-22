@@ -57,4 +57,6 @@ Du, informal and short; "ihr" when the group acts together. Quotes are „so“,
 | invitation, access | Einladung, Zugriff |
 | activity (log), check for updates | Letzte Änderungen, auf Änderungen prüfen; "Aktivität" is only for a plan |
 | exchange rate, trip currency | Wechselkurs, Reisewährung; "Ein USD ist so viele EUR wert" |
+| link, unlink | verknüpfen, Verknüpfung lösen |
+| transaction, statement (Wise) | Transaktion, Kontoauszug |
 | the fairy | die Fee |

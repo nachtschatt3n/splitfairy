@@ -1,6 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBackup, databaseName, manifestName } from '../scripts/backup.js';
@@ -116,4 +117,25 @@ it.skipIf(noFlock)('publishes a standalone rollback-journal database', async () 
   const copy = new DatabaseSync(join(snapshot,databaseName),{readOnly:true});
   try { expect(copy.prepare('SELECT id FROM trips').get()).toEqual({id:'trip'}); }
   finally { copy.close(); }
+});
+
+it.skipIf(noFlock)('fails the whole backup and leaves nothing behind when the database cannot be read',async () => {
+  const earlier = await createBackup(data,root);
+  db.exec('CREATE TABLE filler(value TEXT); PRAGMA wal_checkpoint(TRUNCATE)');
+  const insert = db.prepare('INSERT INTO filler VALUES(?)');
+  for (let i=0;i<200;i++) insert.run('x'.repeat(1000));
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  db.close();
+  const path = join(data,databaseName);
+  const bytes = await readFile(path);
+  bytes.fill(0xff,40*4096,41*4096);
+  await writeFile(path,bytes);
+  try {
+    const run = spawnSync(process.execPath,[resolve('node_modules/tsx/dist/cli.mjs'),'scripts/backup.ts'],
+      {encoding:'utf8',env:{...process.env,DATA_DIR:data,BACKUP_DIR:root}});
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('malformed');
+    expect(run.stdout).not.toContain('Backup complete');
+    expect([join(root,(await readdir(root))[0]),(await readdir(root)).length]).toEqual([earlier,1]);
+  } finally { db = new DatabaseSync(':memory:'); }
 });

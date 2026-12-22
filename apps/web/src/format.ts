@@ -1,5 +1,5 @@
 import {formatCurrency as format} from '../../../packages/domain/src/currency.js';
-import type {PaidCurrency} from '../../../packages/domain/src/model.js';
+import {PAID_CURRENCIES,type PaidCurrency} from '../../../packages/domain/src/model.js';
 import {getLanguage} from './language.js';
 
 /** Everything that is written differently per language: amounts, numbers, dates, times and lists. */
@@ -7,6 +7,9 @@ const german=()=>getLanguage()==='de';
 const locale=()=>german()?'de-DE':'en-GB';
 /** An amount in cents with its currency: €1,234.50 or 1.234,50 €. Only the number for a receipt whose currency nobody has named yet (''). */
 export const formatCurrency=(cents:number,currency:PaidCurrency|''|undefined)=>currency===''?money(cents):format(cents,currency,getLanguage());
+/** An amount in a currency of a bank statement, which can be any: 5.000,00 JPY. Always hundredths, as the statement has them. */
+export const statementAmount=(cents:number,currency:string)=>(PAID_CURRENCIES as readonly string[]).includes(currency)?formatCurrency(cents,currency as PaidCurrency)
+ :new Intl.NumberFormat(locale(),{style:'currency',currency,currencyDisplay:'code',minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
 /** A currency in words: Swiss Franc or Schweizer Franken. */
 export const currencyName=(currency:PaidCurrency)=>new Intl.DisplayNames(locale(),{type:'currency'}).of(currency)??currency;
 /** A plain number, e.g. a rate or a percentage: 0.92 or 0,92. Also for filling in a field, which reads both. */
