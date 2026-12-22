@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 /** The real server in a process of its own, with the heap that Node chooses in the production container of 512 MB.
  *  Run as a program it is that server: it says where it listens and answers any message with its peak memory. */
 import {fork} from 'node:child_process';
@@ -9,12 +10,16 @@ import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath} from 'node:url';
 import type {Trip} from '../../packages/domain/src/model.js';
 
+/** The image's settings for glibc, which decide how much freed memory the server keeps on Linux. */
+const allocator=Object.fromEntries([...readFileSync(new URL('../../Dockerfile',import.meta.url),'utf8').matchAll(/\b(MALLOC_\w+)=(\d+)/g)].map(([,name,value])=>[name,value]));
+if(!Object.keys(allocator).length)throw new Error('No allocator settings in the Dockerfile');
+
 export type Member={trip:string;token:string};
 const file=fileURLToPath(import.meta.url);
 /** `members` accounts with a trip of their own, all with these `people` in one family. */
 export async function limitedServer(members=1,people:Trip['people']=[]){
  const dir=await mkdtemp(join(tmpdir(),'splitfairy-limited-'));let errors='';
- const child=fork(file,[dir,String(members),JSON.stringify(people)],{execArgv:['--max-old-space-size=256','--max-semi-space-size=8','--import','tsx'],env:{...process.env,MallocLargeCache:'0'},silent:true});
+ const child=fork(file,[dir,String(members),JSON.stringify(people)],{execArgv:['--max-old-space-size=256','--max-semi-space-size=8','--import','tsx'],env:{...process.env,...allocator,MallocLargeCache:'0'},silent:true});
  child.stderr!.on('data',part=>{errors+=part;});
  const next=()=>new Promise<any>((resolve,reject)=>{
   const died=()=>reject(new Error('The server died: '+errors.split('\n').find(line=>/FATAL|Error/.test(line))));
