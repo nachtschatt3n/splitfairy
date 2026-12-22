@@ -1,5 +1,9 @@
-# v0.20.0 candidate
+# v0.20.0 candidate: receipt memory, backup signal, statement tests
 
-D01–06 correct camera scans. E01–07 family detail, authorized CSV and printable statements. Validate unassisted mobile workflows.
+Builds on v0.19.0. Gates are in [acceptance](acceptance.md).
 
-Lane D and E builds on v0.19.0. Work began from baf4b8f across parallel branches. Record the actual promotion base after prior acceptance. See [dependencies](../../roadmap/dependencies.md) and [acceptance](acceptance.md).
+- **D13** Preparing a receipt for the model needs a bounded amount of memory, however many large pages it has. The security review of v0.19.0 left this open. What the model receives for ordinary receipts should not change.
+- **F10** The server tells monitoring when the last backup succeeded and whether the latest run failed. Today a failure is only a log line. The signal carries no trip, account or path.
+- **E10** The family statements and the CSV export get more tests: exact cents, agreement with the settlement balances, and what is left out.
+
+**Not in this release.** This version was planned as D01–06 and E01–07. The receipt correction, statements and CSV in it were found already built, so nothing here claims them. The alert itself and the recovery drill are [v0.21.0](../v0.21.0/plan.md). Checks on a physical camera stay open in the [work queue](../../roadmap/backlog.md).

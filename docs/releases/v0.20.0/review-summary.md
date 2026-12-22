@@ -1,3 +1,5 @@
 # Code review pending
 
-Planned reviewer is Grok. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Measure live extraction against the labeled set, then run unassisted real camera, accessibility and statement reconciliation checks.
+No review has taken place. Record the reviewed commit, findings, fixes and what was not checked.
+
+Look first at whether the memory limit holds for eight pages together rather than for one, whether a receipt can now be lost or read differently because of it, and whether the statement tests compare with an independent total or repeat the code's own sum.
