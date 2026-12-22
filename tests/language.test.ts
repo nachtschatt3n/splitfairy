@@ -1,10 +1,11 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
+import {readdirSync,readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {setLanguage} from '../apps/web/src/language.js';
 import {messages} from '../apps/web/src/i18n/messages.js';
 import {errorText,LocalError,storedError} from '../apps/web/src/i18n/errors.js';
-import {ApiError} from '../apps/web/src/api.js';
+import {api,ApiError} from '../apps/web/src/api.js';
 import {t} from '../apps/web/src/i18n/welcome.js';
 import {dateTime,fmt,fmtTime,formatCurrency,list,money,month,number,setDisplay,weekday} from '../apps/web/src/format.js';
 import {AmountRead,cents,expenseCents,parseCents,unclearAmount} from '../apps/web/src/amount.js';
@@ -148,6 +149,8 @@ describe('typed amounts',()=>{
   expect(say('1.234')).toBe('„1.234“ ist nicht eindeutig. Schreib 1234 für 1.234,00 €; Cent haben höchstens zwei Stellen.');
   expect(say('-1,234',parseCents)).toBe('„-1,234“ ist nicht eindeutig. Schreib -1234 für -1.234,00 €; Cent haben höchstens zwei Stellen.');
   for(const value of ['','12,5','1234','abc','1.2.3'])expect(say(value)).toBe('');
+  // Never advice the field would refuse: this one takes no sign.
+  expect(say('-1.234')).toBe('');
  });
  it('keeps the check that several payers add up',()=>{
   setLanguage('de');const families=[{id:'a'},{id:'b'}];
@@ -164,6 +167,21 @@ it('exports the same CSV in both languages',()=>{
  setLanguage('de');expect(csv()).toBe(english);
 });
 
+it('explains every amount field, and only leaves out rates, shares and percentages',()=>{
+ const src='apps/web/src/',other=['rateText','foreignRate','draft.rate'];let fields=0;
+ for(const file of readdirSync(src).filter(f=>f.endsWith('.tsx'))){
+  const text=readFileSync(src+file,'utf8');
+  for(const {index} of text.matchAll(/inputMode="decimal"/g)){
+   const input=text.slice(text.lastIndexOf('<input',index),text.indexOf('/>',index));
+   const value=/value=\{(.+?)\} (?:onChange|readOnly|placeholder|inputMode)/.exec(input)?.[1];
+   if(!value)throw new Error(`${file}: cannot read ${input}`);
+   if(other.includes(value))continue;
+   fields++;expect(text.includes(`<AmountRead value={${value}} `),`${file}: ${value} has no AmountRead`).toBe(true);
+  }
+ }
+ expect(fields).toBe(10);
+});
+
 describe('errors',()=>{
  const refused=new ApiError('Up to 12 photos each',400,false,'PHOTOS_LIMIT',{max:12});
  it('shows English exactly as the error says it',()=>{
@@ -176,11 +194,20 @@ describe('errors',()=>{
   expect(errorText(new LocalError('TRIP_READ_ONLY'))).toBe('Diese Reise kannst du nur ansehen.');
   expect(errorText(new CodedError('SETTLE_FIRST',{open:1}))).toContain('1 Rückzahlung ist noch offen');
  });
+ it('says that the server cannot be reached only when a request failed, and hides a fault of the app',async()=>{
+  vi.stubGlobal('fetch',async()=>{throw new TypeError('Failed to fetch');});const lost=await api.me().catch(e=>e);
+  vi.stubGlobal('fetch',async()=>{throw new DOMException('The operation timed out.','TimeoutError');});const slow=await api.me().catch(e=>e);
+  const fault=new TypeError("Cannot read properties of undefined (reading 'x')");
+  expect(lost).toBeInstanceOf(TypeError);expect([lost,slow,fault].map(e=>errorText(e,'Failed'))).toEqual(['Failed to fetch','The operation timed out.',fault.message]);
+  setLanguage('de');
+  for(const e of [lost,slow,storedError(lost)])expect(errorText(e,'Ging nicht')).toBe('Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.');
+  expect(errorText(fault,'Ging nicht')).toBe('Ging nicht');expect(errorText(fault)).toBe(fault.message);
+ });
  it('recognises old texts without a code, and never hides one it does not know',()=>{
   setLanguage('de');
   expect(errorText('Extraction failed. Retry or enter the receipt manually.')).toMatch(/^Der Beleg konnte nicht gelesen werden/);
   expect(errorText({error:'Trip is archived'})).toBe('Die Reise ist archiviert.');
   expect(errorText(new ApiError('Something new',400,false,'NEW_CODE'),'x')).toBe('Something new');expect(errorText(new ApiError('Up to 9 photos each',400,false,'PHOTOS_LIMIT'))).toBe('Up to 9 photos each');
-  expect(errorText(new TypeError('Failed to fetch'))).toMatch(/nicht erreichbar/);expect(errorText(null,'Ging nicht')).toBe('Ging nicht');
+  expect(errorText(null,'Ging nicht')).toBe('Ging nicht');
  });
 });

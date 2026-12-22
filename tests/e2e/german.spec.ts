@@ -55,7 +55,7 @@ test.describe('on a German device',()=>{
 
   await summary.getByRole('button',{name:'Ausgabe hinzufügen'}).click();
   await form.getByLabel('Bezahlt in').selectOption('USD');await amount.fill('50,00');await form.getByLabel('Wofür war das?').fill('Mietwagen');
-  await form.getByLabel('Bezahlt von').selectOption({label:'Ahorn'});await expect(form.getByLabel('So viele EUR ist ein USD wert')).toHaveValue('0,9');
+  await form.getByLabel('Bezahlt von').selectOption({label:'Ahorn'});await expect(form.getByLabel('Ein USD ist so viele EUR wert')).toHaveValue('0,9');
   await expect.poll(async()=>plain(await form.innerText())).toContain('zählt in den Salden der Reise als 45,00 €');
   await form.getByRole('button',{name:'Ausgabe speichern'}).click();await expect(form).toHaveCount(0);
   await expect.poll(async()=>plain(await summary.innerText())).toContain('1.279,56 €');

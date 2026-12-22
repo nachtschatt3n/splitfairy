@@ -1,7 +1,7 @@
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import type {Language} from '../../../packages/domain/src/language.js';
-import {LOCAL_ERRORS} from './i18n/errors.js';
+import {LOCAL_ERRORS,unreachable} from './i18n/errors.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
 /** `code` and `params` are what a refusal is translated by (i18n/errors.ts). */
@@ -12,7 +12,7 @@ let account='';
 export function bindAccount(id:string){account=id;}
 async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Promise<T>{
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
- const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}});
+ const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}}).catch(error=>{throw unreachable(error);});
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  if(response.status===204)return undefined as T;
  const result=await response.json().catch(()=>{throw unreadable();});

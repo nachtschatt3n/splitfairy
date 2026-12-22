@@ -3,8 +3,10 @@ import {sameExpenseSplit,type Command,type Expense,type Trip} from '../../../pac
 import {fmt,fmtTime,number,weightLabel} from './common.js';
 import {formatCurrency} from './currency.js';
 import {t as common} from './i18n/common.js';
+import {t as spend} from './i18n/expenses.js';
 import {t} from './i18n/conflicts.js';
 import {restoredId,sameOrigin} from './restored.js';
+import {describeSplit} from './split.js';
 
 /** One field of an item as people read it. Every field that can be edited has a row, so no difference goes unseen. */
 export type Row=[label:string,text:string];
@@ -64,6 +66,28 @@ export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
    ['foreignRate',t.exchangeRate,v.foreignRate?number(v.foreignRate):t.notSet],['archived',t.archive,yes(v.archived)],['reminders',t.reminders,yes(v.reminders)],
   ] as [string,string,string][]).filter(([key])=>key in v).map(([,label,text])=>[label,text]);
  }
+}
+
+/** What each person or family carries of one item, or nothing where that cannot be worked out. */
+function itemShares(line:Expense['lines'][number],trip:Trip,amount:(cents:unknown)=>string){
+ try{
+  const rows=allocateExpense({total:line.amount,payers:[{familyId:'-',amount:line.amount}],splits:line.splits},trip.people);
+  return rows.map(a=>`${a.personId?name(trip.people,a.personId):name(trip.families,a.familyId)} ${amount(a.amount)}`).join(', ');
+ }catch{return t.unknownShares;}
+}
+/** Everything a queued expense says, by the name of its field. Amounts are in the trip's currency unless they were paid in another. */
+export function describeExpense(v:any,trip:Trip):Record<string,Row>{
+ const amount=(cents:unknown,currency=trip.currency)=>Number.isSafeInteger(cents)?formatCurrency(cents as number,currency):'';
+ const items:Expense['lines']=v.lines??[];
+ return {
+  title:[t.title,v.title??''],date:[t.day,fmt(v.date??'')],category:[spend.category,word(spend.categories,v.category)],total:[t.total,amount(v.total)],
+  entryCurrency:[spend.paidIn,v.entryCurrency??trip.currency??'EUR'],entryTotal:[t.paidAmount,v.entryCurrency?amount(v.entryTotal,v.entryCurrency):amount(v.total)],entryRate:[t.exchangeRate,v.entryRate?number(v.entryRate):''],
+  payers:[spend.paidBy,lines((v.payers??[]).map((p:any)=>`${name(trip.families,p.familyId)} ${amount(p.amount)}`))],
+  lines:[t.items,lines(items.map(line=>`${line.label} ${amount(line.amount)} · ${describeSplit(trip,{...v,lines:[line]})} · ${itemShares(line,trip,amount)}`))],
+  notes:[t.notes,v.notes??''],
+  receiptIds:[t.receipts,(v.receiptIds??[]).map((id:string)=>{const r=trip.receipts.find(r=>r.id===id);return r?[r.merchant||spend.receiptPhoto,r.total==null?'':formatCurrency(r.total,r.currency??trip.currency)].filter(Boolean).join(' '):t.gone;}).join(', ')],
+  status:[t.status,word(t.statuses,v.status)],
+ };
 }
 
 /** Links to things removed meanwhile cannot be saved. The server drops them from its own items the same way. */

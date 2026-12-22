@@ -90,7 +90,8 @@ test.describe('on an English device',()=>{
   const state=await serve(page,[{...andrea,isNew:true} as User,ben]);
   await page.goto('/');await signIn(page,andrea.email);
   const sheet=page.getByRole('dialog');
-  await expect(sheet.getByLabel('Language')).toHaveValue('en');await sheet.getByLabel('Language').selectOption('de');
+  await expect(sheet.getByLabel('Language')).toHaveValue('en');await expect(sheet.getByText('For the app and the emails you get.')).toBeVisible();
+  await sheet.getByLabel('Language').selectOption('');await expect(sheet.getByText('Emails come in English until you choose a language here.')).toBeVisible();await sheet.getByLabel('Language').selectOption('de');
   // Nothing changes until it is saved.
   await expect(sheet.getByRole('heading')).toHaveText('What should we call you?');
   await sheet.getByRole('button',{name:'Continue'}).click();

@@ -16,6 +16,8 @@ export const LOCAL_ERRORS={
  TRIP_READ_ONLY:'This trip is read-only.',
  COMPARE_FIRST:'This item changed. Compare it with the server first.',
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
+ /** Only the German text is shown: English keeps the browser's own words (see `unreachable`). */
+ UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
 } as const;
 export type LocalErrorCode=keyof typeof LOCAL_ERRORS;
 /** An error of the app itself: English `message`, translated by its code like a server error. */
@@ -35,6 +37,7 @@ const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  TRIP_READ_ONLY:'Diese Reise kannst du nur ansehen.',
  COMPARE_FIRST:'Dieser Eintrag wurde geändert. Vergleiche ihn zuerst mit dem Stand auf dem Server.',
  SYNC_BEFORE_DISABLING:'Synchronisiere erst alle Änderungen, bevor du den Offline-Zugriff ausschaltest.',
+ UNREACHABLE:'Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.',
 };
 const DE:German<typeof ERRORS>={
  SIGN_IN_REQUIRED:'Bitte melde dich an.',
@@ -52,7 +55,7 @@ const DE:German<typeof ERRORS>={
  TOKENS_LIMIT:({max})=>`Du kannst höchstens ${max} Zugriffstoken haben. Widerrufe zuerst eines.`,
  TOKEN_NOT_FOUND:'Dieses Zugriffstoken gibt es nicht.',
  INVALID_INPUT:'Eine Angabe stimmt nicht. Prüfe deine Eingabe.',
- RATE_LIMITED:'Zu viele Versuche. Warte ein paar Minuten und versuch es noch einmal.',
+ RATE_LIMITED:'Zu viele Versuche. Bitte warte eine Weile und versuch es dann noch einmal.',
  TOO_LARGE:'Das ist zu groß zum Hochladen.',
  INTERNAL:'Auf dem Server ist etwas schiefgegangen. Bitte versuch es noch einmal.',
  NOT_FOUND:'Nicht gefunden.',
@@ -68,7 +71,7 @@ const DE:German<typeof ERRORS>={
  TRIP_CURRENCY_UNSUPPORTED:'Diese Reisewährung wird nicht unterstützt.',
  CURRENCY_UNSUPPORTED:'Diese Währung wird nicht unterstützt.',
  TRIP_CURRENCY_FIXED:'Die Währung der Reise lässt sich nicht ändern.',
- TRIP_DATES_INVALID:'Der letzte Tag darf nicht vor dem ersten liegen, und beide Daten müssen gültig sein.',
+ TRIP_DATES_INVALID:'Der letzte Tag darf nicht vor dem ersten liegen, und beide Tage müssen gültig sein.',
  TRIP_TOO_LONG:'Eine Reise kann höchstens 366 Tage dauern.',
  NAME_REQUIRED:'Bitte gib einen Namen ein.',
  THEME_UNKNOWN:'Dieses Aussehen gibt es nicht.',
@@ -99,14 +102,14 @@ const DE:German<typeof ERRORS>={
  RECEIPT_NOT_DISMISSIBLE:'Dieser Beleg kann nicht verworfen werden.',
  RECEIPTS_SAME:'Wähle verschiedene Belege.',
  RECEIPT_BEING_READ:'Ein Beleg wird gerade gelesen. Versuch es gleich noch einmal.',
- RECEIPT_NOT_IN_INBOX:'Nur Belege im Eingang lassen sich zusammenfügen.',
+ RECEIPT_NOT_IN_INBOX:'Nur neue Belege lassen sich zusammenfügen.',
  RECEIPTS_CHANGED:'Die Belege haben sich geändert. Versuch es noch einmal.',
  RECEIPT_PAGES_LIMIT:({max})=>`Ein Beleg kann höchstens ${max} Fotos haben.`,
  RECEIPT_PAGE_MISSING:'Eine Seite des Belegs fehlt.',
  RECEIPT_PAGE_UNKNOWN:'Diese Seite gibt es nicht.',
  RECEIPT_PAGES_CHANGED:'Die Seiten des Belegs haben sich geändert.',
  RECEIPT_PAGES_EXIST:'Die Seiten des Belegs gibt es schon.',
- EXPENSE_NOT_DRAFT:'Gebuchte und stornierte Ausgaben können kein Entwurf mehr werden.',
+ EXPENSE_NOT_DRAFT:'Eingetragene und stornierte Ausgaben können kein Entwurf mehr werden.',
  EXPENSE_NEW_VOID:'Eine neue Ausgabe kann nicht storniert sein.',
  FOREIGN_CURRENCY_SAME:'Ein Fremdbetrag braucht eine andere Währung als die der Reise.',
  FOREIGN_ENTRY_CLOSED:({currency})=>`Diese Reise nimmt keine Beträge in ${currency} an: Es ist kein Wechselkurs hinterlegt. Ein Organisator kann ihn in den Reiseeinstellungen eintragen.`,
@@ -116,10 +119,10 @@ const DE:German<typeof ERRORS>={
  PAYERS_MISMATCH:'Die bezahlten Beträge ergeben nicht die Summe.',
  HISTORY_UNVERIFIED:'Lass die früheren Anteile von einem Organisator prüfen, bevor du diese Ausgabe änderst.',
  STATUS_ONLY:'Beim Stornieren oder Wiederherstellen dürfen sich Betrag, Zahler und Aufteilung nicht ändern.',
- PARTICIPANTS_CHANGED:'Beim Programmpunkt machen inzwischen andere mit. Prüfe die Aufteilung noch einmal.',
+ PARTICIPANTS_CHANGED:'Beim Programmpunkt sind inzwischen andere dabei. Prüfe die Aufteilung noch einmal.',
  WEIGHTS_MISMATCH:'Die Anteile passen nicht zum Programmpunkt.',
  COVERING_FAMILY_UNKNOWN:'Die Familie, die übernimmt, gibt es nicht mehr.',
- AMOUNT_REQUIRED:'Eine Ausgabe braucht einen Betrag, bevor sie gebucht werden kann.',
+ AMOUNT_REQUIRED:'Eine Ausgabe braucht einen Betrag, bevor sie eingetragen werden kann.',
  LINES_MISMATCH:'Die Positionen ergeben nicht die Summe des Belegs.',
  ITEM_SPLIT_MISMATCH:'Die Aufteilung passt nicht zur Position.',
  RECEIPT_LINK_FIXED:'Belege können nicht zu einer anderen Ausgabe verschoben werden.',
@@ -136,7 +139,7 @@ const DE:German<typeof ERRORS>={
  FAMILY_IN_USE:'Diese Familie wird noch verwendet.',
  PERSON_IN_USE:'Diese Person wird noch verwendet.',
  PERSON_IN_EVENTS:'Nimm diese Person zuerst aus den Programmpunkten.',
- PERSON_IN_TRAVEL:'Nimm diese Person zuerst aus den Fahrten und Flügen.',
+ PERSON_IN_TRAVEL:'Nimm diese Person zuerst aus den Strecken.',
  PERSON_IN_STAYS:'Nimm diese Person zuerst aus den Unterkünften.',
  TRANSPORT_IN_USE:'Dieses Auto oder dieser Flug wird noch für eine Strecke gebraucht.',
  EVENT_HAS_EXPENSE:'Zu diesem Programmpunkt gehört eine Ausgabe.',
@@ -145,8 +148,8 @@ const DE:German<typeof ERRORS>={
  PARTICIPANT_UNKNOWN:'Eine der Personen gibt es nicht mehr.',
  TRANSPORT_UNKNOWN:'Dieses Auto oder diesen Flug gibt es nicht mehr.',
  GUEST_UNKNOWN:'Einen der Gäste gibt es nicht mehr.',
- ARRIVAL_FAMILY_UNKNOWN:'Eine Familie bei den Ankünften gibt es nicht mehr.',
- ARRIVAL_PERSON_UNKNOWN:'Eine Person bei den Ankünften gibt es nicht mehr.',
+ ARRIVAL_FAMILY_UNKNOWN:'Eine Familie bei den Anreisen gibt es nicht mehr.',
+ ARRIVAL_PERSON_UNKNOWN:'Eine Person bei den Anreisen gibt es nicht mehr.',
  BOOKING_CHANGED:'Die Buchungskosten wurden geändert.',
  BOOKING_LINK:'Die Verknüpfung mit den Buchungskosten ist ungültig.',
  BOOKING_UNKNOWN:'Diese Buchungskosten gibt es nicht mehr.',
@@ -160,10 +163,10 @@ const DE:German<typeof ERRORS>={
  FOREIGN_SIGN:'Fremdbetrag und Summe müssen beide eine Ausgabe oder beide eine Erstattung sein.',
  FOREIGN_MISMATCH:'Der umgerechnete Betrag passt nicht zur Summe.',
  ARRIVAL_WHO:'Wähle eine Familie oder eine Person.',
- ARRIVAL_ORDER:'Die Abreise muss nach der Ankunft liegen.',
+ ARRIVAL_ORDER:'Die Abreise muss nach der Anreise liegen.',
  STAY_DATES:'Der Check-out darf nicht vor der ersten Nacht liegen.',
  FLIGHT_NUMBER:'Gib die Flugnummer so ein: LH 1172.',
- LEG_ORDER:'Die Ankunft muss nach der Abfahrt liegen.',
+ LEG_ORDER:'Die Ankunft muss nach dem Start liegen.',
  SPLIT_INVALID:'Die Aufteilung ist ungültig.',
  SPLIT_WEIGHTS:'Die Anteile sind ungültig.',
  SPLIT_NO_WEIGHT:'Mindestens eine Person braucht einen Anteil.',
@@ -172,16 +175,16 @@ const DE:German<typeof ERRORS>={
  FIXED_AMOUNT:'Ein fester Betrag ist ungültig.',
  FIXED_EXCEEDS:'Die festen Beträge sind höher als die Summe.',
  FAMILIES_INVALID:'Die Familien der Reise sind ungültig.',
- LEDGER_AMOUNT:'Ein gebuchter Betrag ist ungültig.',
+ LEDGER_AMOUNT:'Ein eingetragener Betrag ist ungültig.',
  LEDGER_ALLOCATIONS:'Die Anteile einer Ausgabe sind ungültig.',
  LEDGER_UNBALANCED:'Eine Ausgabe geht nicht auf.',
  PAYMENT_INVALID:'Eine Rückzahlung ist ungültig.',
  BALANCES_UNBALANCED:'Die Salden gehen nicht auf.',
 };
-const UNREACHABLE='Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.';
-
 /** Texts without a code: stored by an older version, or on the server (a receipt's `error`). */
 const codeOf=new Map<string|null,string>([...Object.entries(ERRORS),...Object.entries(LOCAL_ERRORS)].reverse().map(([code,text])=>[typeof text==='string'?text:null,code]));
+/** Marks a request that did not get through. The browser's error stays the same one, message included; a timeout is known by its name. */
+export const unreachable=(error:unknown)=>error instanceof TypeError?Object.assign(error,{code:'UNREACHABLE' satisfies LocalErrorCode}):error;
 type Coded={message?:string;error?:string;code?:unknown;params?:unknown};
 const german=(code:unknown,params:unknown):string|undefined=>{
  const text=typeof code!=='string'?undefined:isErrorCode(code)?DE[code]:Object.hasOwn(LOCAL_DE,code)?LOCAL_DE[code as LocalErrorCode]:undefined;
@@ -190,7 +193,7 @@ const german=(code:unknown,params:unknown):string|undefined=>{
 /**
  * What to tell someone about an error: a caught one, one stored with a queued change, or its bare text.
  * English is exactly the error's own text, or `fallback` for something that is not an error. German goes
- * by code; a text nobody translated is shown as it is rather than hidden.
+ * by code; a text nobody translated is shown as it is rather than hidden, except a fault in the app's own code.
  */
 export function errorText(error:unknown,fallback=''):string{
  const from:Coded=typeof error==='string'?{message:error}:error&&typeof error==='object'?error as Coded:{};
@@ -198,8 +201,9 @@ export function errorText(error:unknown,fallback=''):string{
  if(getLanguage()==='en')return text??fallback;
  const known=german(from.code,from.params)??german(codeOf.get(text??''),undefined);
  if(known)return known;
- // What the browser says when a request does not get through is technical, and in the browser's language.
- if(error instanceof Error&&(error instanceof TypeError||error.name==='TimeoutError'||error.name==='AbortError'))return UNREACHABLE;
+ if(error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError'))return LOCAL_DE.UNREACHABLE;
+ // A fault in the app itself is technical, and in the browser's language.
+ if(error instanceof TypeError)return fallback||error.message;
  return text??fallback;
 }
 /** What to keep with a queued change so it can be shown in any language later. */

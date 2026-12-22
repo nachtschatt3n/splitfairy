@@ -80,7 +80,7 @@ export function NameSheet({user,first,onSaved,onClose}:{user:User;first:boolean;
    <label>{t.name.label}<input value={name} onChange={e=>setName(e.target.value)} autoFocus required/></label>
    <p className="helper">{t.name.helper}{first&&` ${t.name.later}`}</p>
    <label>{t.name.language}<select value={language} onChange={e=>setLanguage(e.target.value as Language|'')}><option value="">{t.name.device(LANGUAGE_NAMES[deviceLanguage()])}</option>{LANGUAGES.map(l=><option key={l} value={l} lang={l}>{LANGUAGE_NAMES[l]}</option>)}</select></label>
-   <p className="helper">{t.name.languageHelper}</p>
+   <p className="helper">{language?t.name.languageHelper:t.name.deviceHelper}</p>
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit">{first?<>{t.name.continue} <ArrowRight size={17}/></>:t.name.save}</Button>
   </form>

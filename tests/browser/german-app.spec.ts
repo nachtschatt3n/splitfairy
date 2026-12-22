@@ -32,7 +32,7 @@ test('Today and the balances speak German and fit a small phone',async({page})=>
  await expect(page.getByRole('navigation',{name:'Bereiche der Reise'}).getByRole('button')).toHaveText(['Heute','Plan','Listen','Ausgaben','Abrechnen','Personen']);
  await fits(page);
  await page.getByRole('navigation').getByRole('button',{name:'Abrechnen'}).click();
- await expect(page.getByRole('button',{name:'Zahlung von Familie Berg an Familie Sonnenschein als bezahlt eintragen'})).toHaveText('Bezahlt');
+ await expect(page.getByRole('button',{name:'Zahlung von Familie Berg an Familie Sonnenschein als bezahlt eintragen'})).toHaveText('Als bezahlt eintragen');
  await expect(page.locator('.overdue-badge')).toHaveText('3 Tage überfällig');await expect(page.locator('.balance-row small')).toHaveText(['bekommt','schuldet']);
  await fits(page);
  await page.getByRole('button',{name:'Neu'}).click();await page.getByRole('button',{name:'Beleg scannen'}).click();
@@ -48,8 +48,8 @@ test('people, access and the trip settings speak German; a rate typed with a com
  await page.getByRole('button',{name:'Token erstellen'}).click();await expect(page.getByText('Kopiere dein neues Zugriffstoken jetzt')).toBeVisible();
  expect(sent.at(-1)).toEqual({path:'/me/tokens',body:{name:'Assistent'}});await expect(page.locator('.snippet').first()).toHaveText(/^export SPLITFAIRY_PAT=…  # das Token von oben\nclaude mcp add --transport http splitfairy \S+\/mcp \\\n  --header "Authorization: Bearer \$SPLITFAIRY_PAT"$/);
  await page.getByRole('button',{name:'Reise bearbeiten'}).click();
- const rate=page.getByLabel('Ein USD ist so viel EUR wert');await expect(rate).toHaveAttribute('placeholder','0,92');await fits(page);
- await rate.fill('viel');await page.getByRole('button',{name:'Kurs speichern'}).click();await expect(page.getByRole('alert')).toHaveText('Gib ein, wie viel EUR ein USD wert ist, zum Beispiel 0,92.');
+ const rate=page.getByLabel('Ein USD ist so viele EUR wert');await expect(rate).toHaveAttribute('placeholder','0,92');await fits(page);
+ await rate.fill('viel');await page.getByRole('button',{name:'Kurs speichern'}).click();await expect(page.getByRole('alert')).toHaveText('Gib ein, wie viele EUR ein USD wert ist, zum Beispiel 0,92.');
  await rate.fill('0,91');await page.getByRole('button',{name:'Kurs speichern'}).click();
  await expect.poll(()=>sent.at(-1)?.body.value).toEqual({foreignRate:.91});
 });

@@ -844,3 +844,23 @@ test('refused changes are explained in German and fit a small phone',async({page
  const asked=answer(page,true);await stay.getByRole('button',{name:'Meine Version speichern'}).click();
  await expect.poll(()=>world.get().stays![0].name).toBe('Casa am Meer');expect(asked).toEqual(['Die aktuellen Angaben durch deine Version ersetzen, auch die Änderungen anderer Mitglieder?']);
 });
+
+test('a refused expense is described in German words on a small phone',async({page,world})=>{
+ const {other,parked,get}=world;
+ other('trip',{foreignRate:.92},get().version);
+ other('event',{id:'trip',title:'Bootsfahrt',date:'2026-05-02',kind:'activity',participants:[{id:'alex',weight:1},{id:'jordan',weight:1}]});
+ other('expense',ride({version:0}));
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ await world.queue('expense',ride({title:'Taxi zum Hafen',total:4600,entryTotal:5000,payers:[{familyId:'cedar',amount:4600}],lines:[{id:'l',label:'Taxi',amount:4600,splits:[{amount:4600,eventId:null,mode:'exact',weights:[],fixed:[],personFixed:[{personId:'alex',amount:1600},{personId:'jordan',amount:3000}]}]}]}),1);
+ other('expense',ride({notes:'Nachttarif'}),1);
+ await world.online();await expect(parked).toContainText('Ausgabe: Jemand anderes hat inzwischen auch etwas geändert');
+ await parked.getByText('Meine Änderung ansehen').click();
+ const words=(await parked.locator('details',{hasText:'Meine Änderung ansehen'}).locator('pre').innerText()).replace(/[\u00a0\u202f]/g,' ');
+ for(const line of ['Titel: Taxi zum Hafen','Kategorie: Transport','Summe: 46,00 €','Bezahlt von: Cedar 46,00 €','Positionen: Taxi 46,00 € · genaue Beträge · 2 Personen · Alex 16,00 €, Jordan 30,00 €','Status: Eingetragen','Bezahlter Betrag: 50,00 $','Wechselkurs: 0,92'])expect(words.split('\n')).toContain(line);
+ await parked.getByText('Ausgabe vergleichen und neu senden').click();
+ for(const field of ['Notizen geändert','Zahler geändert','Positionen geändert','Bezahlter Betrag geändert'])await parked.getByText(field).click();
+ await expect(parked).toContainText('Taxi 92,00 € · für Bootsfahrt · Alex 46,00 €, Jordan 46,00 €');
+ expect(await parked.innerText()).not.toMatch(/[{}"]|familyId|4600/);
+ expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p,pre')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+});

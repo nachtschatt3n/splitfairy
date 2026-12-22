@@ -26,7 +26,7 @@ export const t=messages({
  none:'Für diese Familie gibt es keine Ausgaben oder Rückzahlungen.',
  unavailable:'Die Abrechnungen sind erst wieder da, wenn die Salden aufgehen.',
  reports:'Abrechnungen',
- download:'Alle Buchungen als CSV',
+ download:'Alle Ausgaben und Rückzahlungen als CSV',
  family:'Familienabrechnung',
  print:'Familienabrechnung drucken',
 });

@@ -1,8 +1,8 @@
 import {messages,plural} from './messages.js';
 
 /** What an activity record says in German. The stored text is "<action> <entity>" in English. */
-const WHAT:Record<string,string>={family:'eine Familie',person:'eine Person',event:'einen Programmpunkt',shopping:'einen Einkauf',gear:'etwas zum Packen',transport:'ein Auto oder einen Flug',photo:'ein Foto',file:'eine Datei',stay:'eine Unterkunft',leg:'eine Fahrt',expense:'eine Ausgabe',payment:'eine Rückzahlung',trip:'die Reise',receipt:'einen Beleg'};
-const DID:Record<string,(what:string)=>string>={add:x=>`hat ${x} hinzugefügt`,save:x=>`hat ${x} gespeichert`,delete:x=>`hat ${x} entfernt`,retry:x=>`hat ${x} noch einmal lesen lassen`,manual:x=>`hat ${x} zum Eintragen von Hand geöffnet`,dismiss:x=>`hat ${x} verworfen`};
+const WHAT:Record<string,string>={family:'eine Familie',person:'eine Person',event:'einen Programmpunkt',shopping:'einen Einkauf',gear:'etwas zum Packen',transport:'ein Auto oder einen Flug',photo:'ein Foto',file:'eine Datei',stay:'eine Unterkunft',leg:'eine Strecke',expense:'eine Ausgabe',payment:'eine Rückzahlung',trip:'die Reise',receipt:'einen Beleg'};
+const DID:Record<string,(what:string)=>string>={add:x=>`hat ${x} hinzugefügt`,save:x=>`hat ${x} geändert`,delete:x=>`hat ${x} entfernt`,retry:x=>`hat ${x} noch einmal lesen lassen`,manual:x=>`hat ${x} zum Eintragen von Hand geöffnet`,dismiss:x=>`hat ${x} verworfen`};
 const NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
 const VERBS:Record<string,string>={add:'added',save:'updated',delete:'removed',retry:'retried',manual:'opened for manual review',dismiss:'discarded'};
 
@@ -195,7 +195,7 @@ export const t=messages({
  grabbed:(family,item)=>`${family??'Jemand'} hat ${item} besorgt`,
  combined:n=>`${n} Fotos zu einem Beleg zusammengefügt. Die Fee liest ihn noch einmal.`,
  couldNotCombine:'Die Belege konnten nicht zusammengefügt werden',
- receiptAction:{retry:'Der Beleg wird noch einmal gelesen.',manual:'Gib die Positionen und die Summe vom Beleg ein.',dismiss:'Beleg aus dem Eingang entfernt.'},
+ receiptAction:{retry:'Der Beleg wird noch einmal gelesen.',manual:'Gib die Positionen und die Summe vom Beleg ein.',dismiss:'Beleg verworfen.'},
  couldNotUpdateReceipt:'Der Beleg konnte nicht geändert werden',
  couldNotCreateTrip:'Die Reise konnte nicht angelegt werden',
  invitationSent:'Einladung gesendet. Erst wenn sie angenommen ist, lässt sich die Reise öffnen.',
@@ -243,7 +243,7 @@ export const t=messages({
  },
  choices:{
   expense:['Ausgabe eintragen','Halte fest, was du bezahlt hast'],scan:['Beleg scannen','Die Fee liest ihn zuerst'],event:['Essen oder Aktivität planen','Trag es in den Tagesplan ein'],
-  leg:['Fahrt hinzufügen','Mit dem Flugzeug oder dem Auto'],stay:['Unterkunft hinzufügen','Wo ihr schlaft und was es kostet'],shopping:['Auf die Einkaufsliste','Lebensmittel und was sonst fehlt'],
+  leg:['Strecke hinzufügen','Mit dem Flugzeug oder dem Auto'],stay:['Unterkunft hinzufügen','Wo ihr schlaft und was es kostet'],shopping:['Auf die Einkaufsliste','Lebensmittel und was sonst fehlt'],
  },
  today:{
   overdue:n=>`Abrechnen: seit ${n} ${plural.de(n,'Tag','Tagen')} überfällig`,
@@ -277,22 +277,22 @@ export const t=messages({
   stillOpen:(trip,end,n)=>`${trip}: Die Reise endete am ${end}, und ${n} ${plural.de(n,'Rückzahlung ist','Rückzahlungen sind')} noch offen.`,
   remindersPaused:'Die wöchentlichen Erinnerungen sind ausgeschaltet.',
   remindersWeekly:'Familien, die noch etwas schulden, bekommen jede Woche eine Erinnerung per E-Mail, bis alles ausgeglichen ist.',
-  recordEach:'Trag jede Zahlung unten ein, sobald sie gemacht ist.',
+  recordEach:'Trag jede Zahlung unten ein, sobald das Geld überwiesen oder übergeben ist.',
   fairWay:'Fair nach Hause',
   incomplete:'Noch nicht vollständig',ready:'Bereit zum Abrechnen',
-  incompleteHint:'Klärt offene Änderungen und Belege und verbindet euch, bevor ihr abrechnet.',
+  incompleteHint:'Klärt offene Änderungen und Belege und geht wieder online, bevor ihr abrechnet.',
   fewest:'So braucht eure Gruppe die wenigsten Überweisungen.',
   simplified:'Diese Zahlungen vereinfachen die Salden; bei so vielen Familien geht es vielleicht mit noch weniger.',
   who:'Wer zahlt an wen',copy:'Kopieren',
   paysTo:to=>`zahlt an ${to}`,
-  markPaid:'Bezahlt',
+  markPaid:'Als bezahlt eintragen',
   markLabel:(from,to)=>`Zahlung von ${from} an ${to} als bezahlt eintragen`,
   provisional:'Vorläufige Salden',nothing:'Nichts abzurechnen',
   mayBeMissing:'Einige Einträge können noch fehlen.',even:'Zurzeit sind alle Familien ausgeglichen.',
   families:'Salden der Familien',
   state:{owed:'bekommt',owes:'schuldet',provisional:'hat einen vorläufigen Saldo',settled:'ist ausgeglichen'},
   addFamilies:'Füge eure Familien hinzu',addFamiliesHint:'Hier stehen dann die Salden der Familien.',
-  alreadyPaid:'Schon etwas bezahlt?',record:'Rückzahlung eintragen',
+  alreadyPaid:'Schon jemandem Geld zurückgezahlt?',record:'Rückzahlung eintragen',
   from:'Von',to:'An',chooseFamily:'Familie wählen',
   amountIn:currency=>`Betrag in ${currency}`,
   recordPayment:'Zahlung eintragen',

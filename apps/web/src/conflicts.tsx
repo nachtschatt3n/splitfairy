@@ -2,7 +2,8 @@ import {errorText} from './i18n/errors.js';
 import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {expenseSchema,type Command,type Trip,type TripView} from '../../../packages/domain/src/model.js';
-import {describeItem,differences,propose} from './compare.js';
+import {describeExpense,describeItem,differences,propose} from './compare.js';
+import {getLanguage} from './language.js';
 import {discardRefused,replaceRefused,retryRefused,trusted,type Pending} from './offline.js';
 import {formatCurrency} from './currency.js';
 import {uid} from './common.js';
@@ -17,6 +18,13 @@ function readOnly({entity}:Command,{role,trip}:TripView):string|null{
  return null;
 }
 
+/** The words of a refused expense. English still shows the stored record (docs/roadmap/backlog.md). */
+const readable=()=>getLanguage()==='de';
+function wholeExpense(value:unknown,trip:Trip):string{
+ const {entryCurrency,entryTotal,entryRate,...rest}=describeExpense(value??{},trip),paid=(value as {entryCurrency?:string}|null)?.entryCurrency?[entryTotal,entryRate]:[];
+ return [...Object.values(rest),...paid].filter(([,text])=>text).map(([label,text])=>`${label}: ${text.includes('\n')?'\n':''}${text}`).join('\n');
+}
+
 /** A queued change the server refused. `server` is the last copy the server sent; `shown` also has local edits. */
 export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server:TripView;shown:Trip;refresh:()=>void}){
  const {command,state}=entry,conflict=state==='conflict',locked=readOnly(command,server);
@@ -26,7 +34,7 @@ export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server
  return <div className="conflict">
   <strong>{conflict?t.clashed(command.entity):t.refused(command.entity)}</strong><span>{errorText(entry)}</span>
   {locked?<p>{locked}</p>:posted?<ReviewExpense command={command} trip={server.trip} refresh={refresh}/>:conflict&&<ReviewItem entry={entry} trip={server.trip} refresh={refresh}/>}
-  <details><summary>{t.reviewMine}</summary><pre>{command.entity==='expense'?JSON.stringify(command.value,null,2)
+  <details><summary>{t.reviewMine}</summary><pre>{command.entity==='expense'?readable()?wholeExpense(command.value,shown):JSON.stringify(command.value,null,2)
    :command.action==='delete'?t.removeThis(command.entity)
    :describeItem(command.entity,command.value,shown).filter(([,text])=>text).map(([label,text])=>`${label}: ${text}`).join('\n')}</pre></details>
   {/* The item is past the version this change expects, or gone, so sending it again unchanged would only be refused again. */}
@@ -117,8 +125,14 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
    return before===after?null:<p key={person.id}>{t.share(person.name,money(before),money(after))}</p>;
   })}
   {current&&(['date','category','notes','receiptIds','payers','lines','status','entryCurrency','entryTotal','entryRate'] as const).map(field=>{
-   const before=JSON.stringify(current[field],null,2),after=JSON.stringify(next[field],null,2);
-   return before===after?null:<details key={field}><summary>{t.changed[field]}</summary>
+   let before=JSON.stringify(current[field],null,2),after=JSON.stringify(next[field],null,2);
+   if(before===after)return null;
+   if(readable()){
+    before=describeExpense(current,trip)[field][1]||t.nothing;after=describeExpense(next,trip)[field][1]||t.nothing;
+    // The split also stores the version of its plan. Nothing people can read about it, or pay, has changed then.
+    if(field==='lines'&&before===after)return null;
+   }
+   return <details key={field}><summary>{t.changed[field]}</summary>
     <p>{t.onServerNow}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{before}</pre>
     <p>{t.proposed}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{after}</pre></details>;
   })}

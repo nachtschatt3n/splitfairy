@@ -89,7 +89,7 @@ export const t=messages({
   equal:'Wähle, wer sich die Kosten teilt; alle zahlen gleich viel.',
   exact:'Gib genau an, wie viel jede Person schuldet.',
   percent:'Gib jeder Person einen Prozentsatz; zusammen ergeben sie 100 %.',
-  shares:'Gut für Nächte oder Familiengrößen: 2 Nächte → 2 Anteile. Los geht es mit den Anteilen aus der Reise (Erwachsene 1, Kinder ½).',
+  shares:'Gut für Nächte oder Familiengrößen: 2 Nächte → 2 Anteile. Vorausgefüllt sind die Anteile der Reise (Erwachsene 1, Kinder ½).',
   adjust:'Trag ein, was jemand zusätzlich schuldet; der Rest wird gleichmäßig aufgeteilt.',
   families:'Wähle die Familien; jede zahlt gleich viel.',
  },

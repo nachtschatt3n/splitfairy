@@ -774,3 +774,6 @@ input[type=date]{min-width:150px}
 .receipt-total{flex-wrap:wrap;gap:4px 12px}
 .balance-banner{gap:12px}
 .event-card .shop-row{gap:2px}.event-card .claim{white-space:normal;padding:0 4px}
+.event-bill .btn,.form-stack>.btn-secondary{white-space:normal}
+/* "Als bezahlt eintragen" does not fit beside the names and the amount on a phone. */
+@media(max-width:740px){:lang(de) .transfer-row{flex-wrap:wrap;row-gap:0}:lang(de) .transfer-row .row-action{flex-basis:100%;justify-content:flex-end}}

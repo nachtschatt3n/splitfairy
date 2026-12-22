@@ -63,14 +63,14 @@ const de:Translated<typeof en>['de']={
  },
  invite:{
   subject:trip=>`Einladung zu „${trip}“ auf Splitfairy`,
-  text:(inviter,trip,url)=>`${inviter} hat dich zu „${trip}“ auf Splitfairy eingeladen. Dort plant ihr die Mahlzeiten und teilt die Kosten fair.\n\nÖffne ${url} und melde dich mit dieser E-Mail-Adresse an. Gib den Code aus der E-Mail ein und nimm die Einladung innerhalb von sieben Tagen an oder lehne sie ab.`,
+  text:(inviter,trip,url)=>`${inviter} hat dich zu „${trip}“ auf Splitfairy eingeladen. Dort plant ihr die Mahlzeiten und teilt die Kosten fair.\n\nÖffne ${url}\n\nMelde dich mit dieser E-Mail-Adresse an. Du bekommst dann einen Code in einer zweiten E-Mail. Nimm danach die Einladung innerhalb von sieben Tagen an oder lehne sie ab.`,
   preheader:(inviter,trip)=>`${inviter} hat dich zu „${trip}“ eingeladen.`,
   title:trip=>`Einladung zu „${trip}“`,
   headingFor:name=>`Hallo ${name}, du bist eingeladen`,
   heading:'Du bist eingeladen',
   lead:(inviter,trip)=>`<strong>${inviter}</strong> hat dich zu <strong>${trip}</strong> auf Splitfairy eingeladen. Dort plant ihr die Mahlzeiten, führt gemeinsame Einkaufs- und Packlisten und teilt die Kosten fair zwischen den Familien.`,
   open:'Splitfairy öffnen',
-  how:'Melde dich mit dieser E-Mail-Adresse an. Gib den Code aus der E-Mail ein und nimm die Einladung innerhalb von sieben Tagen an oder lehne sie ab.',
+  how:'Melde dich mit dieser E-Mail-Adresse an. Du bekommst dann einen Code in einer zweiten E-Mail. Nimm danach die Einladung innerhalb von sieben Tagen an oder lehne sie ab.',
   broken:link=>`Der Knopf funktioniert nicht? Öffne ${link}`,
  },
  reminder:{

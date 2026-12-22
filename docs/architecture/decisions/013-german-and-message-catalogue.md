@@ -31,9 +31,9 @@ The CSV export is a machine format and stays the same in both languages, descrip
 
 ## Errors, emails and what stays English
 
-A refusal is `{error,code,params?}`. `error` is the English text as before, so the API and MCP clients notice nothing; `code` is stable and listed in [`errors.ts`](../../../packages/domain/src/errors.ts). A form check with its own text has its own code; any other invalid input is `INVALID_INPUT`. The app translates by code, and by the known English text for refusals stored earlier. A text nobody translated is shown rather than hidden.
+A refusal is `{error,code,params?}`. `error` is the English text as before, so the API and MCP clients notice nothing; `code` is stable and listed in [`errors.ts`](../../../packages/domain/src/errors.ts). A form check with its own text has its own code; any other invalid input is `INVALID_INPUT`. The app translates by code, and by the known English text for refusals stored earlier. A text nobody translated is shown rather than hidden. Only a fault in the app's own code gives way to the general text of the screen, and only a request that failed is called a connection problem. A refused expense is described in words in German; English still shows the stored record.
 
-Emails use the language of the account that receives them, not of the person who caused them, and English for an address without an account or choice.
+Emails use the language of the account that receives them, not of the person who caused them, and English for an address without an account or choice. The setting says so as long as nothing is chosen, because the app itself then follows the device.
 
 MCP and logs stay English. Names, titles, notes and stored values such as `food` or `organizer` are never translated; only the labels for stored values are. A name the app proposes, such as “Unterkunft: Casa”, is stored in the language of the person who saves it.
 

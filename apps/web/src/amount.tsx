@@ -41,12 +41,13 @@ export const unclearAmount=(value:string)=>UNCLEAR.test(value.trim().replace(/\s
 /**
  * Goes under every amount field, outside its label. In German it says how an amount with a dot was
  * understood, or why one is refused; in English, where the rule never changed, it shows nothing.
+ * What it says to write is always an amount the field takes: `read` is the field's own reader.
  */
 export function AmountRead({value,currency,read=cents}:{value:string;currency:Currency|undefined;read?:(value:string)=>number|null}){
  if(getLanguage()!=='de')return null;
  if(unclearAmount(value)){
   const whole=Number(value.replace(/[^\d]/g,''))*100*(value.trim().startsWith('-')?-1:1);
-  return <p className="helper amount-read" role="status">{t.unclear(value.trim(),String(whole/100),formatCurrency(whole,currency))}</p>;
+  return read(String(whole/100))===whole?<p className="helper amount-read" role="status">{t.unclear(value.trim(),String(whole/100),formatCurrency(whole,currency))}</p>:null;
  }
  const amount=value.includes('.')?read(value):null;
  return amount!==null&&Number.isFinite(amount)?<p className="helper amount-read" role="status">{t.understood(formatCurrency(amount,currency))}</p>:null;

@@ -40,7 +40,7 @@ test('the plan reads as German and fits a phone',async({page})=>{
  const day=page.getByRole('region',{name:'Programm für Mi 02.10.30'});
  await expect(day.getByRole('article',{name:'Sardinen'})).toContainText('2 dabei · Ben kümmert sich');
  await expect(day.getByRole('article',{name:'Sardinen'}).getByRole('link')).toHaveText('Rezept · example.com');
- await expect(day.getByRole('article',{name:'Tasca'})).toContainText('Wähle zuerst aus, wer dabei ist.');await expect(day.getByRole('button',{name:'Rechnung teilen'})).toBeDisabled();
+ await expect(day.getByRole('article',{name:'Tasca'})).toContainText('Wähle zuerst aus, wer dabei ist.');await expect(day.getByRole('button',{name:'Rechnung eintragen'})).toBeDisabled();
  await expect(day.getByRole('article',{name:'Check-in · Casa'})).toContainText('3 Nächte · 1 Gast');
  await expect(day.getByRole('article',{name:'Check-in · Casa'}).getByRole('listitem')).toHaveText('Birke reist um 18:00 an');
  await expect(day.getByRole('article',{name:'Auto Ahorn: Porto → Comporta'})).toContainText('Andrea, Ben und Clara');
@@ -52,9 +52,9 @@ test('the plan reads as German and fits a phone',async({page})=>{
  await sheet.getByLabel('Art').selectOption('restaurant');await expect(sheet.getByLabel('Welches Restaurant?')).toBeVisible();
  await sheet.getByRole('button',{name:'Suchen'}).click();await expect(sheet.getByRole('status')).toHaveText('Gib zuerst den Namen des Restaurants ein.');await fits(page);
  await page.keyboard.press('Escape');
- await day.getByRole('button',{name:'Fahrt hinzufügen'}).click();
- const leg=page.getByRole('dialog',{name:'Fahrt hinzufügen'});await leg.getByLabel('Auto oder Flug').selectOption('__new');await leg.getByLabel('Art').selectOption('plane');await fits(page);
- await leg.getByLabel('Von').fill('Berlin');await leg.getByLabel('Nach').fill('Porto');await leg.getByLabel('Flugnummer').fill('was');await leg.getByRole('button',{name:'Fahrt hinzufügen'}).click();
+ await day.getByRole('button',{name:'Strecke hinzufügen'}).click();
+ const leg=page.getByRole('dialog',{name:'Strecke hinzufügen'});await leg.getByLabel('Auto oder Flug').selectOption('__new');await leg.getByLabel(/^Art/).selectOption('plane');await fits(page);
+ await leg.getByLabel('Von').fill('Berlin');await leg.getByLabel('Nach').fill('Porto');await leg.getByLabel('Flugnummer').fill('was');await leg.getByRole('button',{name:'Strecke hinzufügen'}).click();
  await expect(leg.getByRole('alert')).toHaveText('Gib die Flugnummer so ein: LH 1172.');
  await page.keyboard.press('Escape');
  await page.goto('/trips/t/plan/2030-10-04');await expect(page.getByRole('article',{name:'Birke reist ab · Casa'})).toBeVisible();await expect(page.getByRole('article',{name:'Unterkunft · Casa'})).toBeVisible();
@@ -76,7 +76,7 @@ test('a stay in German keeps the booking title someone else saved in English',as
 test('the packing list reads as German and proposes German names',async({page})=>{
  const sent=await open(page,'/trips/t/pack');
  const list=page.getByRole('region',{name:'Packliste'});
- await expect(list).toContainText('1 von 2 eingepackt · 1 noch offen');await expect(list.getByRole('button',{name:'Bringen wir mit'})).toBeVisible();await fits(page);
+ await expect(list).toContainText('1 von 2 eingepackt · 1 noch nicht verteilt');await expect(list.getByRole('button',{name:'Bringen wir mit'})).toBeVisible();await fits(page);
  await list.getByRole('button',{name:'Nach Fahrzeug'}).click();await expect(list.getByRole('heading',{name:'Noch kein Fahrzeug'})).toBeVisible();
  await list.getByRole('button',{name:'Reisebett bearbeiten'}).click();await expect(page.getByRole('dialog').getByLabel('Wer bringt es mit?')).toHaveValue('');await fits(page);await page.keyboard.press('Escape');
  await list.getByRole('button',{name:'Auto oder Flug',exact:true}).click();
@@ -94,7 +94,7 @@ test('the shopping list reads as German, also in the store',async({page})=>{
  const list=page.getByRole('region',{name:'Einkaufsliste'});
  await expect(list).toContainText('5 zu kaufen · 1 für Ahorn · 1 gekauft');await expect(list).toContainText('für Sardinen · Mi');await expect(list).toContainText('Birke hat es');await fits(page);
  await list.getByRole('button',{name:'Wir sind im Laden'}).click();
- await expect(list.getByRole('heading',{name:'Wagen von Birke 1'})).toBeVisible();await fits(page);
+ await expect(list.getByRole('heading',{name:'Einkaufswagen von Birke 1'})).toBeVisible();await fits(page);
  await list.getByRole('button',{name:'Fertig eingekauft'}).click();await list.getByRole('button',{name:'Wasser bearbeiten'}).click();
  await expect(page.getByRole('dialog',{name:'Einkauf bearbeiten'}).getByLabel('Wer kauft es?')).toHaveValue('a');await fits(page);
 });

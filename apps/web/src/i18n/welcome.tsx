@@ -52,6 +52,8 @@ export const t=messages({
   language:'Language',
   device:(language:string)=>`Same as this device (${language})`,
   languageHelper:'For the app and the emails you get.',
+  /** Without a choice the server does not know the language of the device. */
+  deviceHelper:'For the app. Emails come in English until you choose a language here.',
  },
  status:{
   archived:'Archived',
@@ -135,6 +137,7 @@ export const t=messages({
   language:'Sprache',
   device:language=>`Wie dieses Gerät (${language})`,
   languageHelper:'Für die App und die E-Mails an dich.',
+  deviceHelper:'Für die App. E-Mails kommen auf Englisch, bis du hier eine Sprache wählst.',
  },
  status:{
   archived:'Archiviert',

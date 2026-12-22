@@ -2,7 +2,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it} from 'vitest';
 import {setLanguage} from '../apps/web/src/language.js';
-import {describeItem,propose} from '../apps/web/src/compare.js';
+import {describeExpense,describeItem,propose} from '../apps/web/src/compare.js';
 import {RefusedChange} from '../apps/web/src/conflicts.js';
 import {Expenses} from '../apps/web/src/expenses.js';
 import {RepaymentList} from '../apps/web/src/money.js';
@@ -101,6 +101,21 @@ describe('comparing refused changes in German',()=>{
   expect(refused('event',{id:'e'},'delete')).toContain('Du hast diesen Programmpunkt entfernt');
   expect(refused('transport',{id:'weg'},'delete')).toContain('Dieses Auto oder dieser Flug wurde schon entfernt.');
   expect(refused('family',{id:'weg'},'delete','rejected')).toMatch(/Familie: Deine Änderung wurde nicht angenommen\|Die Reise ist archiviert\.\|.*Ich will diese Familie entfernen.*Unverändert noch einmal senden/);
+ });
+ it('describes a refused expense in words, with every field and no stored record',()=>{
+  const queued=expense([split({eventId:'e',weights:each('m')}),split({mode:'exact',personFixed:[{personId:'m',amount:300},{personId:'r',amount:700}]}),split({mode:'families',fixed:[{familyId:'U',amount:1000}]}),split({weights:each('weg')})],
+   {total:4000,payers:[{familyId:'U',amount:1500},{familyId:'weg',amount:2500}],notes:'Bar bezahlt',receiptIds:['r1','weg'],entryCurrency:'USD',entryTotal:5000,entryRate:.8});
+  const withReceipt={...trip,receipts:[{...receipt,merchant:'Markt'}]} as Trip,rows=Object.fromEntries(Object.entries(describeExpense(queued,withReceipt)).map(([field,row])=>[field,row.map(plain)]));
+  expect(rows).toEqual({title:['Titel','Taxi'],date:['Tag','Mo 05.10.26'],category:['Kategorie','Transport'],total:['Summe','40,00 €'],
+   entryCurrency:['Bezahlt in','USD'],entryTotal:['Bezahlter Betrag','50,00 $'],entryRate:['Wechselkurs','0,8'],payers:['Bezahlt von','Ulme 15,00 €\nNicht mehr auf dieser Reise 25,00 €'],
+   lines:['Positionen','L0 10,00 € · für Pasta · Mika 10,00 €\nL1 10,00 € · genaue Beträge · 2 Personen · Mika 3,00 €, Rui 7,00 €\nL2 10,00 € · nur Ulme · Ulme 10,00 €\nL3 10,00 € · nach Reiseanteilen · 1 Person · Lässt sich nicht berechnen'],
+   notes:['Notizen','Bar bezahlt'],receiptIds:['Belege','Markt 10,00 €, Nicht mehr auf dieser Reise'],status:['Status','Eingetragen']});
+  const html=refused('expense',queued,'save','rejected');
+  for(const text of ['Summe: 40,00 €','Bezahlt von: \nUlme 15,00 €','Bezahlter Betrag: 50,00 $'])expect(html).toContain(text);
+  expect(html).not.toMatch(/entryTotal|&quot;|4000|posted/);
+  // A record an older version stored may lack fields.
+  expect(refused('expense',{id:'x',title:'Alt'},'save','rejected')).toContain('Titel: Alt');
+  setLanguage('en');expect(refused('expense',{id:'x',total:4000},'save','rejected')).toContain('&quot;total&quot;: 4000');
  });
  it('says why a change cannot be sent',()=>expect(propose({mutationId:'m',entity:'payment',action:'save',expectedVersion:0,value:{id:'p',from:'weg',to:'U',amount:5,date:'2026-10-02'}},trip,'neu')?.blocked).toBe('Eine Familie dieser Rückzahlung ist nicht mehr auf dieser Reise.'));
 });

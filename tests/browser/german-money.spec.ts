@@ -61,7 +61,7 @@ test('an expense is added, split, edited and voided in German',async({page})=>{
  await dialog.getByRole('button',{name:'Änderungen speichern'}).click();await expect(dialog).toHaveCount(0);expect(writes[1]).toMatchObject({total:10000});
 
  await page.getByRole('button',{name:'Markt öffnen'}).click();
- await dialog.getByRole('button',{name:'Verlauf anzeigen'}).click();await dialog.getByText(/^Version 1 · gebucht/).click();
+ await dialog.getByRole('button',{name:'Verlauf anzeigen'}).click();await dialog.getByText(/^Version 1 · eingetragen/).click();
  await expect(dialog.getByText(/^Ersetzt von Ehemaliges Mitglied am 3\.10\.2026/)).toBeVisible();await fits(page,'history');
  let asked='';page.once('dialog',d=>{asked=d.message();void d.accept();});
  await dialog.getByRole('button',{name:'Ausgabe stornieren'}).click();await expect(dialog).toHaveCount(0);
@@ -72,11 +72,11 @@ test('an expense is added, split, edited and voided in German',async({page})=>{
 const RECEIPT={id:'r1',status:'review',merchant:'',date:'2026-10-03',currency:'USD',total:2161,error:null,version:3,authorId:'user',items:[{label:'Burger',amount:1850},{label:'Soda',amount:333},{label:'Coupon',amount:-200}]};
 test('a dollar receipt is checked in German, and proposed names are stored in German',async({page})=>{
  const {writes,dialog}=await mount(page,'spend',{receipts:[RECEIPT,{...RECEIPT,id:'r2',status:'failed'},{...RECEIPT,id:'r3',status:'queued'}]});
- await fits(page,'inbox');await page.getByRole('button',{name:'Fotos verbinden'}).click();await fits(page,'combining');await page.getByRole('button',{name:'Abbrechen'}).click();
+ await fits(page,'inbox');await page.getByRole('button',{name:'Fotos zusammenfügen'}).click();await fits(page,'combining');await page.getByRole('button',{name:'Abbrechen'}).click();
  await page.getByRole('button',{name:'Prüfen',exact:true}).click();
  await expect(dialog.getByRole('heading',{name:'Beleg prüfen'})).toBeVisible();await expect(dialog.getByLabel('Name')).toHaveValue('Beleg');
  await expect(dialog.getByText('Differenz 1,78')).toBeVisible();await fits(page,'receipt');
- await dialog.getByRole('button',{name:'Steuer hinzufügen'}).click();await dialog.getByLabel('Betrag für Position 4 in USD').fill('1,78');
+ await dialog.getByRole('button',{name:'Verkaufssteuer hinzufügen'}).click();await dialog.getByLabel('Betrag für Position 4 in USD').fill('1,78');
  await expect(dialog.getByText('Die Summen stimmen')).toBeVisible();await expect(dialog.getByRole('button',{name:'Ausgabe bestätigen'})).toBeDisabled();
  await dialog.getByRole('button',{name:'Für alle übernehmen'}).click();
  // A custom split is not finished yet; what is missing follows the language while the receipt is open.
@@ -88,7 +88,7 @@ test('a dollar receipt is checked in German, and proposed names are stored in Ge
  await dialog.getByRole('button',{name:'Alle',exact:true}).last().click();await dialog.getByLabel('Position 2 zuordnen').selectOption('family:cedar');
  await expect(dialog.getByRole('button',{name:'Ausgabe bestätigen'})).toBeEnabled();await dialog.getByRole('button',{name:'Ausgabe bestätigen'}).click();
  await expect(dialog).toHaveCount(0);
- expect(writes[0]).toMatchObject({title:'Beleg',total:2026,entryCurrency:'USD',entryTotal:2161,entryRate:.9375,lines:[{label:'Burger'},{label:'Soda'},{label:'Coupon'},{label:'Steuer'}]});
+ expect(writes[0]).toMatchObject({title:'Beleg',total:2026,entryCurrency:'USD',entryTotal:2161,entryRate:.9375,lines:[{label:'Burger'},{label:'Soda'},{label:'Coupon'},{label:'Verkaufssteuer'}]});
 });
 
 test('a closed trip refuses the currency once, without asking for a rate',async({page})=>{

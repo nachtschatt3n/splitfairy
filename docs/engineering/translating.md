@@ -33,19 +33,28 @@ Du, informal and short; "ihr" when the group acts together. Quotes are „so“,
 | trip, vacation | Reise |
 | expense, Spend | Ausgabe, Ausgaben |
 | settle up, balance | abrechnen, Saldo |
-| repayment | Rückzahlung |
+| repayment, mark paid | Rückzahlung, als bezahlt eintragen |
 | share, split | Anteil, aufteilen / Aufteilung |
 | paid by, owes, is owed | bezahlt von, schuldet, bekommt |
-| family, person, participant | Familie, Person, wer mitmacht |
+| posted (status), record, add the bill | eingetragen, eintragen, Rechnung eintragen; "gebucht" and "Buchung" are only for a stay |
+| family, person, joining | Familie, Person, dabei |
 | organizer, member, viewer | Organisator, Mitglied, Betrachter |
 | receipt, item (receipt), scan | Beleg, Position, scannen |
+| receipt inbox, combine, discard | Neue Belege, zusammenfügen, verwerfen |
+| sales tax (added on top) | Verkaufssteuer |
+| transport (category) | Transport |
 | packing, lists, shopping list | Packen, Listen, Einkaufsliste |
+| not decided (packing), anyone (shopping) | noch nicht verteilt, egal wer |
+| cart | Einkaufswagen; "Wagen" alone could be the car |
 | plan (tab), plan (event) | Plan, Programmpunkt |
 | stay, booking cost | Unterkunft, Buchungskosten |
-| travel, leg, car or flight | Fahrt, Strecke, Auto oder Flug |
+| arrive at, leave a stay | Anreise, Abreise |
+| travel leg, car or flight | Strecke, Auto oder Flug |
+| leaves, arrives (leg) | Start, Ankunft |
 | void, restore | stornieren, wiederherstellen |
 | archive, read-only | archivieren, nur ansehen |
 | sync, offline, conflict | synchronisieren, offline, Konflikt |
 | invitation, access | Einladung, Zugriff |
-| exchange rate, trip currency | Wechselkurs, Reisewährung |
+| activity (log), check for updates | Letzte Änderungen, auf Änderungen prüfen; "Aktivität" is only for a plan |
+| exchange rate, trip currency | Wechselkurs, Reisewährung; "Ein USD ist so viele EUR wert" |
 | the fairy | die Fee |
