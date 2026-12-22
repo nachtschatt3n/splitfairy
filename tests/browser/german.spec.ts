@@ -48,7 +48,7 @@ test.describe('on a German device',()=>{
   await page.getByRole('button',{name:'Code per E-Mail senden'}).click();
   await expect(page.getByRole('alert')).toHaveText('Gib die E-Mail-Adresse ein, an die du eingeladen wurdest.');
   await page.getByLabel('E-Mail-Adresse').fill('busy@example.com');await page.getByRole('button',{name:'Code per E-Mail senden'}).click();
-  await expect(page.getByRole('alert')).toHaveText('Zu viele Versuche. Warte ein paar Minuten und versuch es noch einmal.');
+  await expect(page.getByRole('alert')).toHaveText('Zu viele Versuche. Bitte warte eine Weile und versuch es dann noch einmal.');
   await page.getByLabel('E-Mail-Adresse').fill(andrea.email);await page.getByRole('button',{name:'Ich habe schon einen Code'}).click();
   await page.getByLabel('Dein sechsstelliger Code').fill('000000');await page.getByRole('button',{name:'Anmelden'}).click();
   await expect(page.getByRole('alert')).toContainText('Der Code hat nicht geklappt.');
