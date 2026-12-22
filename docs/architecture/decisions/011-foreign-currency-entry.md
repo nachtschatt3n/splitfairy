@@ -4,7 +4,8 @@
 
 Amend [002](002-integer-cents.md): an expense may be entered in the trip's other supported currency,
 converted once when it is saved. The ledger itself stays single-currency, so mixed-currency ledgers
-remain out of scope and no stored balance is ever reinterpreted.
+remain out of scope and no stored balance is ever reinterpreted. [015](015-more-currencies.md) extends
+this to more currencies.
 
 An expense keeps `total`, `payers`, `lines` and `allocations` in trip-currency cents. A foreign entry
 adds `entryCurrency`, `entryTotal` and `entryRate`, and the server refuses the record unless

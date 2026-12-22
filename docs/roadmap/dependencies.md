@@ -9,7 +9,7 @@ D13, E10 and F10 are independent and can run in parallel. F10 comes before the m
 ## Later
 
 - B22 waits for the operator's approval of a rate service. Nothing else waits for B22.
-- B24 changes stored data. Test the migration on a restored backup first.
+- B24 adds optional fields and no migration. Test it with the v0.19.0 code first. Its web screens wait for L02–06, and its receipt reader must not be released before those screens.
 - J01 needs a Duo simulator or device and blocks J02–06.
 - L02–06 and M02–03 both store something new on the account. Agree on the language setting before the account screen is built.
 
