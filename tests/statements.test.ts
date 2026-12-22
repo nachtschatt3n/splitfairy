@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import type {Trip} from '../packages/domain/src/model.js';
 import {buildStatements,statementCsv} from '../apps/web/src/statements.js';
+import {csvTotals,readCsv} from './support/statement-ledger.js';
 
 const trip:Trip={
  id:'trip',name:'Coastal visit',start:'2026-10-01',end:'2026-10-06',version:1,archived:false,currency:'USD',
@@ -30,12 +31,26 @@ describe('family statements',()=>{
   expect(elm.rows[2]).toMatchObject({received:0,repaid:1996,description:'Repayment to Cedar'});
  });
 
+ it('gives every family rows that add up to its balance',()=>{
+  const statements=buildStatements(trip);
+  expect(csvTotals(statementCsv(statements,'USD'))).toEqual({cedar:1,elm:-1});
+ });
+
  it('exports exact cents, identifies the currency and neutralizes spreadsheet formulas',()=>{
   const csv=statementCsv(buildStatements(trip),'USD');
   expect(csv).toContain('"\'=Cabin, ""north""",7500,5003,0,0,2497,"USD"');
   expect(csv).toContain('"Refund",-1001,-501,0,0,-500,"USD"');
   expect(csv).not.toContain('Still in review');
   expect(statementCsv(buildStatements(trip),undefined)).toContain('"EUR"');
+ });
+
+ it.each(['=1+1','+1','-1','@SUM(A1)','  =1+1','\t=1+1','\r=1+1','\n=1+1','\u00a0=1+1','\ttab','\nline'])('neutralizes %j wherever text reaches a cell',text=>{
+  const csv=statementCsv(buildStatements({...trip,families:[{...trip.families[0],name:text},trip.families[1]],
+   expenses:[{...trip.expenses[0],title:text}],payments:[]}),'USD');
+  const rows=readCsv(csv).slice(1);
+  expect(rows).toHaveLength(2);
+  expect(rows[0].slice(0,5)).toEqual(['cedar',`'${text}`,'2026-10-01','expense',`'${text}`]);
+  expect(rows[1].slice(0,5)).toEqual(['elm','Elm','2026-10-01','expense',`'${text}`]);
  });
 
  it('rejects inconsistent ledger data',()=>{
