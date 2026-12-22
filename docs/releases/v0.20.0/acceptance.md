@@ -12,4 +12,4 @@
 - Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit.
 - Independent code and security reviews approve the shipped tree.
 
-Nothing here has been met yet. Use the [test gates](../../testing/strategy.md).
+The evidence is in the [handover](progress.md) and the review summaries. The receipt score was not repeated: the pages sent for ordinary receipts are byte for byte the same. Use the [test gates](../../testing/strategy.md).

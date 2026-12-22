@@ -1,3 +1,5 @@
 # Retrospective
 
-Pending release. Two questions to answer: was memory measured where the app runs, and does the backup signal change when a backup really fails? Check the follow-ups of [v0.19.0](../v0.19.0/improvements.md) as well.
+- Memory measured on macOS was far too low for Linux. Measure in the image that ships.
+- The first limits stopped one receipt from using too much and let one member block everybody. Test a limit with a second person waiting.
+- A test that stands for production has to use the settings of production. One failed only because it did not.
