@@ -1,9 +1,9 @@
 import {test,expect,type Page} from '@playwright/test';
 const person=(id:string,name:string,familyId:string,email='')=>({id,name,familyId,email,weight:1,version:0});
-const me={id:'u1',name:'Andrea',email:'andrea@example.com',admin:false,language:'de'};
+const me={id:'u1',name:'Ada',email:'ada@example.com',admin:false,language:'de'};
 const base={id:'t',name:'Herbst',currency:'EUR',start:'2030-10-01',end:'2030-10-08',version:0,archived:false,
  families:[{id:'a',name:'Ahorn',version:0},{id:'b',name:'Birke',version:0}],
- people:[person('p1','Andrea','a',me.email),person('p2','Ben','b'),person('p3','Clara','b')],
+ people:[person('p1','Ada','a',me.email),person('p2','Ben','b'),person('p3','Clara','b')],
  events:[{id:'e1',title:'Sardinen',date:'2030-10-02',time:'19:00',kind:'dinner',address:'',recipeUrl:'https://www.example.com/rezept',owner:'Ben',notes:'',participants:[{id:'p1',weight:1},{id:'p2',weight:1}],version:0},
   {id:'e2',title:'Tasca',date:'2030-10-02',time:'13:00',kind:'restaurant',address:'',owner:'',notes:'',participants:[],version:0}],
  shopping:[...['Sardinen','Zitronen','Brot','Salz'].map((text,i)=>({id:`s${i}`,text,eventId:'e1',buyerId:'b',done:false,version:0})),{id:'s8',text:'Wasser',eventId:null,buyerId:'a',done:false,version:0},{id:'s9',text:'Eis',eventId:null,buyerId:null,done:true,boughtBy:'b',version:0}],
@@ -43,7 +43,7 @@ test('the plan reads as German and fits a phone',async({page})=>{
  await expect(day.getByRole('article',{name:'Tasca'})).toContainText('Wähle zuerst aus, wer dabei ist.');await expect(day.getByRole('button',{name:'Rechnung eintragen'})).toBeDisabled();
  await expect(day.getByRole('article',{name:'Check-in · Casa'})).toContainText('3 Nächte · 1 Gast');
  await expect(day.getByRole('article',{name:'Check-in · Casa'}).getByRole('listitem')).toHaveText('Birke reist um 18:00 an');
- await expect(day.getByRole('article',{name:'Auto Ahorn: Porto → Comporta'})).toContainText('Andrea, Ben und Clara');
+ await expect(day.getByRole('article',{name:'Auto Ahorn: Porto → Comporta'})).toContainText('Ada, Ben und Clara');
  const shopping=day.getByRole('button',{name:'Einkauf für Sardinen anzeigen: 4 Zutaten · 4 zu kaufen · Birke kauft alles'});await shopping.click();
  await expect(day.getByRole('button',{name:'Einkauf für Sardinen ausblenden: 4 Zutaten'})).toBeVisible();
  await fits(page);

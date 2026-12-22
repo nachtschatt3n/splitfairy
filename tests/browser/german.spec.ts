@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 type User={id:string;name:string;email:string;admin:boolean;language?:string};
-const andrea:User={id:'u1',name:'Andrea',email:'andrea@example.com',admin:false},ben:User={id:'u2',name:'Ben',email:'ben@example.com',admin:false};
+const clara:User={id:'u1',name:'Clara',email:'clara@example.com',admin:false},ben:User={id:'u2',name:'Ben',email:'ben@example.com',admin:false};
 const trip={id:'t',name:'Herbst',currency:'EUR',start:'2020-10-01',end:'2020-10-08',version:0,archived:false,families:[{id:'a',name:'A',version:0},{id:'b',name:'B',version:0}],people:[],events:[],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
 /** A server that knows who is signed in. `sent` collects what the app writes. */
 async function serve(page:Page,users:User[],signedIn:User|null=null){
@@ -40,7 +40,7 @@ const signIn=async(page:Page,email:string)=>{
 test.describe('on a German device',()=>{
  test.use({locale:'de-DE'});
  test('signing in is German from the first paint',async({page})=>{
-  await record(page);let go=()=>{};const state=await serve(page,[andrea]);state.hold=new Promise(r=>go=r);
+  await record(page);let go=()=>{};const state=await serve(page,[clara]);state.hold=new Promise(r=>go=r);
   await page.goto('/');
   await expect(page.getByText('Deine Reise wird geladen…')).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','de');
   go();state.hold=null;
@@ -49,19 +49,19 @@ test.describe('on a German device',()=>{
   await expect(page.getByRole('alert')).toHaveText('Gib die E-Mail-Adresse ein, an die du eingeladen wurdest.');
   await page.getByLabel('E-Mail-Adresse').fill('busy@example.com');await page.getByRole('button',{name:'Code per E-Mail senden'}).click();
   await expect(page.getByRole('alert')).toHaveText('Zu viele Versuche. Bitte warte eine Weile und versuch es dann noch einmal.');
-  await page.getByLabel('E-Mail-Adresse').fill(andrea.email);await page.getByRole('button',{name:'Ich habe schon einen Code'}).click();
+  await page.getByLabel('E-Mail-Adresse').fill(clara.email);await page.getByRole('button',{name:'Ich habe schon einen Code'}).click();
   await page.getByLabel('Dein sechsstelliger Code').fill('000000');await page.getByRole('button',{name:'Anmelden'}).click();
   await expect(page.getByRole('alert')).toContainText('Der Code hat nicht geklappt.');
   await page.getByLabel('Dein sechsstelliger Code').fill('123456');await page.getByRole('button',{name:'Anmelden'}).click();
-  await expect(page.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
   await expect(page.locator('.trip-card')).toContainText('Seit 2 Tagen überfällig · abrechnen');await expect(page.locator('.date-block small')).toHaveText('Okt');
   expect(await seen(page)).not.toMatch(/^en\|\S|Gathering|Good trips|Email address|Your trips/m);
  });
  test('an account that chose English gets English, and never a German frame on the next start',async({page})=>{
-  const state=await serve(page,[{...andrea,language:'en'},ben]);
-  await page.goto('/');await signIn(page,andrea.email);
-  await expect(page.getByRole('heading',{name:'Hello, Andrea.'})).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await record(page);await page.reload();await expect(page.getByRole('heading',{name:'Hello, Andrea.'})).toBeVisible();
+  const state=await serve(page,[{...clara,language:'en'},ben]);
+  await page.goto('/');await signIn(page,clara.email);
+  await expect(page.getByRole('heading',{name:'Hello, Clara.'})).toBeVisible();await expect(page.locator('html')).toHaveAttribute('lang','en');
+  await record(page);await page.reload();await expect(page.getByRole('heading',{name:'Hello, Clara.'})).toBeVisible();
   expect(await seen(page)).not.toMatch(/^de\|\S|geladen|Gute Reisen/m);
   // The session ends without a sign-out: still the same person's device.
   state.me=null;await page.reload();await expect(page.getByRole('heading',{name:/Good trips are/})).toBeVisible();
@@ -70,7 +70,7 @@ test.describe('on a German device',()=>{
   await signOut(page,'Abmelden');await expect(page.getByRole('heading',{name:/Gute Reisen/})).toBeVisible();
  });
  test('typed amounts say how they were read, and only clear ones are sent',async({page})=>{
-  const state=await serve(page,[andrea],andrea);
+  const state=await serve(page,[clara],clara);
   await page.goto('/trips/t/settle');
   const form=page.locator('form.inline-form'),amount=form.locator('input[inputmode=decimal]');
   await form.locator('select').nth(0).selectOption('a');await form.locator('select').nth(1).selectOption('b');
@@ -87,28 +87,28 @@ const signOut=async(page:Page,name:string)=>{page.once('dialog',d=>void d.accept
 test.describe('on an English device',()=>{
  test.use({locale:'en-GB'});
  test('the language is chosen with the name, follows the account and works offline',async({page})=>{
-  const state=await serve(page,[{...andrea,isNew:true} as User,ben]);
-  await page.goto('/');await signIn(page,andrea.email);
+  const state=await serve(page,[{...clara,isNew:true} as User,ben]);
+  await page.goto('/');await signIn(page,clara.email);
   const sheet=page.getByRole('dialog');
   await expect(sheet.getByLabel('Language')).toHaveValue('en');await expect(sheet.getByText('For the app and the emails you get.')).toBeVisible();
   await sheet.getByLabel('Language').selectOption('');await expect(sheet.getByText('Emails come in English until you choose a language here.')).toBeVisible();await sheet.getByLabel('Language').selectOption('de');
   // Nothing changes until it is saved.
   await expect(sheet.getByRole('heading')).toHaveText('What should we call you?');
   await sheet.getByRole('button',{name:'Continue'}).click();
-  await expect.poll(()=>state.sent.at(-1)).toEqual({path:'/me',body:{name:'Andrea',language:'de'}});
-  await expect(page.getByText('Willkommen, Andrea!')).toBeVisible();await expect(page.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
+  await expect.poll(()=>state.sent.at(-1)).toEqual({path:'/me',body:{name:'Clara',language:'de'}});
+  await expect(page.getByText('Willkommen, Clara!')).toBeVisible();await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang','de');
   // Without a connection the start is still German.
   await record(page);state.down=true;await page.reload();
   await expect(page.getByRole('heading',{name:/Gute Reisen/})).toBeVisible();expect(await seen(page)).not.toMatch(/^en\|\S|Gathering|Good trips/m);
-  state.down=false;await page.reload();await expect(page.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
+  state.down=false;await page.reload();await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
   // Signing out forgets it; the next person is not greeted in someone else's language.
   await signOut(page,'Abmelden');await expect(page.getByRole('heading',{name:/Good trips are/})).toBeVisible();
   await signIn(page,ben.email);await expect(page.getByRole('heading',{name:'Hello, Ben.'})).toBeVisible();
  });
  test('a second tab follows',async({context,page})=>{
-  const german={...andrea,language:'de'};await serve(page,[german],andrea);await page.goto('/');await expect(page.getByRole('heading',{name:'Hello, Andrea.'})).toBeVisible();
-  const other=await context.newPage();await serve(other,[german],german);await other.goto('/');await expect(other.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
+  const german={...clara,language:'de'};await serve(page,[german],clara);await page.goto('/');await expect(page.getByRole('heading',{name:'Hello, Clara.'})).toBeVisible();
+  const other=await context.newPage();await serve(other,[german],german);await other.goto('/');await expect(other.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
  });
 });

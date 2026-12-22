@@ -26,6 +26,15 @@ const lines=(rows:string[])=>rows.join('\n');
 const routeOf=(gear:any):string[]=>gear.route?.length?gear.route:gear.transportId?[gear.transportId]:[];
 const linkedCost=(stay:any,trip:Trip)=>trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted');
 
+/** What each person or family carries. The parts of one share, such as an equal part and an adjustment, are added up. */
+function shareTexts(rows:Expense['allocations'],trip:Trip,amount:(cents:number)=>string){
+ const sums=new Map<string,{of:string;cents:number}>();
+ for(const a of rows){
+  const key=a.personId?`person:${a.personId}`:`family:${a.familyId}`,sum=sums.get(key);
+  if(sum)sum.cents+=a.amount;else sums.set(key,{of:a.personId?name(trip.people,a.personId):name(trip.families,a.familyId),cents:a.amount});
+ }
+ return [...sums.values()].map(({of,cents})=>`${of} ${amount(cents)}`);
+}
 /** Who carries what of a booking cost. An unchanged split keeps the recorded shares, as on the server. */
 function costShares(cost:any,trip:Trip):Expense['allocations']{
  if(cost.allocations)return cost.allocations;
@@ -36,7 +45,7 @@ function costRows(stay:any,trip:Trip):Row[]{
  const cost=stay.bookingExpense?(stay.bookingExpense.status==='posted'?stay.bookingExpense:undefined):linkedCost(stay,trip);
  if(!cost)return [[t.booking.cost,t.nothing]];
  let shares:string;
- try{shares=lines(costShares(cost,trip).map(a=>`${a.personId?name(trip.people,a.personId):name(trip.families,a.familyId)} ${formatCurrency(a.amount,trip.currency)}`));}
+ try{shares=lines(shareTexts(costShares(cost,trip),trip,cents=>formatCurrency(cents,trip.currency)));}
  catch{shares=t.unknownShares;}
  return [
   [t.booking.cost,cost.entryCurrency?t.convertedFrom(formatCurrency(cost.total,trip.currency),formatCurrency(cost.entryTotal,cost.entryCurrency),number(cost.entryRate)):formatCurrency(cost.total,trip.currency)],
@@ -71,8 +80,7 @@ export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
 /** What each person or family carries of one item, or nothing where that cannot be worked out. */
 function itemShares(line:Expense['lines'][number],trip:Trip,amount:(cents:unknown)=>string){
  try{
-  const rows=allocateExpense({total:line.amount,payers:[{familyId:'-',amount:line.amount}],splits:line.splits},trip.people);
-  return rows.map(a=>`${a.personId?name(trip.people,a.personId):name(trip.families,a.familyId)} ${amount(a.amount)}`).join(', ');
+  return shareTexts(allocateExpense({total:line.amount,payers:[{familyId:'-',amount:line.amount}],splits:line.splits},trip.people),trip,amount).join(', ');
  }catch{return t.unknownShares;}
 }
 /** Everything a queued expense says, by the name of its field. Amounts are in the trip's currency unless they were paid in another. */

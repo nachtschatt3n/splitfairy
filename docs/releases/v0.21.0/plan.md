@@ -8,6 +8,6 @@ Builds on v0.20.0. Gates are in [acceptance](acceptance.md). How it works and wh
 - **Amounts.** Typed amounts: German also reads `1.234,56`. An unclear `1.234` is refused in both languages, and German says what to write instead.
 - **Errors and emails.** Refusals carry a stable code next to the unchanged English text, so the app can translate them. Emails go out in the language of whoever receives them, and in English to an address without a choice.
 
-English wording stays the same, except for the new language setting and a neutral example name. The API and MCP answers only gain `code` and `params`. The CSV export stays the same in both languages.
+English wording stays the same, except for the new language setting and a neutral example name. When a changed stay is compared, the parts of one person's or family's share of the booking cost are now added up, in English too. The API and MCP answers only gain `code` and `params`. The CSV export stays the same in both languages.
 
 **Not in this release.** A reading of the texts by someone outside the project on a real phone is part of [v1.0.0](../v1.0.0/acceptance.md). The pictures of the sign-in tour show the English app. A refused expense is still shown as its stored record in English. The pictures and the record are in the [work queue](../../roadmap/backlog.md). This version was planned as lane F; the recovery drill (F09) and the monitoring alert (F11) are now in [v1.0.0](../v1.0.0/plan.md).

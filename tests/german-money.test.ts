@@ -117,5 +117,14 @@ describe('comparing refused changes in German',()=>{
   expect(refused('expense',{id:'x',title:'Alt'},'save','rejected')).toContain('Titel: Alt');
   setLanguage('en');expect(refused('expense',{id:'x',total:4000},'save','rejected')).toContain('&quot;total&quot;: 4000');
  });
+ it('adds up the parts of one share, per person and per family',()=>{
+  const items=(...splits:any[])=>plain(describeExpense({...expense([split({})]),lines:[{id:'l',label:'Taxi',amount:1000,splits}]},trip).lines[1]).split(' · ').at(-1);
+  expect(items(split({mode:'adjust',weights:each('m','r'),personFixed:[{personId:'r',amount:400}]}))).toBe('Mika 3,00 €, Rui 7,00 €');
+  expect(items(split({amount:500,weights:each('m','r')}),split({amount:500,weights:each('m')}))).toBe('Mika 7,50 €, Rui 2,50 €');
+  // A family is not the person in it, also when both carry something.
+  expect(items(split({amount:600,weights:each('m'),fixed:[{familyId:'U',amount:200}]}),split({amount:400,fixed:[{familyId:'U',amount:300},{familyId:'W',amount:100}]}))).toBe('Mika 4,00 €, Ulme 5,00 €, Weide 1,00 €');
+  const cost={id:'c',title:'Hütte',date:'2026-10-02',status:'posted',total:1000,payers:[{familyId:'U',amount:1000}],lines:[{splits:[split({mode:'adjust',weights:each('m','r'),personFixed:[{personId:'r',amount:400}]})]}]};
+  expect(describeItem('stay',{name:'Casa',from:'2026-10-02',to:'2026-10-03',bookingExpense:cost},trip).map(([,text])=>plain(text))).toContain('Mika 3,00 €\nRui 7,00 €');
+ });
  it('says why a change cannot be sent',()=>expect(propose({mutationId:'m',entity:'payment',action:'save',expectedVersion:0,value:{id:'p',from:'weg',to:'U',amount:5,date:'2026-10-02'}},trip,'neu')?.blocked).toBe('Eine Familie dieser Rückzahlung ist nicht mehr auf dieser Reise.'));
 });

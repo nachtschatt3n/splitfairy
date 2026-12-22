@@ -1,5 +1,9 @@
-# Security review pending
+# Security review
 
-The candidate has not been reviewed. Record the reviewed commit, findings, fixes and what was not checked.
+**Approved** at pre-squash commit `c4e9896`. The fixes made after it have not had a security review.
 
-Look first at whether a stored language or anything else of one account reaches the next one on a shared device, at escaping of names and titles in the German emails, and at what the new error codes and parameters tell a caller without access.
+The stored language is written and returned only for the signed-in account, and it is removed on sign-out. Sign-in, roles and limits are the same as in v0.20.0 on every route. Names and titles are escaped in the emails of both languages. Error codes tell a caller without access nothing that the English text does not. No dependency changed, and the production dependencies have no known vulnerability.
+
+Two low findings, both fixed: a common first name was left in test fixtures and is now a neutral one, and the documents of v0.20.0 were one commit behind.
+
+Not covered: no new attacks were tried beyond the existing tests. Real email programs, a real mail server and a production proxy were not used. Pictures were not searched for personal data.

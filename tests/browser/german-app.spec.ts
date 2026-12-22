@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 const day=(n:number)=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
-const user={id:'u',name:'Andrea',email:'andrea@example.com',admin:true,language:'de'};
-const people=[{id:'p1',name:'Andrea',familyId:'a',weight:1,email:user.email,version:1},{id:'p2',name:'Ben',familyId:'b',weight:.6,email:'ben@example.com',version:1}];
+const user={id:'u',name:'Clara',email:'clara@example.com',admin:true,language:'de'};
+const people=[{id:'p1',name:'Clara',familyId:'a',weight:1,email:user.email,version:1},{id:'p2',name:'Ben',familyId:'b',weight:.6,email:'ben@example.com',version:1}];
 const expense={id:'x',title:'Kaffee',total:1000,category:'food',date:day(-5),status:'posted',authorId:'u',version:1,payers:[{familyId:'a',amount:1000}],
  lines:[{id:'l',title:'Kaffee',amount:1000,splits:[{amount:1000,mode:'weighted',fixed:[],weights:people.map(p=>({id:p.id,weight:1}))}]}],allocations:[{personId:'p1',familyId:'a',amount:500},{personId:'p2',familyId:'b',amount:500}]};
 const trip={id:'t',name:'Herbst am See',currency:'EUR',start:day(-9),end:day(-3),version:1,archived:false,families:[{id:'a',name:'Familie Sonnenschein',version:1},{id:'b',name:'Familie Berg',version:1}],people,events:[],shopping:[],
@@ -27,7 +27,7 @@ const fits=async(page:Page)=>expect(await page.evaluate(()=>{
 test.use({locale:'de-DE',viewport:{width:375,height:812}});
 test('Today and the balances speak German and fit a small phone',async({page})=>{
  await open(page,'/trips/t');
- await expect(page.getByRole('heading',{name:'Hallo, Andrea.'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
  await expect(page.getByText('Abrechnen: seit 3 Tagen überfällig')).toBeVisible();await expect(page.getByText(/Familie Berg schuldet Familie Sonnenschein 5,00\s€/)).toBeVisible();
  await expect(page.getByRole('navigation',{name:'Bereiche der Reise'}).getByRole('button')).toHaveText(['Heute','Plan','Listen','Ausgaben','Abrechnen','Personen']);
  await fits(page);

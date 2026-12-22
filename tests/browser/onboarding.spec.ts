@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 test('invited traveler enters a code and reaches a trip dashboard',async({page})=>{
- const user={id:'u',name:'Andrea',email:'andrea@example.com',admin:false};
+ const user={id:'u',name:'Clara',email:'clara@example.com',admin:false};
  const trip={id:'t',name:'Summer in Italy',start:'2026-10-01',end:'2026-10-08',version:0,archived:false,families:[],people:[],events:[],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
  await page.route('**/api/v1/**',async route=>{
   const url=new URL(route.request().url());const path=url.pathname;
@@ -13,7 +13,7 @@ test('invited traveler enters a code and reaches a trip dashboard',async({page})
  });
  await page.goto('/');
  await expect(page.getByRole('heading',{name:/Good trips are/i})).toBeVisible();
- await page.getByLabel('Email address').fill('andrea@example.com');
+ await page.getByLabel('Email address').fill('clara@example.com');
  await page.getByRole('button',{name:'Email me a code'}).click();
  await page.getByLabel('Your six-digit code').fill('123456');
  await page.getByRole('button',{name:'Sign in'}).click();

@@ -2,7 +2,7 @@ import Dexie,{type Table} from 'dexie';
 import type {Command,TripView} from '../../../packages/domain/src/model.js';
 import {api,ApiError,bindAccount} from './api.js';
 import {overlay} from './overlay.js';
-import {LocalError,storedError} from './i18n/errors.js';
+import {LocalError,notKept,storedError} from './i18n/errors.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {relink} from './restored.js';
 import type {ReceiptDraft} from './receipt-draft.js';
@@ -74,6 +74,8 @@ export async function shrinkPhoto(file:File):Promise<File>{
 /** Monotonic ordering key so offline edits replay in the order they were made (IDs are random UUIDs). */
 export function nextSeq(now=Date.now()){lastSeq=Math.max(now*1000,lastSeq+1);return lastSeq;}
 export function replayOrder<T extends {seq?:number}>(entries:T[]):T[]{return [...entries].sort((a,b)=>(a.seq??0)-(b.seq??0));}
+/** For work that exists only here so far: says so when a full device could not keep it. */
+const orNotKept=(error:unknown):never=>{throw notKept(error);};
 /** Decide what a failed replay means for the queue: keep for later, park for review, or stop because the session ended. */
 export function classifyFailure(error:unknown):'retry-later'|'conflict'|'rejected'|'signed-out'{
  if(!(error instanceof ApiError))return 'retry-later';
@@ -91,7 +93,7 @@ export async function saveTrip(view:TripView,enabling=false){
   const refused=(await db.snapshots.get(trip.id))?.refused;
   await db.snapshots.put({id:trip.id,view,...(refused?{refused}:{})});
   await db.receiptDrafts.where('tripId').equals(trip.id).filter(r=>versions.get(r.receiptId)!==r.version).delete();
- });
+ }).catch(error=>{throw enabling?notKept(error):error;});
 }
 
 /** A draft session remains bound to the account that opened the review. */
@@ -147,10 +149,10 @@ export async function queue(tripId:string,command:Command,sources:string[]=[]):P
   const parked=(await db.outbox.bulkGet(sources)).some((source,i)=>source?source.state!=='pending':retired.includes(sources[i]));
   await db.outbox.add({id:command.mutationId,tripId,command,seq,...(parked?{state:'conflict',...BUILDS_ON}:{state:'pending'})});
   return !parked;
- });
+ }).catch(orNotKept);
 }
 export async function pendingFor(tripId:string){if(!trusted())return [];return replayOrder(await localDb.outbox.where('tripId').equals(tripId).toArray());}
-export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new LocalError('UPLOAD_SHARED_DEVICE');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});});}
+export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new LocalError('UPLOAD_SHARED_DEVICE');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});}).catch(orNotKept);}
 /** One change to a refused entry. Whatever is not refused any more was handled elsewhere, e.g. in another tab. */
 async function settleRefused(id:string,sending:boolean,work:(db:OfflineDb,entry:Pending)=>Promise<unknown>){
  const db=localDb;
@@ -161,7 +163,7 @@ async function settleRefused(id:string,sending:boolean,work:(db:OfflineDb,entry:
   const view=(await db.snapshots.get(entry.tripId))?.view;
   if(sending&&(!view||view.role==='viewer'||view.trip.archived&&entry.command.entity!=='trip'))throw new LocalError('TRIP_READ_ONLY');
   await work(db,entry);
- });
+ }).catch(orNotKept);
 }
 /** Sends a refused change again as it was. Only for refusals that can pass later; a version conflict will not. */
 export const retryRefused=(id:string)=>settleRefused(id,true,(db,entry)=>{

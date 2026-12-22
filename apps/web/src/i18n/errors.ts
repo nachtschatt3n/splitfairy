@@ -1,4 +1,4 @@
-import {ERRORS,errorMessage,isErrorCode,type ErrorCode,type ErrorParams} from '../../../../packages/domain/src/errors.js';
+import {ERRORS,errorMessage,inputCode,isErrorCode,type ErrorCode,type ErrorParams} from '../../../../packages/domain/src/errors.js';
 import type {Currency} from '../../../../packages/domain/src/model.js';
 import {getLanguage} from '../language.js';
 import {plural} from './messages.js';
@@ -19,6 +19,8 @@ export const LOCAL_ERRORS={
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
  /** Only the German text is shown: English keeps the browser's own words (see `unreachable`). */
  UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
+ /** Only the German text is shown, as above (see `notKept`). */
+ DEVICE_FULL:'This device has no room left. Your change was not kept.',
 } as const;
 export type LocalErrorCode=keyof typeof LOCAL_ERRORS;
 /** An error of the app itself: English `message`, translated by its code like a server error. */
@@ -40,6 +42,7 @@ const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  COMPARE_FIRST:'Dieser Eintrag wurde geändert. Vergleiche ihn zuerst mit dem Stand auf dem Server.',
  SYNC_BEFORE_DISABLING:'Synchronisiere erst alle Änderungen, bevor du den Offline-Zugriff ausschaltest.',
  UNREACHABLE:'Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.',
+ DEVICE_FULL:'Auf diesem Gerät ist kein Speicherplatz mehr frei. Deine Änderung wurde nicht gespeichert.',
 };
 const DE:German<typeof ERRORS>={
  SIGN_IN_REQUIRED:'Bitte melde dich an.',
@@ -189,27 +192,46 @@ const DE:German<typeof ERRORS>={
 };
 /** Texts without a code: stored by an older version, or on the server (a receipt's `error`). */
 const codeOf=new Map<string|null,string>([...Object.entries(ERRORS),...Object.entries(LOCAL_ERRORS)].reverse().map(([code,text])=>[typeof text==='string'?text:null,code]));
-/** Marks a request that did not get through. The browser's error stays the same one, message included; a timeout is known by its name. */
-export const unreachable=(error:unknown)=>error instanceof TypeError?Object.assign(error,{code:'UNREACHABLE' satisfies LocalErrorCode}):error;
+/** The same error, message included, with a code of ours. A DOMException has a read-only `code` of its own, so plain assignment would throw. */
+const mark=(error:unknown,code:LocalErrorCode)=>error instanceof Error?Object.defineProperty(error,'code',{value:code,configurable:true}):error;
+/** Marks a request that did not get through. Only `api.ts` can tell: IndexedDB has errors of the same names. */
+export const unreachable=(error:unknown)=>mark(error,'UNREACHABLE');
+/** Chromium aborts the transaction, so Dexie's error is an AbortError that names the reason only in its message. */
+const deviceFull=(error:unknown):boolean=>error instanceof Error&&(error.name==='QuotaExceededError'||error.message.startsWith('QuotaExceededError')||deviceFull((error as {inner?:unknown}).inner));
+/** Marks a change this device could not keep because it is full. For writes that were undone as a whole. */
+export const notKept=(error:unknown)=>deviceFull(error)?mark(error,'DEVICE_FULL'):error;
 type Coded={message?:string;error?:string;code?:unknown;params?:unknown};
 const german=(code:unknown,params:unknown):string|undefined=>{
  const text=typeof code!=='string'?undefined:isErrorCode(code)?DE[code]:Object.hasOwn(LOCAL_DE,code)?LOCAL_DE[code as LocalErrorCode]:undefined;
  return typeof text==='function'?params&&typeof params==='object'?(text as (params:unknown)=>string)(params):undefined:text;
 };
+/** The code a text stands for: one of ours, or the list of issues the server sends for a refused form. */
+const codeOfText=(text='')=>{
+ const known=codeOf.get(text);
+ if(known||!text.startsWith('['))return known;
+ try{return inputCode(JSON.parse(text));}catch{return undefined;}
+};
+/** Whether a stored code belongs to the text stored with it. The two codes of the app for errors of the browser always do. */
+const agrees=({code,params}:Coded,text:string|undefined)=>{
+ if(code==='UNREACHABLE'||code==='DEVICE_FULL')return true;
+ const own=({...ERRORS,...LOCAL_ERRORS} as Record<string,string|((params:unknown)=>string)>)[String(code)];
+ return (typeof own==='function'?params&&typeof params==='object'?own(params):undefined:own)===text;
+};
+/** Faults of the app or the device: technical, and in the browser's language. */
+const technical=(error:unknown):error is Error=>error instanceof TypeError||error instanceof Error&&['AbortError','TimeoutError','QuotaExceededError'].includes(error.name);
 /**
  * What to tell someone about an error: a caught one, one stored with a queued change, or its bare text.
  * English is exactly the error's own text, or `fallback` for something that is not an error. German goes
- * by code; a text nobody translated is shown as it is rather than hidden, except a fault in the app's own code.
+ * by code; a text nobody translated is shown as it is rather than hidden, except a technical fault.
+ * v0.20.0 replaces only the text of a stored refusal and leaves the code, so where the two disagree the text counts.
  */
 export function errorText(error:unknown,fallback=''):string{
  const from:Coded=typeof error==='string'?{message:error}:error&&typeof error==='object'?error as Coded:{};
  const text=(error instanceof Error||typeof error==='string'?from.message:from.error)||undefined;
  if(getLanguage()==='en')return text??fallback;
- const known=german(from.code,from.params)??german(codeOf.get(text??''),undefined);
+ const known=(error instanceof Error||agrees(from,text)?german(from.code,from.params):undefined)??german(codeOfText(text),undefined);
  if(known)return known;
- if(error instanceof Error&&(error.name==='TimeoutError'||error.name==='AbortError'))return LOCAL_DE.UNREACHABLE;
- // A fault in the app itself is technical, and in the browser's language.
- if(error instanceof TypeError)return fallback||error.message;
+ if(technical(error))return fallback||error.message;
  return text??fallback;
 }
 /** What to keep with a queued change so it can be shown in any language later. */

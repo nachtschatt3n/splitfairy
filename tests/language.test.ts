@@ -4,7 +4,8 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {setLanguage} from '../apps/web/src/language.js';
 import {messages} from '../apps/web/src/i18n/messages.js';
-import {errorText,LocalError,storedError} from '../apps/web/src/i18n/errors.js';
+import Dexie from 'dexie';
+import {errorText,LocalError,notKept,storedError} from '../apps/web/src/i18n/errors.js';
 import {api,ApiError} from '../apps/web/src/api.js';
 import {t} from '../apps/web/src/i18n/welcome.js';
 import {dateTime,fmt,fmtTime,formatCurrency,list,money,month,number,setDisplay,weekday} from '../apps/web/src/format.js';
@@ -204,6 +205,17 @@ describe('errors',()=>{
   setLanguage('de');
   for(const e of [lost,slow,storedError(lost)])expect(errorText(e,'Ging nicht')).toBe('Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.');
   expect(errorText(fault,'Ging nicht')).toBe('Ging nicht');expect(errorText(fault)).toBe(fault.message);
+ });
+ it('says that the device is full only for a change that was not kept, and never blames the connection for it',()=>{
+  // What Dexie rejects with when a transaction is aborted: in Chromium for lack of space, in other browsers with the reason as its name.
+  const aborted=(message:string)=>Object.assign(new Error(message),{name:'AbortError'}),names=Dexie as unknown as Record<string,new(message:string)=>Error>;
+  const full=()=>[aborted('QuotaExceededError '),new names.AbortError('QuotaExceededError'),new names.QuotaExceededError('no room'),new DOMException('no room','QuotaExceededError'),Object.assign(aborted('x'),{inner:new DOMException('no room','QuotaExceededError')})];
+  const other=aborted('Transaction aborted');
+  expect(notKept(other)).toBe(other);expect(full().map(e=>errorText(notKept(e),'Failed'))).toEqual(full().map(e=>e.message));
+  setLanguage('de');
+  for(const e of full())expect(errorText(notKept(e),'Ging nicht')).toBe('Auf diesem Gerät ist kein Speicherplatz mehr frei. Deine Änderung wurde nicht gespeichert.');
+  // Elsewhere the change may well be on the server, so nothing is said about it.
+  for(const e of [...full(),notKept(other),new DOMException('slow','TimeoutError')])expect(errorText(e,'Ging nicht')).toBe('Ging nicht');
  });
  it('recognises old texts without a code, and never hides one it does not know',()=>{
   setLanguage('de');
