@@ -10,4 +10,4 @@ The account page was looked at in screenshots, 375 and 1366 px wide, in both lan
 
 WebKit, Firefox and tablets are left to CI. No real phone was used.
 
-CI on the integrated commit and deployment are outstanding until [metrics](metrics.json) says released. The skill for assistants changed one line, the path to the access tokens, so copies of it outside this repository need the same change.
+Released on 22 December 2026, see [metrics](metrics.json). The skill for assistants changed one line, the path to the access tokens, so copies of it outside this repository need the same change.

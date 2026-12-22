@@ -16,6 +16,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.19.0](../releases/v0.19.0/plan.md) | C09–14, D12, P01 | Refused offline edits are compared and sent again on purpose. Receipt photos are turned level. The crash screen reports its error class. | `7f45e643` · `sha256:b74df3a4…` |
 | [v0.20.0](../releases/v0.20.0/plan.md) | D13–15, E10, F10, F12 | Receipts need bounded memory, measured in the image that ships. Limits on what one person can make the server hold. Backup, receipt and mail failures are log events. CSV and the printed statement are tested. | `09f9bf58` · `sha256:6c7e407f…` |
 | [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. The language belongs to the account. German amounts can be typed as `1.234,56`. | `99727be2` · `sha256:e4d0ca9d…` |
+| [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | Nine currencies beyond EUR and USD, one rate each per trip ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. | `428fb3da` · `sha256:2398a468…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -25,12 +26,11 @@ A code audit in December 2026 found that these planned features already existed.
 
 ## Planned
 
-Work that can be finished without the operator comes first. Real devices, the recovery drill and the alert need the operator, so they are together in v1.0.0. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. The Wise links were in v0.22.0 and moved to v0.23.0, because they wait for one fact from the operator.
+Work that can be finished without the operator comes first. Real devices, the recovery drill and the alert need the operator, so they are together in v1.0.0. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
 
 | Version | Features | Scope |
 |---|---|---|
-| [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | **Next.** Currencies beyond EUR and USD ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. |
-| [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. Designed in [decision 014](../architecture/decisions/014-bank-links.md), and planned as v1.3.0 at first. Built. The operator decided to release it before a real statement could be compared. |
+| [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | **Next.** Link an expense to the Wise transaction that paid for it, read from a statement file. Designed in [decision 014](../architecture/decisions/014-bank-links.md), and planned as v1.3.0 at first. Built. The operator decided to release it before a real statement could be compared. |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |

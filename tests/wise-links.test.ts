@@ -386,9 +386,9 @@ describe('backup, restore and rollback',()=>{
   }finally{await restored.app.close();restored.db.close();}
  });
  // The releases a rollback would go back to, run from their tags. CI checks out every tag; a clone without one skips.
- // v0.22.0 is not tagged yet, so its approved candidate stands in until then.
- const OLD=([['v0.19.0'],['v0.21.0'],['v0.22.0','87cf367']] as const).map(([name,...candidate])=>{
-  const commit=[`refs/tags/${name}`,...candidate].map(ref=>{try{return execFileSync('git',['rev-parse','--verify','--quiet',`${ref}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}}).find(Boolean)??null;
+ const OLD=['v0.19.0','v0.21.0','v0.22.0'].map(name=>{
+  let commit:string|null=null;
+  try{commit=execFileSync('git',['rev-parse','--verify','--quiet',`refs/tags/${name}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{/* a clone without the tag */}
   if(!commit&&process.env.CI)throw new Error(`CI must provide the ${name} tag`);
   return [name,commit] as const;
  });
