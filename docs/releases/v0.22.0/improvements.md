@@ -6,3 +6,7 @@
 - The Wise suggestions, in v0.23.0, have to compare amounts in the new currencies.
 - When the server is away for longer than the browser tries, live updates stop until the trip is opened again. The app still asks every 15 seconds.
 - The comparison refuses a stay's offline edit as a whole when only its cost is in doubt. The other changes have to be typed again.
+- A start on a personal device that fails slowly can put the next person back on the sign-in page. A reload brings them back. Compare the account before leaving, as elsewhere.
+- A trip that is created late can close a dialog the next person has open, and an unfinished request can keep their buttons disabled until it ends.
+- The check before sending a photo or document comes just before the file is prepared. Pass the account along with the request, as changes do.
+- If the scan could not tell the currency and amounts were typed in an older version, the question is still about the paper.

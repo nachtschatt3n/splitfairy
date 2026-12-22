@@ -1,6 +1,6 @@
 # Security review
 
-**Changes required** at pre-squash commit `7b59663`. All four findings are fixed. The recheck at pre-squash commit `b9c95b8` confirmed that and **required changes** for more cases of the same kind. They are fixed too. **The final check is pending.**
+**Approved** at pre-squash commit `7673444`, by an independent check of the last fixes, after changes required at pre-squash commit `7b59663`. All four findings are fixed. The recheck at pre-squash commit `b9c95b8` confirmed that and **required changes** for more cases of the same kind. They are fixed too.
 
 | Finding | Severity | Fix |
 |---|---|---|
@@ -17,7 +17,9 @@ The same pattern was then looked for elsewhere, and four more late answers were 
 | A message on screen while signing out stayed on the sign-in page. | medium | Signing out clears it. Only the notice that a session has ended remains. |
 | A late answer could ask the next person the first question about the name, or close their trip after a deletion. | low | Dropped in the same way. |
 
-While fixing these, one more was found: photos and documents still to be sent, when several were chosen, would have been sent by the next person. The rest is now left unsent. Each fix has a test that was shown to fail without it, except the same guard for place photos and for documents on a stay.
+While fixing these, one more was found: photos and documents still to be sent, when several were chosen, would have been sent by the next person. The rest is now left unsent. Each fix has a test that was shown to fail without it, except the same guard for place photos, documents on a stay, several photos of one receipt, an invitation and reconnecting.
+
+The last check left five low findings. None shows anything of another account. They are in the [follow-ups](improvements.md).
 
 The review found nothing in who may change rates, in malformed or oversized rates, in the checks for assistants, or in tokens left behind after signing out. An empty local database named after the account's ID stays on the device, as before. No dependency changed.
 

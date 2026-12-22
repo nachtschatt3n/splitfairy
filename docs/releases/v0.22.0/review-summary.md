@@ -1,6 +1,6 @@
 # Code review
 
-**Approved** at pre-squash commit `7b59663`, with six low findings. All are fixed. A separate rollback rehearsal of the same commit required changes. Both approved the fixes at pre-squash commit `b9c95b8`. **The check of what changed after that is pending.**
+**Approved** at pre-squash commit `7b59663`, with six low findings. All are fixed. A separate rollback rehearsal of the same commit required changes. Both approved the fixes at pre-squash commit `b9c95b8`, and an independent check **approved** what changed after that at pre-squash commit `7673444`.
 
 | Finding | From | Severity | Fix |
 |---|---|---|---|
