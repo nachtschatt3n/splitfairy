@@ -1,6 +1,6 @@
 # Open acceptance criteria
 
-Everything is built. Open: **Understandable**, the CI matrix and the independent reviews. These gates have tests:
+Everything is built, and the findings of the [reviews](review-summary.md) are fixed. Open: **Understandable**, the CI matrix and the final approval. These gates have tests:
 
 | Gate | Test |
 |---|---|
@@ -20,7 +20,7 @@ Everything is built. Open: **Understandable**, the CI matrix and the independent
 - **Stale answers.** A change to either expense makes every answer fail with 409 and no change. Two people who each keep a different one end with exactly one posted expense, also with three equal expenses and in every order. An answer after "keep both" is refused, and "keep both" twice succeeds.
 - **Keep both writes no expense.** Both versions and the history stay as they were, and an edit queued elsewhere still goes through.
 - **Nothing is lost in a merge.** Receipts with several photos and notes arrive at the kept expense. The voided one has its history. The documented way to undo a merge works. Notes over the limit and more than ten receipts are refused without a change.
-- **Stay and Wise links follow the payment**, for "keep only one" and for a merge. A stay whose cost has a receipt can be saved from its form and by an app of v0.23.0. The owner of a Wise link finds it on the kept expense, also after linking the same transaction to both. For everyone else the answer, the trip, the activity, the events and the log are byte-identical whether or not a link exists.
+- **Stay and Wise links follow the payment**, for "keep only one" and for a merge. Editing the stay afterwards does not change a cost that others share too. A stay whose cost has a receipt can be saved from its form and by an app of v0.23.0. The owner of a Wise link finds it on the kept expense, also after linking the same transaction to both. For everyone else the answer, the trip, the activity, the events and the log are byte-identical whether or not a link exists.
 - **Remembered.** After "keep both" nobody is asked again, on any device, also after a backup and restore. A new title does not ask again. A new date or amount does, if the two are still similar.
 - **An entry is never refused for being similar.** Not in the app, over the API or through an assistant, and not when a listed expense is unknown or has changed.
 - **Permissions.** Author, other member, organizer and viewer, for each answer, on an open and an archived trip. The server refuses what the screen does not offer. A member of another trip learns nothing.
@@ -29,10 +29,10 @@ Everything is built. Open: **Understandable**, the CI matrix and the independent
 - **Offline answers.** Each answer given offline is shown at once, survives a reload and is sent once. A refused one says why, can be discarded and leaves the pair open. Later edits of both expenses wait with it. A pair with an expense that is itself queued can be answered, and the answer waits if that expense is refused.
 - **Shared device.** Answers work with a connection. Without one they fail with a reason, and nothing is stored on the device.
 - **Assistants.** Without a pair, both answers are byte-identical to v0.23.0. With one they name it. The list of tools is unchanged. `not_duplicate_of` is remembered. `get_trip` is identical with and without stored answers.
-- **Rollback.** v0.21.0, v0.22.0 and v0.23.0, run from their tags, open, edit, void, back up and restore a database with answers and merged expenses. Balances and answers are unchanged when the new version returns. Each refuses a queued answer as a whole, and its app shows it without a crash. The one known limit, saving a stay whose cost has a receipt of one item, is asserted as it is.
+- **Rollback.** v0.21.0, v0.22.0 and v0.23.0, run from their tags, open, edit, void, back up and restore a database with answers and merged expenses. Balances and answers are unchanged when the new version returns. Each refuses a queued answer as a whole, and its app shows it without a crash. The one known limit, saving a stay whose cost has a receipt and is still a single line paid by one family, is asserted as it is, with a receipt of several items.
 - **Two languages.** Every state in English and German, at 375 px and on a desktop. Nothing is cut off, no axe finding, all of it possible by keyboard, and differences are not shown by colour alone.
 - **Understandable.** Two people who did not build it, one per language, can say what each button will do before pressing it. Until then this gate is open.
-- **Large trips.** A trip with 2,000 expenses, all of one amount and day, stays usable and shows at most 100 pairs. The measured time is recorded.
+- **Large trips.** A trip with 2,000 expenses, all of one amount and day, stays usable and shows at most 100 pairs. With 16,000 the search ends after the fixed number of comparisons. The measured time is recorded.
 - Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit.
 - Independent code and security reviews approve the shipped tree.
 
