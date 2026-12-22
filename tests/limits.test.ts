@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import Fastify from 'fastify';
 import sharp from 'sharp';
 import {afterEach,describe,expect,it,vi} from 'vitest';
+import {createApp} from '../apps/server/src/app.js';
 import {checkShape} from '../apps/server/src/body-shape.js';
 import {normalizePage,normalizePhoto} from '../apps/server/src/receipt-files.js';
 import {uploadRoom} from '../apps/server/src/rooms.js';
@@ -49,6 +50,11 @@ describe('pictures',()=>{
   const webp=await small().webp().toBuffer(),size=Buffer.alloc(4);size.writeUInt32LE(2_000_000);
   const heavy=Buffer.concat([webp,Buffer.from('XMP '),size,Buffer.alloc(2_000_000,65)]);heavy.writeUInt32LE(heavy.length-8,4);
   for(const picture of [film,heavy])for(const normalize of [normalizePage,normalizePhoto])await expect(normalize(base64(picture))).rejects.toThrow('too much besides the picture');
+ });
+ it('refuses a WebP cut into very many parts',async()=>{
+  const webp=await small().webp().toBuffer(),cut=(parts:number)=>{const file=Buffer.concat([webp,...Array(parts).fill(Buffer.from('ALPH\0\0\0\0'))]);file.writeUInt32LE(file.length-8,4);return base64(file);};
+  await expect(normalizePage(cut(10_000))).rejects.toThrow('too much besides the picture');
+  expect((await sharp(await normalizePage(cut(100))).metadata()).format).toBe('jpeg');
  });
  it('takes photos and screenshots with the data phones put in them, turned the right way and with their colours',async()=>{
   const xmp='<x:xmpmeta xmlns:x="adobe:ns:meta/">'+'<!-- edited -->'.repeat(500)+'</x:xmpmeta>';
@@ -166,6 +172,16 @@ describe('rooms',()=>{
 });
 
 describe('trips',()=>{
+ /** A trip whose notes can be filled with a character up to a share of the limit, counted in characters. */
+ const full=()=>{
+  const store=new Store(new DatabaseSync(':memory:')),user:User={id:'u',email:'a@example.com',name:'A',admin:true};store.addUser(user);
+  const trip=store.createTrip(user,'Lake week','2026-10-01','2026-10-08');
+  const put=(trip:Trip)=>store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),trip.id);
+  trip.families=[{id:'cedar',name:'Cedar',version:1}];trip.people=people as Trip['people'];put(trip);
+  return {store,user,trip,
+   fill:(letter:string,share:number)=>{const large=store.getTrip(user,trip.id);large.events=Array.from({length:Math.ceil(TRIP_LIMIT*share/2100)},(_,i)=>({id:'e'+i,title:'Walk',date:'2026-10-02',kind:'activity',owner:'',notes:letter.repeat(2000),participants:[],version:1}) as never);put(large);},
+   save:(entity:string,value:unknown,version=0)=>store.mutate(user,trip.id,command(entity,value,version) as never)};
+ };
  it('stop growing at a fixed size, and stay open to everybody at once below it',async()=>{
   const {accounts,post,get,peak}=await start(3);let refused='';
   for(const member of accounts)for(let i=0;i<5;i++){
@@ -202,6 +218,25 @@ describe('trips',()=>{
   for(let i=1;i<200;i++)save('event',{id:'e'+i},1,'delete');
   expect(save('shopping',{id:'bread',text:'Bread',eventId:null,done:false}).shopping).toHaveLength(1);
  });
+ it('count bytes, not characters',()=>{
+  const {store,trip,fill,save}=full();
+  fill('€',.5);expect(()=>save('shopping',{id:'bread',text:'Bread',eventId:null,done:false})).toThrow(/reached its size limit/);
+  fill('n',.5);expect(save('shopping',{id:'bread',text:'Bread',eventId:null,done:false}).shopping).toHaveLength(1);
+  expect(store.answerSize(trip.id)).toBeGreaterThan(TRIP_LIMIT*.5);
+ });
+ it('can have their expenses voided when full, but not made larger that way again and again',()=>{
+  const {store,user,trip,fill,save}=full();
+  for(let i=0;i<9;i++)save('expense',expense('e'+i,500,{lines:expense('e',500).lines.map(line=>({...line,splits:[{amount:100,weights:[{id:people[0].id,weight:1}]}]}))}));
+  const rest=TRIP_LIMIT-store.answerSize(trip.id);fill('n',rest/TRIP_LIMIT*.95);
+  const each=(store.answerSize(trip.id)-TRIP_LIMIT+rest)/Math.ceil(rest*.95/2100);fill('n',(rest-20_000)/each*2100/TRIP_LIMIT);
+  const start=store.answerSize(trip.id);expect(start).toBeGreaterThan(TRIP_LIMIT-50_000);expect(start).toBeLessThan(TRIP_LIMIT);
+  const longer=(i:number)=>{const e=store.getTrip(user,trip.id).expenses.find(e=>e.id==='e'+i)!;return {...e,status:'void',lines:e.lines.map(line=>({...line,label:'x'.repeat(300)}))};};
+  expect(save('expense',{...store.getTrip(user,trip.id).expenses[0],status:'void'},1).expenses[0].status).toBe('void');
+  expect(()=>save('expense',{...longer(1),status:'posted'},1)).toThrow(/reached its size limit/);
+  expect(save('expense',longer(1),1).expenses[1].status).toBe('void');
+  expect(()=>{for(let i=2;i<9;i++)save('expense',longer(i),1);}).toThrow(/reached its size limit/);
+  expect(store.answerSize(trip.id)).toBeLessThan(TRIP_LIMIT+1_100_000);
+ });
  it('show the newest versions of an expense that fit in one answer',()=>{
   const store=new Store(new DatabaseSync(':memory:')),user:User={id:'u',email:'a@example.com',name:'A',admin:true};store.addUser(user);
   const trip=store.createTrip(user,'Lake week','2026-10-01','2026-10-08');trip.expenses=[{id:'x'} as never];
@@ -228,4 +263,21 @@ it('keeps live updates of one person to a number of connections, and frees them'
  expect(await connect(member)).toBe(429);expect(await connect(other)).toBe(200);
  streams[0].destroy();await wait(200);expect(await connect(member)).toBe(200);
  for(const stream of streams)stream.destroy();
+});
+
+it('sends stored files piece by piece, however many are asked for at once',async()=>{
+ const {accounts:[member],open,post,peak}=await start(),calls:ClientRequest[]=[];
+ const stay={id:'cabin',name:'Cabin',from:'2026-10-01',to:'2026-10-08'};
+ expect((await post(at(member,'/commands'),JSON.stringify(command('stay',stay)),member)).status).toBe(200);
+ const stored=await post(at(member,'/files'),JSON.stringify({stayId:'cabin',name:'a.txt',data:Buffer.alloc(10_000_000,'a').toString('base64')}),member);
+ expect(stored.status).toBe(201);const {id}=JSON.parse(stored.text),before=await peak();
+ // Nobody reads the answers, so what the server has read of a file stays with it.
+ const answers=await Promise.all(Array.from({length:40},()=>new Promise<number>(resolve=>{const call=open(at(member,'/files/'+id),0,member,'GET');calls.push(call);call.on('response',response=>resolve(response.statusCode!)).end();})));
+ expect(new Set(answers)).toEqual(new Set([200]));await wait(500);
+ expect(await peak()-before).toBeLessThan(100);
+ for(const call of calls)call.destroy();
+});
+it('gives up on requests that never finish, and takes a limited number of connections',async()=>{
+ const app=await createApp({store:new Store(new DatabaseSync(':memory:')),adminEmail:'a@example.com',secret:'a very long integration test secret',sendMail:async()=>{},dataDir:'/nonexistent',startWorker:false});
+ try{expect(app.server.requestTimeout).toBe(300_000);expect(app.server.maxConnections).toBe(1000);}finally{await app.close();}
 });

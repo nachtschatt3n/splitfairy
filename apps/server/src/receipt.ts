@@ -47,6 +47,7 @@ function parseTrip(row:Row){
    typeof r.id==='string'&&/^[a-z0-9_-]+$/i.test(r.id)&&Number.isSafeInteger(r.version)&&Number.isInteger(r.pages??1)&&(r.pages??1)>=1&&(r.pages??1)<=MAX_RECEIPT_PAGES))return trip;
  }catch{/* Leave the damaged row untouched. */}
 }
+/** Not held to the size limit of a trip: a reading has a small limit of its own, and losing it would lose the receipt. */
 function persist(store:Store,row:Row,trip:Trip){
  trip.version++;
  const updated=store.db.prepare('UPDATE trips SET data=? WHERE id=? AND data=?').run(JSON.stringify(trip),row.id,row.data);

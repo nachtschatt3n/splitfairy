@@ -25,10 +25,12 @@ export function adminChanges(db:DatabaseSync,email:string){
  const target=z.email().parse(email.trim().toLowerCase());
  return db.prepare('SELECT id,email,email=? AS promote FROM users WHERE admin<>(email=?)').all(target,target) as {id:string;email:string;promote:number}[];
 }
-/** The most a stored trip may grow to, without its activity log, which has a length limit of its own. Real trips take
+/** The most bytes a stored trip may grow to, without its activity log, which has a length limit of its own. Real trips take
  *  tens of kilobytes; the largest expense the app can make takes 18 MB. */
 export const TRIP_LIMIT=24_000_000;
-const bulk=(trip:Trip,data:string)=>data.length-JSON.stringify(trip.activity).length;
+/** Kept free beyond the limit, so that an expense can still be voided in a full trip. */
+const VOID_RESERVE=1_000_000;
+const bulk=(trip:Trip,data:string)=>Buffer.byteLength(data)-Buffer.byteLength(JSON.stringify(trip.activity));
 export const PHOTOS_PER_STAY=12;
 /** The families a signed-in user belongs to on a trip (through a person with their email). */
 export const familiesOf=(trip:Trip,email:string)=>new Set(trip.people.filter(p=>p.email&&p.email.toLowerCase()===email.toLowerCase()).map(p=>p.familyId));
@@ -165,11 +167,11 @@ export class Store{
   return Number(row?.size??0);
  }
  /** Stores a changed trip. One over the limit may still be changed in any way that does not make it larger. */
- saveTrip(trip:Trip,limited=true){
+ saveTrip(trip:Trip,limit=TRIP_LIMIT){
   const data=JSON.stringify(trip);
-  if(limited&&data.length>TRIP_LIMIT){
+  if(Buffer.byteLength(data)>limit){
    const before=String(this.db.prepare('SELECT data FROM trips WHERE id=?').get(trip.id)!.data);
-   if(bulk(trip,data)>Math.max(TRIP_LIMIT,bulk(readTrip(before),before)))throw new InputError('This trip has reached its size limit. Remove or shorten something first, or continue in a new trip.');
+   if(bulk(trip,data)>Math.max(limit,bulk(readTrip(before),before)))throw new InputError('This trip has reached its size limit. Remove or shorten something first, or continue in a new trip.');
   }
   this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(data,trip.id);
  }
@@ -242,7 +244,7 @@ export class Store{
    else{if(!['failed','review'].includes(receipt.status))throw new InputError('This receipt cannot be dismissed');receipt.status='dismissed';}
    receipt.version++;trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${action} receipt`});trip.activity=trip.activity.slice(0,300);
-   this.saveTrip(trip,false);this.changed(tripId);this.db.exec('COMMIT');return trip;
+   this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
  /** Checks that receipts can be combined (same trip, yours or you organize, not read or posted yet) and returns them in order with their photo counts. */
@@ -275,7 +277,7 @@ export class Store{
    Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
-   this.saveTrip(trip,false);this.changed(tripId);this.db.exec('COMMIT');return trip;
+   this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
  /** Per-email sign-in budget that survives new codes and spoofed client IPs: 5 codes and 10 wrong guesses per hour. */
@@ -606,8 +608,9 @@ export class Store{
     }
    }
    trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${command.action} ${command.entity}`});trip.activity=trip.activity.slice(0,300);
-   // Changes to the trip itself, removing something and voiding an expense add next to nothing.
-   this.saveTrip(trip,command.action==='save'&&command.entity!=='trip'&&!(command.entity==='expense'&&(command.value as Expense).status==='void'));this.changed(tripId);
+   // Changes to the trip itself and removing something add next to nothing.
+   const voids=command.entity==='expense'&&command.action==='save'&&(command.value as Expense).status==='void';
+   this.saveTrip(trip,command.action!=='save'||command.entity==='trip'?Infinity:TRIP_LIMIT+(voids?VOID_RESERVE:0));this.changed(tripId);
    this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());
    if(paymentDigest)this.db.prepare('INSERT INTO repayment_mutations(id,digest) VALUES(?,?)').run(command.mutationId,paymentDigest);
    this.db.exec('COMMIT');
