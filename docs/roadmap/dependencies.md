@@ -7,7 +7,11 @@ The coordinator fixes the domain contract before parallel edits. Land H01–10 f
 v0.22.0 does not wait for the operator.
 
 - v0.22.0: B24 and the account page (M02–03), which takes over the language setting from the name sheet. B24 adds optional fields and no migration; its receipt reader must not be released before its web screens.
-- v0.23.0: N, Q and R01–03. Built. The operator decided to release it before a real statement could be compared.
+- v0.23.0: N, Q and R01–03. Released. The operator decided to release it before a real statement could be compared.
+
+## v0.24.0
+
+B25, expenses that were entered twice. It waits for nothing and comes before v1.0.0, so that the integrated acceptance covers it. It uses `entryOf` from B24 and adds one optional field to the trip and no migration. The domain rule and the server commands come first; the screens and the assistant tools need both. See [decision 016](../architecture/decisions/016-expenses-entered-twice.md).
 
 ## v1.0.0
 
@@ -21,7 +25,7 @@ These need the operator, a real device or the deployment. F11, the monitoring al
 
 ## The v0.23.0 split
 
-Built, see the [release plan](../releases/v0.23.0/plan.md).
+Released, see the [release plan](../releases/v0.23.0/plan.md).
 
 | Lane | Owns | Waits for |
 |---|---|---|

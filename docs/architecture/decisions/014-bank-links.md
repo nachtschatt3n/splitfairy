@@ -1,6 +1,6 @@
 # 014. Links between expenses and Wise transactions
 
-**Status** Accepted for v0.23.0 and built, not released. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
+**Status** Accepted, released in v0.23.0. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
 
 A link says: my Wise transaction paid for this expense. It is a private note. It never changes an expense, total, rate or balance.
 

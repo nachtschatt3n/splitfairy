@@ -17,6 +17,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.20.0](../releases/v0.20.0/plan.md) | D13–15, E10, F10, F12 | Receipts need bounded memory, measured in the image that ships. Limits on what one person can make the server hold. Backup, receipt and mail failures are log events. CSV and the printed statement are tested. | `09f9bf58` · `sha256:6c7e407f…` |
 | [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. The language belongs to the account. German amounts can be typed as `1.234,56`. | `99727be2` · `sha256:e4d0ca9d…` |
 | [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | Nine currencies beyond EUR and USD, one rate each per trip ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. | `428fb3da` · `sha256:2398a468…` |
+| [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file ([decision 014](../architecture/decisions/014-bank-links.md)). Planned as v1.3.0 at first. Released by decision of the operator before a real statement could be compared. | `421beb14` · `sha256:21ea38b1…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -30,7 +31,7 @@ Work that can be finished without the operator comes first. Real devices, the re
 
 | Version | Features | Scope |
 |---|---|---|
-| [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | **Next.** Link an expense to the Wise transaction that paid for it, read from a statement file. Designed in [decision 014](../architecture/decisions/014-bank-links.md), and planned as v1.3.0 at first. Built. The operator decided to release it before a real statement could be compared. |
+| [v0.24.0](../releases/v0.24.0/plan.md) | B25 | **Next.** Notice when one payment was entered twice, and ask what to keep or merge. Designed in [decision 016](../architecture/decisions/016-expenses-entered-twice.md). |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |

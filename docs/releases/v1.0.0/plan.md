@@ -11,4 +11,4 @@ This release also takes the work that needs the operator or the deployment, move
 
 R04, fetching from Wise directly, is not part of this release. It needs a decision by the operator first.
 
-Lane G builds on v0.23.0. Work began from baf4b8f across parallel branches. Record the actual promotion base after prior acceptance. See [dependencies](../../roadmap/dependencies.md) and [acceptance](acceptance.md).
+Lane G builds on v0.24.0. Work began from baf4b8f across parallel branches. Record the actual promotion base after prior acceptance. See [dependencies](../../roadmap/dependencies.md) and [acceptance](acceptance.md).
