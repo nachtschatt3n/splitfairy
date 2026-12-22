@@ -24,6 +24,8 @@ describe('reading a Wise statement',()=>{
   expect(rows).toEqual([{reference:'CARD-1001',date:'2026-10-03',amount:-8400,currency:'EUR',text:'Harbour Grill',other:{amount:-9210,currency:'USD'},known:true,count:1}]);
   expect(skipped).toBe(0);
   expect(JSON.stringify(rows)).not.toMatch(/SECRET|98765|4417|19:42|0\.37/);
+  // Money that comes back keeps its sign in both currencies.
+  expect(read(statement({'Transaction Type':'CREDIT','Amount':'84.00','Exchange To':'USD','Exchange To Amount':'92.10'})).rows).toMatchObject([{amount:8400,other:{amount:9210,currency:'USD'}}]);
  });
  it('reads a byte order mark, CRLF, quotes, line breaks in cells and columns in another order',()=>{
   const text='Bar "Sol", upstairs\nroom 2';

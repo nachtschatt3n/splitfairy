@@ -1,11 +1,10 @@
-# Security review pending
+# Security review
 
-Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest.
+**Approved** at pre-squash commit `4e81462`, with one low finding, fixed: the documents did not say that a removed link stays in SQLite's write-ahead log until it is written over. Only someone with access to the data volume can read it, and new backups do not contain it.
 
-This is the first feature in splitfairy that handles data from a third-party financial account, so the
-review is not a formality.
+Not covered: a real statement, whether Safari shows an old screen when going back after signing out, a backup in the real container, and the logs of a proxy.
 
-Directed specifically at:
+This is the first feature that handles data from a third-party financial account. The review was directed at:
 
 - **Containment.** A trip is one JSON document returned whole to every member, and `visibleTrip` redacts
   exactly one field of one entity. Verify that no Wise-derived value is stored on the trip, and that a

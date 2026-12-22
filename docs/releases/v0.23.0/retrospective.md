@@ -1,11 +1,8 @@
-# v0.23.0 retrospective pending
+# Retrospective
 
-Review the code and tests for lanes N, Q and R.
+Written before the release. Deployment is not covered.
 
-Record what shipped — the commit and image digest — in [metrics](metrics.json).
-
-The question worth answering: the receipt inbox looked like an exact fit for this feature and was not
-one, and the reason was invisible from the type definitions — the inbox is filtered by status and never
-by author, and `dismissed` is a tombstone nothing reads. Ask what else in this codebase looks reusable
-from its types and is not from its queries. Verify actions from the previous release and assign
-follow-ups in [improvements](improvements.md).
+- The receipt inbox looked like an exact fit for this feature and was not one. It is filtered by status and never by author, and `dismissed` is a tombstone nothing reads. Read the queries, not only the types.
+- The bank link had a home of its own from the start, so nothing had to be hidden from the other members afterwards.
+- Building on a format nobody had compared with a real file left the whole release waiting for one line. Ask for the sample before building.
+- Merging three finished features took longer than expected: texts, limits and rules for late answers had all changed since. Merge earlier.

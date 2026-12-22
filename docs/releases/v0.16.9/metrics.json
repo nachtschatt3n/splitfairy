@@ -1,6 +1,9 @@
 {
   "release": "v0.16.9",
-  "status": "in-progress",
+  "status": "released",
+  "releasedAt": "2026-12-13",
+  "commit": "e386a9eb2259f88c0569b71603ff624fbcc2933d",
+  "digest": "sha256:4604e02ddad0251dab99f880468770ee661f7752691fbefb025c4124994b5ceb",
   "bootstrapWindowUTC": [
     "2026-12-13T12:13:00Z",
     "2026-12-13T12:18:34Z"

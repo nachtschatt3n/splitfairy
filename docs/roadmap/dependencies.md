@@ -11,7 +11,7 @@ v0.22.0 does not wait for the operator.
 
 ## v1.0.0
 
-These need the operator, a real device or the deployment. F11, the monitoring alert, uses the signal of v0.20.0. The recovery drill (F09) needs an off-volume backup and an isolated target, not new code. H18 needs the digest from the registry. Integrated acceptance (G01–02) comes last, on the frozen candidate.
+These need the operator, a real device or the deployment. F11, the monitoring alert, uses the signal of v0.20.0. The recovery drill (F09) needs an off-volume backup and an isolated target, not new code. Integrated acceptance (G01–02) comes last, on the frozen candidate.
 
 ## Later
 

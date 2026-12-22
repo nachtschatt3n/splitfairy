@@ -17,7 +17,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.20.0](../releases/v0.20.0/plan.md) | D13–15, E10, F10, F12 | Receipts need bounded memory, measured in the image that ships. Limits on what one person can make the server hold. Backup, receipt and mail failures are log events. CSV and the printed statement are tested. | `09f9bf58` · `sha256:6c7e407f…` |
 | [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. The language belongs to the account. German amounts can be typed as `1.234,56`. | `99727be2` · `sha256:e4d0ca9d…` |
 
-v0.16.9 (H01–10) is tagged and precedes v0.17.0, but its record was never closed. That is H18 in the [work queue](backlog.md).
+v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
 ## Already built
 
@@ -31,7 +31,7 @@ Work that can be finished without the operator comes first. Real devices, the re
 |---|---|---|
 | [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | **Next.** Currencies beyond EUR and USD ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. |
 | [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. Designed in [decision 014](../architecture/decisions/014-bank-links.md), and planned as v1.3.0 at first. Built. Waits for one fact from the operator: the first line of a real statement. |
-| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11, H18 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, the open v0.16.9 record, and 24 hours of production observation. |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |

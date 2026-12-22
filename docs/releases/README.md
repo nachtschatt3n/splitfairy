@@ -4,7 +4,7 @@ The latest release is [v0.21.0](v0.21.0/plan.md) and the next is [v0.22.0](v0.22
 
 ## Milestones
 
-- [v0.16.9](v0.16.9/plan.md) · H · tagged, record not closed · [evidence](v0.16.9/acceptance.md) · [retro](v0.16.9/retrospective.md)
+- [v0.16.9](v0.16.9/plan.md) · H · released · [evidence](v0.16.9/acceptance.md) · [retro](v0.16.9/retrospective.md)
 - [v0.17.0](v0.17.0/plan.md) · A and B · released · [evidence](v0.17.0/acceptance.md) · [retro](v0.17.0/retrospective.md)
 - [v0.17.1](v0.17.1/plan.md) · B14 · released · [evidence](v0.17.1/acceptance.md) · [retro](v0.17.1/retrospective.md)
 - [v0.17.2](v0.17.2/plan.md) · H16 · released · [evidence](v0.17.2/acceptance.md) · [retro](v0.17.2/retrospective.md)
@@ -16,4 +16,4 @@ The latest release is [v0.21.0](v0.21.0/plan.md) and the next is [v0.22.0](v0.22
 - [v0.21.0](v0.21.0/plan.md) · L02–06 · released · [evidence](v0.21.0/acceptance.md) · [retro](v0.21.0/retrospective.md)
 - [v0.22.0](v0.22.0/plan.md) · B24 and M02–03 · next · [evidence](v0.22.0/acceptance.md) · [retro](v0.22.0/retrospective.md)
 - [v0.23.0](v0.23.0/plan.md) · N, Q and R01–03 · planned, built · [evidence](v0.23.0/acceptance.md) · [retro](v0.23.0/retrospective.md)
-- [v1.0.0](v1.0.0/plan.md) · G, F09, F11 and H18 · planned · [evidence](v1.0.0/acceptance.md) · [retro](v1.0.0/retrospective.md)
+- [v1.0.0](v1.0.0/plan.md) · G, F09 and F11 · planned · [evidence](v1.0.0/acceptance.md) · [retro](v1.0.0/retrospective.md)

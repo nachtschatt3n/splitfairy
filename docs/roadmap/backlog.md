@@ -13,7 +13,6 @@ More currencies (B24) and the account page (M02–03), below.
 | G06 | Real-device checks: two physical devices for conflict recovery, account isolation and invitations; a physical phone for the camera, the rate gate and receipt review; an installed app updated between two real builds; real receipt photos, taken with consent and kept outside Git. | v1.0.0 |
 | F09 | Recovery drill: restore an off-volume copy under 24 hours old within one hour, then exercise rollback. | v1.0.0 |
 | F11 | Monitoring alert on a missing or failed backup, configured with the deployment. The signal (F10) shipped in v0.20.0. | v1.0.0 |
-| H18 | Close the v0.16.9 record. Its tag exists, but `metrics.json` still says in-progress and has no commit or digest. Take the digest from the registry. | v1.0.0 |
 
 ## Open features
 

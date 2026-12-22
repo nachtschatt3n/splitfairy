@@ -1,6 +1,6 @@
 # N, Q and R handover
 
-Built to [decision 014](../../architecture/decisions/014-bank-links.md). Pre-squash commit `9f3b072` was merged onto the approved v0.22.0 candidate, pre-squash commit `87cf367`. Two reviews of the first build found no leak and no way to move a balance; all their findings are fixed, each with a regression test. The reviews bound to the candidate are still open, and so is a review of the merge.
+Built to [decision 014](../../architecture/decisions/014-bank-links.md). Pre-squash commit `9f3b072` was merged onto the approved v0.22.0 candidate, pre-squash commit `87cf367`. Two reviews of the first build found no leak and no way to move a balance; all their findings are fixed, each with a regression test. The [code review](review-summary.md), the [security review](security-summary.md) and a rollback rehearsal with real builds approved pre-squash commit `4e81462`, with low findings only. After it, one test and these documents changed.
 
 What the merge added:
 
@@ -18,6 +18,7 @@ Locally, type check, unit tests and build pass, and so do the mocked browser sui
 Open before release:
 
 - Compare the first line of a real English CSV statement with the [accepted columns](acceptance.md#what-the-parser-accepts).
+- Whether `Amount` includes the fee. The app shows `Amount` as what was charged and ignores `Total fees`. If that is wrong, the charge shown is too low by the fee. No ledger amount is affected.
 - The names of the types that are left out, such as cashback and card orders, were not checked against Wise's list. A wrong name means such a row is listed without a suggestion.
 - One importer strips commas from amounts. If real statements use them as thousands separators, files with amounts from 1,000 are refused.
 - Run the browser tests in WebKit and Firefox. In Safari, also check that going back to a page after signing out does not show an old screen.

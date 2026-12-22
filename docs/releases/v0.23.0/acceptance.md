@@ -42,7 +42,7 @@ Gates:
   back. Both verified against the real delete path. A void expense keeps its link and frees the row.
 - **Rollback.** With links present, v0.19.0, v0.21.0 and v0.22.0 each open the database, edit expenses, among them one paid in pounds, delete a trip, remove a member, and make
   and restore a backup. The right links are gone and the rest are intact when the new version returns.
-- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup. This holds after many random changes and when the link was deleted without `secure_delete`. In the live file, a simple delete leaves no copy either. Not covered are copies left there when SQLite moved rows, volume snapshots of the live file and backups made by a version before v0.23.0.
+- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup. This holds after many random changes and when the link was deleted without `secure_delete`. In the live file, a simple delete leaves no copy either once the write-ahead log is written back, which the running server does not do right after a removal. Not covered are copies left there when SQLite moved rows, volume snapshots of the live file and backups made by a version before v0.23.0.
 - **The parser refuses.** Synthetic files for every refusal in the decision, including the Transactions
   export, a German header, a missing, extra or repeated column, a comma amount, 31 February, a sign that
   contradicts the direction, fee rows, a PDF and an XLSX. No message contains a cell value.

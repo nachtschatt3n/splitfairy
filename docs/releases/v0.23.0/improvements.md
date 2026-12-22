@@ -5,3 +5,4 @@ document, the SSE stream, exports and a restored backup, and the property test s
 leaves every balance byte-identical.
 
 Record defects and automate a regression for each reproducible failure. Recheck at the next release.
+- If the server is rolled back while the Wise sheet is open, removing a link says only "Not found". Nothing is changed. Treat it like a missing connection.

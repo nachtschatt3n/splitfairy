@@ -159,7 +159,7 @@ Someone who runs the server or holds a backup can read the links. The app cannot
 
 SQLite leaves deleted rows in the file. Two measures deal with that:
 
-- **The live file:** the store sets `PRAGMA secure_delete=ON`, and so does the script that revokes old memberships. This is not complete. When SQLite moves rows between pages, a copy of a row can stay in unused space and is no longer found when the row is deleted. In a randomized trial, about one in twenty databases kept a few deleted references.
+- **The live file:** the store sets `PRAGMA secure_delete=ON`, and so does the script that revokes old memberships. This is not complete. When SQLite moves rows between pages, a copy of a row can stay in unused space and is no longer found when the row is deleted. In a randomized trial, about one in twenty databases kept a few deleted references. The removed row also stays in the write-ahead log beside the database file until SQLite writes over it, which can take long on a quiet server.
 - **The backup:** it is written with `VACUUM INTO`, which writes the current rows into a new file. Free space is not copied, so nothing deleted gets into a new backup, whatever the live file still holds. `VACUUM` on a finished copy would also work, but it needs a temporary file as large as the database outside the backup folder, which fails on a read-only root, and it can renumber row IDs, which the membership review compares.
 
 Someone with access to the live file, or to a volume snapshot of it, can still find such leftovers. Older backups keep deleted links until they expire. Versions before v0.23.0 have neither measure: what is deleted during a rollback can stay in the live file and in the backups they make. The first backup by the new version is clean again.
