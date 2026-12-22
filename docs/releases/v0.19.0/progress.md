@@ -1,6 +1,6 @@
 # Handover
 
-C09–14, D12 and P01 are built on `release/v0.19.0`, followed by corrections to the conflict recovery: new IDs for restored items, review for edits built on a refused one, and forms that save against the item they opened. A review of `04b4334` then found that the trip settings and exchange-rate forms undid another organizer's edit, that saving a lone traveller undid a new name of their wallet, and that very tall receipt pages took up to twice the memory. All three are fixed. The images sent for the scored receipts below are unchanged, pixel for pixel, so the scores still apply.
+C09–14, D12 and P01 are built on `release/v0.19.0`, followed by corrections to the conflict recovery: new IDs for restored items, review for edits built on a refused one, and forms that save against the item they opened. A review of pre-squash commit `04b4334` then found that the trip settings and exchange-rate forms undid another organizer's edit, that saving a lone traveller undid a new name of their wallet, and that very tall receipt pages took up to twice the memory. All three are fixed. The images sent for the scored receipts below are unchanged, pixel for pixel, so the scores still apply.
 
 Receipt scores, from [receipt reading](../../engineering/receipt-reading.md), on four synthetic receipts, three runs each before and after:
 

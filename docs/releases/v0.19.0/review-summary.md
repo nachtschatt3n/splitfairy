@@ -1,6 +1,6 @@
 # Code review
 
-**Approved** at `cff25fc`, after two required changes.
+**Approved** at pre-squash commit `cff25fc`, after two required changes.
 
 1. Restoring an item deleted on the server reused its old ID and restarted its version, so an older edit from another device could overwrite the restored item, a repayment amount included. Restored items now get a new ID.
 2. Open trip settings and exchange-rate forms silently reverted another organizer's change. They now send only what the person changed and refuse a clash. The overwrite predates this release.
