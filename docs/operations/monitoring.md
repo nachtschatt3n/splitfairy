@@ -3,3 +3,26 @@
 The server writes structured logs to stdout, exposes `/healthz` for process liveness and `/readyz` for access to SQLite, and handles SIGTERM. Readiness covers a database query. Verify SMTP, receipt extraction and backup health separately.
 
 Monitor probe failures, repeated server errors, filesystem space, receipt processing failures, backup age and SMTP failures. Check the last completed backup and track when a restore was last verified. Production alert and log-sink configuration lives with the deployment. Keep trip identifiers and mail metadata within the authorized operator audience.
+
+## Log events for alert rules
+
+Each line is one JSON object. Match the `event` field exactly. The names are stable and the `msg` text is not. `level` 30 is info, 40 a warning and 50 an error. These events carry no trip, person, address or receipt.
+
+| `event` | `level` | Other fields | Written when |
+| --- | --- | --- | --- |
+| `backup_succeeded` | 30 | `day` (Berlin date) | The scheduled backup was published. |
+| `backup_failed` | 50 | `reason` | A scheduled attempt failed. The next attempt follows after ten minutes, so a lasting fault repeats. |
+| `backup_overdue` | 50 | `lastBackup` (UTC time or `null`), `ageHours` | The newest snapshot is more than 26 hours old. |
+| `backup_interrupted` | 30 | none | Shutdown stopped a running backup. This is no failure. |
+| `backup_state_failed` | 50 | `reason` | A backup marker in `DATA_DIR` could not be written. |
+| `receipt_failed` | 40 | `count` | Reading failed for `count` more receipts since the last check, one minute earlier. |
+| `mail_failed` | 40 | `reason` | One email was not accepted by the SMTP server. Count the lines. |
+| `monitoring_failed` | 50 | `reason` | The check behind `backup_overdue` and `receipt_failed` failed. Written once until it works again. |
+
+`reason` is an error code such as `ENOSPC` or `ESOCKET`, the exit status of the backup worker such as `Backup terminated with 1`, or `Other`. The worker prints the cause of its failure to stderr outside these events. That text can contain file paths with trip identifiers.
+
+Alert on any `backup_overdue`. The server checks at startup and every minute. It reports when the age crosses 26 hours and then once every 24 hours until a newer snapshot exists. A restart neither repeats a report nor skips one. `DATA_DIR/.backup-watch.json` holds this state and can be deleted, which allows one extra report. The age comes from the directory names in `BACKUP_DIR` and so includes backups made by hand. It is the start time of the snapshot and does not prove that the snapshot can be restored. An installation without any snapshot, or with an unreadable `BACKUP_DIR`, is measured from its first check.
+
+A stopped server or a broken log pipeline writes nothing. Pair the rule with one for no `backup_succeeded` in 26 hours. Backup problems never change `/readyz`, because restarting or removing the server would not repair them.
+
+`receipt_failed` excludes receipts that had failed before the server started. A failure in the last minute before a shutdown is not reported. Two lines without an `event` cover faults outside a single receipt or email and are matched by `msg`: `receipt processing failed` and `settle reminders failed`. The backup worker writes `Backup published, but retention failed` as plain text to stderr.

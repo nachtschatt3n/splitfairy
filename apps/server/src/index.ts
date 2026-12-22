@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 import {LOGO_CID} from './mail.js';
 import fastifyStatic from '@fastify/static';
-import {backupDue,startBackup} from './backup-schedule.js';
+import {backupDue,backupWatch,errorCode,failedReceipts,startBackup} from './backup-schedule.js';
 import {Store,adminChanges} from './store.js';
 import {createApp} from './app.js';
 if(!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length<32 || !process.env.ADMIN_EMAIL)throw new Error('AUTH_SECRET (32+ characters) and ADMIN_EMAIL are required');
@@ -32,7 +32,8 @@ const app=await createApp({store,dataDir,adminEmail:process.env.ADMIN_EMAIL,secr
  // Tests and local development without SMTP can capture mail as files; production always has SMTP_HOST.
  if(!transport&&mailCaptureDir){mkdirSync(mailCaptureDir,{recursive:true});writeFileSync(join(mailCaptureDir,`${Date.now()}-${Math.random().toString(36).slice(2)}.json`),JSON.stringify({to,subject,text,html,at:new Date().toISOString()}));return;}
  if(!transport)throw new Error('SMTP is not configured');
- await transport.sendMail({from:process.env.SMTP_FROM,to,subject,text,...(html?{html,attachments:logo?[{filename:'splitfairy.png',content:logo,cid:LOGO_CID,contentType:'image/png'}]:[]}:{})});
+ try{await transport.sendMail({from:process.env.SMTP_FROM,to,subject,text,...(html?{html,attachments:logo?[{filename:'splitfairy.png',content:logo,cid:LOGO_CID,contentType:'image/png'}]:[]}:{})});}
+ catch(error){app.log.warn({event:'mail_failed',reason:errorCode(error)},'email not accepted by SMTP server');throw error;}
  app.log.info('email handed to SMTP server');}});
 const publicDir=resolve('dist/web');
 if(existsSync(publicDir)){await app.register(fastifyStatic,{root:publicDir,prefix:'/'});app.setNotFoundHandler((request,reply)=>{if(request.url.startsWith('/api/'))return reply.status(404).send({error:'Not found'});return reply.sendFile('index.html');});}
@@ -41,7 +42,26 @@ app.log.info({dataDir,model:process.env.OLLAMA_MODEL},'Splitfairy started');
 const checkpoint=join(dataDir,'.last-backup-day');
 let lastBackupDate=await readFile(checkpoint,'utf8').catch(()=>''),retryAfter=0;
 let job:ReturnType<typeof startBackup>|undefined;
+// Event names are an interface for alert rules: docs/operations/monitoring.md. None of these problems may reach readiness.
+const watchBackups=backupWatch(dataDir,resolve(process.env.BACKUP_DIR??join(dataDir,'backups')),app.log);
+let newFailures:ReturnType<typeof failedReceipts>|undefined,watching=false,watchBroken=false;
+async function watch(){
+ if(watching)return;watching=true;
+ try{
+  await watchBackups(Date.now());
+  // The first look only learns which receipts had failed before this start.
+  const count=newFailures?newFailures():(newFailures=failedReceipts(db),0);
+  if(count)app.log.warn({event:'receipt_failed',count},'receipt reading failed');
+  watchBroken=false;
+ }catch(error){
+  if(!watchBroken&&!stopping)app.log.error({event:'monitoring_failed',reason:errorCode(error)},'monitoring check failed');
+  watchBroken=true;
+ }finally{watching=false;}
+}
+let stopping=false;
+void watch();
 const backupTimer=setInterval(async()=>{
+ void watch();
  const day=backupDue(new Date(),lastBackupDate);
  if(!day||job||Date.now()<retryAfter)return;
  try{
@@ -49,15 +69,15 @@ const backupTimer=setInterval(async()=>{
   job=startBackup();
   await job.done;
   lastBackupDate=day;
-  try{writeFileSync(checkpoint,day);}catch(err){app.log.error({err},'backup checkpoint failed');}
-  app.log.info({day},'daily backup completed');
+  try{writeFileSync(checkpoint,day);}catch(err){app.log.error({event:'backup_state_failed',reason:errorCode(err)},'backup checkpoint failed');}
+  app.log.info({event:'backup_succeeded',day},'daily backup completed');
  }catch(err){
   retryAfter=Date.now()+600_000;
-  app.log.error({err},'backup failed');
+  if(stopping)app.log.info({event:'backup_interrupted'},'backup stopped by shutdown');
+  else app.log.error({event:'backup_failed',reason:errorCode(err)},'backup failed');
  }finally{job=undefined;}
 },60_000);
 backupTimer.unref();
-let stopping=false;
 async function shutdown(signal:string){
  if(stopping)return;stopping=true;
  app.log.info({signal},'shutting down');
