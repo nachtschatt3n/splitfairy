@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {MAX_ANSWERS,MAX_PAIRS,answered,openPairs,rememberBoth,similar,similarTo} from '../packages/domain/src/duplicates.js';
+import {MAX_ANSWERS,MAX_COMPARISONS,MAX_PAIRS,answered,openPairs,rememberBoth,similar,similarTo} from '../packages/domain/src/duplicates.js';
 import {PAID_CURRENCIES,commandSchema,convertCents,entryFields,type Expense,type Trip} from '../packages/domain/src/model.js';
 import {expense} from './support/currency-trip.js';
 
@@ -112,6 +112,13 @@ describe('two expenses that may be one payment',()=>{
   const took=performance.now()-start;console.info(`openPairs, 2,000 equal expenses compared with each other: ${Math.round(took)} ms`);
   expect(took).toBeLessThan(10_000);
  });
+ it('stops after a bounded number of comparisons, latest first, however many expenses are alike in amount and day',()=>{
+  let reads=0;
+  const plain=Array.from({length:16_000},(_,i)=>row(`e${i}`,2000,{plans:[i>15_997?'last':`p${i}`]})),many=plain.map(e=>Object.defineProperty({...e},'id',{enumerable:true,get:()=>{reads++;return e.id;}}));
+  const pairs=openPairs(ledger(many)).map(pair=>pair.map(e=>e.id).join(' '));
+  // Comparing all of them would read an ID more than 250 million times.
+  expect(reads).toBeLessThan(5*MAX_COMPARISONS);expect(pairs).toEqual(['e15998 e15999']);
+ },60_000);
 });
 
 describe('the answer "two payments"',()=>{

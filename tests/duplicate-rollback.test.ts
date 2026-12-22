@@ -10,10 +10,12 @@ import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {Store} from '../apps/server/src/store.js';
 import {openPairs} from '../packages/domain/src/duplicates.js';
 import {PAIR_ANSWERS,type Command,type Trip} from '../packages/domain/src/model.js';
+import {RefusedChange} from '../apps/web/src/conflicts.js';
+import {setLanguage} from '../apps/web/src/language.js';
 import {settleStatus} from '../packages/domain/src/settle-status.js';
 import {createBackup,databaseName} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
-import {command,sent} from './support/currency-trip.js';
+import {command,expense,sent} from './support/currency-trip.js';
 import {dinner,freshId,pairTrip,people} from './support/pair-trip.js';
 import {ensureFlock,missing} from './support/tools.js';
 
@@ -24,6 +26,8 @@ const RELEASES=(['v0.21.0','v0.22.0','v0.23.0'] as const).map(name=>{
  return [name,commit] as const;
 });
 const noFlock=missing(ensureFlock(),'flock (util-linux)');
+/** The receipt has several items; the typed cost that takes it over still has one. */
+const ITEMS=[4000,3000,1000,600,400].map((amount,i)=>({label:`Item ${i+1}`,amount}));
 const {olga}=people,asked=(trip:Trip)=>openPairs(trip).map(pair=>pair.map(e=>e.id).join(' '));
 
 describe.each(RELEASES)('%s and answers about expenses entered twice',(release,commit)=>{describe.skipIf(missing(commit,`the ${release} tag`))('run from its own code',{timeout:30_000},()=>{
@@ -42,10 +46,10 @@ describe.each(RELEASES)('%s and answers about expenses entered twice',(release,c
 
  /** `a` and `b` are two payments. `kept` took over the receipt and the stay of `gone`. `x` and `y` are an open pair. */
  function written(){
-  const t=pairTrip();t.scan({id:'r1',pages:2});
+  const t=pairTrip();t.scan({id:'r1',pages:2,items:ITEMS});
   t.send('olga',{entity:'event',value:{id:'plan',title:'Walk',date:'2026-03-04',kind:'activity',participants:[]}});
   t.save('ana',dinner('a'));t.save('ben',dinner('b'),{notDuplicateOf:[{id:'a',date:'2026-03-03',total:2000}]});
-  t.save('ana',dinner('kept',{category:'stay',payer:'elm'},9000));t.save('ana',dinner('gone',{category:'stay',receiptIds:['r1'],notes:'Two nights'},9000));
+  t.save('ana',dinner('kept',{category:'stay',payer:'elm'},9000));t.save('ana',dinner('gone',{category:'stay',receiptIds:['r1'],notes:'Two nights',lines:expense(9000,{},undefined,ITEMS.map(i=>i.amount)).lines},9000));
   t.send('ana',{entity:'stay',value:{id:'s',name:'Flat',from:'2026-03-02',to:'2026-03-05',guests:[{id:'ana',weight:1}],expenseId:'gone'}});
   t.resolve('ana','merge','kept','gone',{value:{notes:'Two nights'}});
   t.save('ana',dinner('x',{},700));t.save('ben',dinner('y',{},700));
@@ -86,6 +90,7 @@ describe.each(RELEASES)('%s and answers about expenses entered twice',(release,c
 
    // The merged pair. A stay whose cost has a receipt cannot be saved: the known limit of a rollback.
    refused(/Receipt is not ready/,()=>save('expense',{...sent(find('gone')),status:'posted'}));
+   expect([find('kept').lines.length,find('gone').lines.length,find('kept').receiptIds]).toEqual([1,5,['r1']]);
    refused(/Invalid booking cost link/,()=>save('stay',stay(trip())));
    save('expense',{...sent(find('kept')),title:'Flat by the sea',notes:'Paid'});expect(net(trip())).toEqual(start);
    save('expense',{...sent(find('kept')),status:'void'});
@@ -127,6 +132,17 @@ describe.each(RELEASES)('%s and answers about expenses entered twice',(release,c
    }
    expect(old.classifyFailure(new old.ApiError('Invalid request',400))).toBe('rejected');
   }finally{old.setLanguage('en');}
+ });
+
+ it.each([['en','The server cannot take this answer right now.'],['de','Der Server kann diese Antwort gerade nicht annehmen.']] as const)('says in words why it refused an answer, back on this version, in "%s"',(language,words)=>{
+  const t=written(),view={trip:t.trip(),role:'organizer' as const,cursor:0},waiting=answer(view.trip,'merge');
+  let error='';try{new old.Store(t.store.db).mutate(olga,t.id,waiting);}catch(e){error=(e as Error).message;}
+  expect(error).toMatch(/^\[/);setLanguage(language);
+  // With the code that every version since v0.20.0 stores, and without it.
+  try{for(const stored of [{error,code:'INVALID_INPUT'},{error}]){
+   const html=renderToStaticMarkup(createElement(RefusedChange,{entry:{id:waiting.mutationId,tripId:t.id,command:waiting,state:'rejected',...stored} as never,server:view,shown:view.trip,refresh:()=>{}}));
+   expect(html).toContain(words);expect(html).not.toContain('invalid_');
+  }}finally{setLanguage('en');}
  });
 
  it('as an app that was not updated yet: enters, edits and voids against this server, and saves a stay whose cost took over a receipt',()=>{

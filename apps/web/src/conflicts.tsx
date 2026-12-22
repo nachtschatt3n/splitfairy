@@ -1,4 +1,4 @@
-import {errorText} from './i18n/errors.js';
+import {answerError,errorText} from './i18n/errors.js';
 import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
@@ -52,7 +52,7 @@ function RefusedAnswer({entry,locked,shown,act,failure}:{entry:Pending;locked:st
  const name=(id:string|undefined,sent?:Partial<ExpenseInput>|null)=>{const e=shown.expenses.find(x=>x.id===id)??sent;return e?.title===undefined?t.answer.gone:t.answer.named(e.title,fmt(e.date??''),formatCurrency(e.total??0,shown.currency));};
  const kept=name(value?.id,value),other=name(command.pair?.id),answer=command.pair?.answer??'both';
  return <div className="conflict">
-  <strong>{t.answer.refused}</strong><span>{errorText(entry)}</span>
+  <strong>{t.answer.refused}</strong><span>{answerError(entry)}</span>
   <p>{t.answer.said[answer]}</p>
   <dl>{answer==='both'?<div><dt>{t.answer.about}</dt><dd>{kept}</dd><dd>{other}</dd></div>:<><div><dt>{t.answer.keep}</dt><dd>{kept}</dd></div><div><dt>{t.answer.voided}</dt><dd>{other}</dd></div></>}
    {answer==='merge'&&value?.notes&&<div><dt>{t.notes}</dt><dd>{value.notes}</dd></div>}</dl>
@@ -118,6 +118,8 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
  // Sent along, so that the comparison and the server speak of the same amount.
  if(kept)next.paid=kept;
  next.title=title.trim();
+ // An edit never moves receipts. One made on top of a merge that was refused still names those the merge would have brought.
+ if(current)next.receiptIds=current.receiptIds;
  let reason='';
  // From a version that does not know this currency, with another amount: the server cannot tell what was paid.
  if(current?.paid&&next.paid===undefined&&!next.entryCurrency&&next.total!==current.total)reason=t.paidUnknown(current.paid.currency);

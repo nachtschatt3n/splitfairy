@@ -2,13 +2,13 @@ import './twice.css';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {ArrowRight,CopyCheck,X} from 'lucide-react';
 import {answered,openPairs,similar,similarTo} from '../../../packages/domain/src/duplicates.js';
-import {entryOf,MAX_EXPENSE_RECEIPTS,type Command,type Expense,type ExpenseInput,type PairAnswer,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {entryOf,expenseSchema,MAX_EXPENSE_RECEIPTS,type Command,type Expense,type ExpenseInput,type PairAnswer,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {Button,Notice,Sheet,fmt,list,number,today,uid,type Resolve} from './common.js';
 import {formatCurrency} from './currency.js';
 import {canChange} from './money.js';
 import {t as common} from './i18n/common.js';
-import {errorText} from './i18n/errors.js';
+import {answerError} from './i18n/errors.js';
 import {t as spend} from './i18n/expenses.js';
 import {t as money} from './i18n/money.js';
 import {t} from './i18n/twice.js';
@@ -136,8 +136,13 @@ function comparison(trip:Trip,pair:[Expense,Expense],me:Me):Row[]{
  ];
 }
 
-/** Everything about an expense that is shown or answered on, so that a change to it is noticed. */
-const print=(e:Expense|undefined)=>e&&JSON.stringify([e.id,e.version,e.title,e.date,e.category,e.total,entryOf(e),e.payers,e.lines,e.notes,e.receiptIds,e.status]);
+/** Everything about an expense that is shown or answered on, so that a change to it is noticed. In the form the server
+ *  stores, because a copy that is still queued has its fields in another order. */
+const print=(e:Expense|undefined)=>{
+ if(!e)return;
+ const stored=expenseSchema.safeParse(e),{id,version,title,date,category,total,payers,lines,notes,receiptIds,status}=stored.success?stored.data:e,paid=entryOf(e);
+ return JSON.stringify([id,version,title,date,category,total,paid&&[paid.currency,paid.total,paid.rate],payers,lines,notes,receiptIds,status]);
+};
 type Stage='compare'|'merge'|'confirm';
 
 /** Compares two saved expenses and answers whether they are one payment. */
@@ -174,7 +179,7 @@ export function PairSheet({trip,pair,me,role,busy,resolve,onClose,onSettled}:{tr
   if(attempt.current?.payload!==payload)attempt.current={payload,mutationId:uid()};
   setSending(true);setFailure('');setChanged(false);
   try{await resolve(what,keeps,drops,{mutationId:attempt.current.mutationId,notes:text});onClose();}
-  catch(error){setSending(false);setFailure(errorText(error,t.failed));}
+  catch(error){setSending(false);setFailure(answerError(error,t.failed));}
  };
  const off=sending||busy,only=(keeps:Expense)=>{setKeep(keeps.id);setAnswer('one');go('confirm');};
  return <Sheet title={t.oneOrTwo} eyebrow={t.enteredTwice} onClose={()=>{if(!sending)onClose();}}><div className="twice-sheet">
@@ -205,7 +210,7 @@ export function PairSheet({trip,pair,me,role,busy,resolve,onClose,onSettled}:{tr
    <div className="twice-result"><div><span className="eyebrow">{t.stays}</span><One trip={trip} expense={kept}/></div><div><span className="eyebrow">{t.isVoided}</span><One trip={trip} expense={other}/></div></div>
    <p className="helper">{t.voidHint}</p>
    {answer==='merge'&&!kept.receiptIds.length&&other.receiptIds.length>0&&<p className="helper">{t.receiptMoves}</p>}
-   {answer==='one'&&other.receiptIds.length>0&&<Notice>{t.receiptReturns}</Notice>}
+   {answer==='one'&&other.receiptIds.length>0&&<Notice>{t.receiptReturns}{receipts<=MAX_EXPENSE_RECEIPTS&&` ${mayMerge?t.mergeKeeps:t.organizerKeeps}`}</Notice>}
    {(shown.stays??[]).filter(s=>s.expenseId===other.id).map(s=><p className="helper" key={s.id}>{t.stayFollows(s.name)}</p>)}
    <BalanceChange trip={shown} voided={other.id}/>
    <div className="sheet-actions"><Button disabled={off} onClick={()=>void send(answer,kept,other)}>{sending?common.saving:answer==='merge'?t.mergeNow:t.voidNow(other.title)}</Button><Button kind="ghost" disabled={sending} onClick={()=>go(answer==='merge'?'merge':'compare')}>{t.back}</Button></div>

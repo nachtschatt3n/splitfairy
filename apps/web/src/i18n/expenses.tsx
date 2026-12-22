@@ -24,6 +24,7 @@ export const t=messages({
  // The form for a new expense.
  addTitle:'Add an expense',
  spend:'Spend',
+ enterTitle:'Enter what it was.',
  enterAmountAndPayer:'Enter a valid amount and who paid.',
  nobodyJoined:'Nobody has joined that plan yet.',
  enterPaidAmounts:'Enter each amount paid with at most two decimal places.',
@@ -116,6 +117,7 @@ export const t=messages({
  couldNotSave:'Die Ausgabe konnte nicht gespeichert werden. Bitte versuch es noch einmal.',
  addTitle:'Neue Ausgabe',
  spend:'Ausgaben',
+ enterTitle:'Gib ein, wofür das war.',
  enterAmountAndPayer:'Gib einen gültigen Betrag ein und wer bezahlt hat.',
  nobodyJoined:'Bei diesem Programmpunkt ist noch niemand dabei.',
  enterPaidAmounts:'Gib jeden bezahlten Betrag mit höchstens zwei Nachkommastellen ein.',

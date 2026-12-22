@@ -5,7 +5,8 @@ import {entryOf,type ExpenseInput,type Trip} from './model.js';
  */
 type Compared=Pick<ExpenseInput,'id'|'date'|'category'|'total'|'payers'|'lines'|'receiptIds'|'status'|'entryCurrency'|'entryTotal'|'entryRate'|'paid'>&{authorId?:string};
 type Ledger=Pick<Trip,'expenses'|'stays'|'notDuplicates'>;
-export const MAX_PAIRS=100,MAX_ANSWERS=2000;
+/** `MAX_COMPARISONS` is reached by about 2,000 expenses of one amount and day of which no two are alike. */
+export const MAX_PAIRS=100,MAX_ANSWERS=2000,MAX_COMPARISONS=2_000_000;
 
 const day=(date:string)=>Date.parse(date)/86400_000;
 const payers=(e:Compared)=>e.payers.filter(p=>p.amount).map(p=>p.familyId);
@@ -51,9 +52,9 @@ export function similarTo(trip:Ledger,expense:Compared,me?:string):Trip['expense
  const check=checks(trip,me);
  return trip.expenses.filter(other=>check.similar(expense,other)&&!check.answered(expense,other));
 }
-/** The pairs nobody has answered, latest first and at most MAX_PAIRS. In each, the one entered first comes first. */
+/** The pairs nobody has answered, latest first, at most MAX_PAIRS and as far as MAX_COMPARISONS go. In each, the one entered first comes first. */
 export function openPairs(trip:Ledger,me?:string):[Trip['expenses'][number],Trip['expenses'][number]][]{
- const check=checks(trip,me),pairs:ReturnType<typeof openPairs>=[];
+ const check=checks(trip,me),pairs:ReturnType<typeof openPairs>=[];let compared=0;
  const rows=trip.expenses.map((expense,index)=>({expense,index,day:day(expense.date)})).filter(({expense})=>expense.status==='posted'&&expense.total)
   .sort((a,b)=>b.day-a.day||b.index-a.index);
  const groups=new Map<string,typeof rows>();
@@ -65,6 +66,7 @@ export function openPairs(trip:Ledger,me?:string):[Trip['expenses'][number],Trip
     const other=group[i];
     // Two with the same total have met in that group already.
     if(key!==`${expense.total}`&&other.expense.total===expense.total)continue;
+    if(++compared>MAX_COMPARISONS)return pairs;
     if(!check.similar(expense,other.expense)||check.answered(expense,other.expense))continue;
     pairs.push(row.index<other.index?[expense,other.expense]:[other.expense,expense]);
     if(pairs.length===MAX_PAIRS)return pairs;

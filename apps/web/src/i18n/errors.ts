@@ -17,6 +17,8 @@ export const LOCAL_ERRORS={
  TRIP_READ_ONLY:'This trip is read-only.',
  COMPARE_FIRST:'This item changed. Compare it with the server first.',
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
+ /** Instead of what a server that does not know these answers says about them (see `answerError`). */
+ ANSWER_NOT_TAKEN:'The server cannot take this answer right now. Please try again later.',
  /** Only the German text is shown: English keeps the browser's own words (see `unreachable`). */
  UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
  /** Only the German text is shown, as above (see `notKept`). */
@@ -41,6 +43,7 @@ const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  TRIP_READ_ONLY:'Diese Reise kannst du nur ansehen.',
  COMPARE_FIRST:'Dieser Eintrag wurde geändert. Vergleiche ihn zuerst mit dem Stand auf dem Server.',
  SYNC_BEFORE_DISABLING:'Synchronisiere erst alle Änderungen, bevor du den Offline-Zugriff ausschaltest.',
+ ANSWER_NOT_TAKEN:'Der Server kann diese Antwort gerade nicht annehmen. Bitte versuch es später noch einmal.',
  UNREACHABLE:'Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.',
  DEVICE_FULL:'Auf diesem Gerät ist kein Speicherplatz mehr frei. Deine Änderung wurde nicht gespeichert.',
 };
@@ -245,6 +248,14 @@ export function errorText(error:unknown,fallback=''):string{
  if(known)return known;
  if(technical(error))return fallback||error.message;
  return text??fallback;
+}
+/**
+ * The same for an answer about two similar expenses. After a rollback the older server refuses the action itself, with a
+ * list of issues nobody can read or act on. There is nothing to correct in an answer either.
+ */
+export function answerError(error:unknown,fallback=''):string{
+ const {code,message,error:stored}=error as Coded;
+ return code==='INVALID_INPUT'||codeOfText(stored??message)==='INVALID_INPUT'?errorText(new LocalError('ANSWER_NOT_TAKEN')):errorText(error,fallback);
 }
 /** What to keep with a queued change so it can be shown in any language later. */
 export const storedError=(error:unknown):{error:string;code?:string;params?:ErrorParams}=>{

@@ -657,6 +657,8 @@ export class Store{
         if(cost.category!=='stay'||(!prior&&cost.receiptIds.length)||cost.status==='draft'||
           (prior&&old?.expenseId!==prior.id)||
           (!prior&&old?.expenseId&&trip.expenses.some(e=>e.id===old.expenseId&&e.status==='posted'))||
+          // An app from before v0.24.0 rebuilds the split from the guests, whatever it was. With a receipt it never could.
+          (prior?.receiptIds.length&&cost.status==='posted'&&!sameExpenseSplit(prior,cost))||
           (cost.status==='posted'?parsed.expenseId!==cost.id:(!prior||parsed.expenseId!==null)))
          throw new InputError('BOOKING_LINK');
         const updated=this.prepareExpense(actor,role,trip,cost,prior);

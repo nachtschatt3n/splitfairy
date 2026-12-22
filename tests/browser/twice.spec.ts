@@ -33,7 +33,7 @@ async function setup(page:Page,dataDir:string,{role,trusted}:Setup){
  }
  const get=():Trip=>store.getTrip(friend,id),find=(expenseId:string)=>get().expenses.find(e=>e.id===expenseId)!;
  const write=(change:(trip:Trip)=>void)=>{const trip=get();change(trip);store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),id);};
- const state={offline:false,sent:[] as Command[],loseAnswer:false,hold:undefined as Promise<void>|undefined};
+ const state={offline:false,sent:[] as Command[],loseAnswer:false,refuse:undefined as string|undefined,hold:undefined as Promise<void>|undefined};
  await page.addInitScript(({owner})=>{if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','yes');if(owner)localStorage.setItem('splitfairy-personal-device',owner);}},{owner:trusted?me.id:''});
  await page.route('**/api/v1/**',async route=>{
   if(state.offline)return route.abort('internetdisconnected');
@@ -42,6 +42,7 @@ async function setup(page:Page,dataDir:string,{role,trusted}:Setup){
   if(url.pathname.endsWith('/image'))return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="100%" height="100%" fill="#eee"/></svg>'});
   const command=url.pathname.endsWith('/commands');
   if(command){state.sent.push(request.postDataJSON());await state.hold;}
+  if(command&&state.refuse)return route.fulfill({status:400,json:{error:state.refuse,code:'INVALID_INPUT'}});
   const account=request.headers()['x-splitfairy-account'];
   const reply=await app.inject({method:request.method() as 'GET',url:url.pathname+url.search,
    headers:{cookie:'splitfairy_session=synthetic',...(body?{'content-type':'application/json'}:{}),...(account?{'x-splitfairy-account':account}:{})},...(body?{payload:body}:{})});
@@ -104,6 +105,31 @@ test.describe('before saving',()=>{
   expect(world.state.sent).toMatchObject([{action:'save',value:{title:'Pizza'},notDuplicateOf:[{id:'dinner',date:'2026-03-03',total:8740}]}]);
   await page.reload();await expect(page.getByRole('button',{name:'Open Pizza'})).toBeVisible();
   await expect(card(page)).toHaveCount(0);
+ });
+ test('the answers check the form as saving does',async({page,world})=>{
+  world.other('expense',cost('dinner','Dinner'));
+  await world.open();const form=await add(page),title=form.getByLabel('What was it?');
+  await title.fill('');await question(page).getByRole('button',{name:'Two payments: save'}).click();
+  await expect(title).toBeFocused();await expect(form).toBeVisible();
+  // The browser's own check is content with spaces.
+  await title.fill('  ');await question(page).getByRole('button',{name:'One payment: save and compare'}).click();
+  await expect(form.getByRole('alert')).toHaveText('Enter what it was.');
+  expect(world.state.sent).toEqual([]);
+  await title.fill('Pizza');await question(page).getByRole('button',{name:'Two payments: save'}).click();await expect(form).toHaveCount(0);
+  await expect.poll(()=>world.get().expenses.map(e=>e.title)).toEqual(['Dinner','Pizza']);
+ });
+ test('comparing goes on undisturbed while the new expense is being synchronized',async({page,world})=>{
+  world.other('expense',cost('dinner','Dinner',{notes:'Card'}));
+  await world.open();await add(page);
+  let release=()=>{};world.state.hold=new Promise(done=>{release=done;});
+  await question(page).getByRole('button',{name:'One payment: save and compare'}).click();
+  await sheet(page).getByRole('button',{name:'One payment: keep only the left one'}).click();
+  await expect(sheet(page).getByRole('heading',{name:'Please check'})).toBeVisible();
+  await expect.poll(()=>world.state.sent.length).toBe(1);
+  release();await expect.poll(()=>world.get().expenses.length).toBe(2);await expect(page.locator('.sync-indicator')).toContainText('All synced');
+  await expect(sheet(page).getByRole('heading',{name:'Please check'})).toBeVisible();await expect(sheet(page).getByRole('alert')).toHaveCount(0);
+  await sheet(page).getByRole('button',{name:'Void “Pizzeria”'}).click();
+  await expect.poll(()=>statuses(world).map(([,status])=>status)).toEqual(['posted','void']);
  });
  test('"Show the other one" saves nothing and opens it',async({page,world})=>{
   world.other('expense',cost('dinner','Dinner'));
@@ -242,6 +268,23 @@ test.describe('without a connection',()=>{
   await expect(refused).toHaveCount(0);await expect(page.getByText('All synced')).toBeVisible();
   await world.open();await expect(card(page).getByRole('button')).toHaveCount(1);
  });
+ test('an edit made on top of a merge that is refused can be sent again, without the receipt it never got',async({page,world})=>{
+  world.scan('r1');world.own(cost('typed','Dinner'));world.own(cost('paper','Trattoria',{receiptIds:['r1']}));
+  await world.open();await world.offline();
+  await card(page).getByRole('button').click();await sheet(page).getByRole('button',{name:'One payment: merge'}).click();
+  await sheet(page).getByRole('radio',{name:/Dinner/}).check();await sheet(page).getByRole('button',{name:'Continue'}).click();
+  await sheet(page).getByRole('button',{name:'Merge the two'}).click();await expect(sheet(page)).toHaveCount(0);
+  await page.getByRole('button',{name:'Open Dinner'}).click();const dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Edit',exact:true}).click();await dialog.getByLabel('What was it?').fill('Supper');await dialog.getByRole('button',{name:'Save changes'}).click();
+  await expect(dialog).toHaveCount(0);
+  world.other('expense',{...sent(world.find('paper')),title:'Trattoria al Lago'});await world.online();
+  await expect(page.getByText('Some offline changes could not be applied.')).toBeVisible();
+  await world.open('people');const refused=page.locator('.conflict');await expect(refused).toHaveCount(2);page.on('dialog',d=>void d.accept());
+  await refused.filter({hasText:'two similar expenses'}).getByRole('button',{name:'Discard my answer'}).click();await expect(refused).toHaveCount(1);
+  await refused.getByText('Compare and resubmit expense',{exact:true}).click();await refused.getByRole('button',{name:'Submit reviewed expense'}).click();
+  await expect.poll(()=>world.find('typed').title).toBe('Supper');await expect(refused).toHaveCount(0);
+  expect(world.find('typed').receiptIds).toEqual([]);expect(world.find('paper')).toMatchObject({status:'posted',receiptIds:['r1']});
+ });
  test('an answer refused for another reason can be sent again unchanged',async({page,world})=>{
   world.other('expense',cost('dinner','Dinner'));world.own(cost('mine','Pizzeria'));
   const archive=(archived:boolean)=>world.write(trip=>{trip.archived=archived;});
@@ -275,6 +318,35 @@ test.describe('on a shared device',()=>{
   await expect(sheet(page)).toHaveCount(0);
   expect(world.get().expenses).toMatchObject([{status:'posted',notes:'Both notes',version:2},{status:'void',version:2}]);
   expect(new Set(world.answers().map(c=>c.mutationId)).size).toBe(1);
+ });
+ for(const answer of [undefined,'Two payments: save','One payment: save and compare'])test(`an expense whose reply was lost is not asked about itself (${answer??'not asked before'})`,async({page,world})=>{
+  if(answer)world.other('expense',cost('dinner','Dinner'));
+  await world.open();
+  // The server gets it, the device does not know, and the next refresh brings it.
+  world.state.loseAnswer=true;const form=await add(page);
+  if(answer)await question(page).getByRole('button',{name:answer}).click();
+  await expect(form.getByRole('alert')).toBeVisible();await world.refresh();
+  await expect(page.getByRole('button',{name:'Open Pizzeria',includeHidden:true})).toHaveCount(1);
+  if(answer?.startsWith('One')){
+   await expect(question(page).getByRole('listitem')).toHaveCount(1);await expect(question(page)).toContainText('Dinner');
+   await question(page).getByRole('button',{name:answer}).click();await expect(sheet(page).getByRole('row',{name:/What it was/})).toHaveText(/Dinner.*Pizzeria/s);
+  }else{await expect(question(page)).toHaveCount(0);await form.getByRole('button',{name:'Save expense'}).click();}
+  await expect(form).toHaveCount(0);
+  expect(world.state.sent).toHaveLength(2);expect(world.state.sent[1]).toEqual(world.state.sent[0]);
+  expect(world.get().expenses).toHaveLength(answer?2:1);
+ });
+ test('an expense whose reply was lost is saved as it was, also when a similar one has come in since',async({page,world})=>{
+  await world.open();world.state.loseAnswer=true;const form=await add(page);await expect(form.getByRole('alert')).toBeVisible();
+  world.other('expense',cost('dinner','Dinner'));await world.refresh();await expect(page.getByRole('button',{name:'Open Dinner',includeHidden:true})).toHaveCount(1);
+  await form.getByRole('button',{name:'Save expense'}).click();await expect(form).toHaveCount(0);
+  expect(world.state.sent[1]).toEqual(world.state.sent[0]);await expect(card(page).getByRole('button')).toHaveCount(1);
+ });
+ test('an answer the server does not know is refused in words',async({page,world})=>{
+  world.own(cost('a','Dinner'));world.own(cost('b','Pizzeria'));await world.open();await card(page).getByRole('button').click();
+  // What v0.23.0 says after a rollback.
+  world.state.refuse=JSON.stringify([{code:'invalid_value',values:['save','delete'],path:['action'],message:'Invalid option: expected one of "save"|"delete"'}],null,2);
+  await sheet(page).getByRole('button',{name:'Two payments: keep both'}).click();
+  await expect(sheet(page).getByRole('alert')).toHaveText('The server cannot take this answer right now. Please try again later.');
  });
  test('an answer to something that has just changed is refused, and both are shown again',async({page,world})=>{
   world.own(cost('a','Dinner'));world.own(cost('b','Pizzeria'));
@@ -321,8 +393,21 @@ test.describe('who is asked',()=>{
   await expect(sheet(page).locator('.twice-choice')).toHaveText([/Two payments: keep both/,/keep only the left one/]);
   await expect(sheet(page)).toContainText('Some answers are missing here');
  });
+ test('a receipt that goes back is explained by what this person can do about it',async({page,world})=>{
+  world.scan('r1');world.other('expense',cost('theirs','Dinner'));world.own(cost('mine','Trattoria',{receiptIds:['r1']}));
+  await world.open();await card(page).getByRole('button').click();await sheet(page).getByRole('button',{name:'One payment: keep only the left one'}).click();
+  const note=sheet(page).locator('.notice');
+  await expect(note).toContainText('Once it is discarded, this expense can no longer be restored.');await expect(note).toContainText('An organizer can merge the two instead');await expect(note).not.toContainText('If you merge');
+ });
  test.describe('an organizer',()=>{
   test.use({role:'organizer'});
+  test('is reminded that merging keeps the receipt, unless there would be too many',async({page,world})=>{
+   world.scan('r1');world.other('expense',cost('theirs','Dinner'));world.own(cost('mine','Trattoria',{receiptIds:['r1']}));
+   const note=sheet(page).locator('.notice'),look=async()=>{await card(page).getByRole('button').click();await sheet(page).getByRole('button',{name:'One payment: keep only the left one'}).click();};
+   await world.open();await look();await expect(note).toContainText('If you merge instead, the receipt is kept.');await page.keyboard.press('Escape');
+   world.write(trip=>{for(const [i,id] of ['theirs','mine'].entries())trip.expenses.find(e=>e.id===id)!.receiptIds=Array.from({length:6},(_,n)=>`r${i}-${n}`);});
+   await world.refresh();await look();await expect(note).toContainText('Discard it there');await expect(note).not.toContainText('merge');
+  });
   test('answers everything, also when nothing would be gained by merging or there are too many receipts',async({page,world})=>{
    seed(world);await world.open();await expect(card(page).getByRole('button')).toHaveCount(2);
    await card(page).getByRole('button',{name:/Boat/}).click();await expect(sheet(page).locator('.twice-choice')).toHaveCount(3);await page.keyboard.press('Escape');
@@ -370,6 +455,34 @@ test('a stay whose cost took over a receipt keeps it, and the rest of the stay c
  await expect(form).toHaveCount(0);await expect.poll(()=>world.get().stays![0].address).toBe('Lake road 1');
  expect(world.state.sent.at(-1)!.value).not.toHaveProperty('bookingExpense');
  expect(world.get().stays![0].expenseId).toBe('typed');expect(world.find('typed')).toMatchObject({receiptIds:['r1'],version:2});
+});
+
+for(const answer of ['one','merge'] as const)for(const mode of ['equal','shares'] as const)test(`editing a stay leaves the cost it got from "${answer}" alone when others share it too (${mode})`,async({page,world})=>{
+ world.other('expense',cost('own','Cabin',{category:'stay',notes:'Two nights'}));world.other('stay',{id:'cabin',name:'Cabin',from:'2026-03-02',to:'2026-03-04',guests:[{id:'ana',weight:1}],schedule:[],expenseId:'own'});
+ const hotel=cost('hotel','Hotel',{category:'stay'});Object.assign(hotel.lines[0].splits[0],{mode});world.own(hotel);
+ world.other('expense',sent(world.find('hotel')),{action:'resolve',expectedVersion:1,pair:{answer,id:'own',version:1}});
+ const before=world.find('hotel');expect(world.get().stays![0].expenseId).toBe('hotel');
+ await world.open('plan/2026-03-02');
+ await page.getByRole('button',{name:'Edit Cabin'}).first().click();const form=page.getByRole('dialog');
+ await form.getByLabel('Address').fill('Lake road 1');await form.getByLabel('Name',{exact:true}).fill('Cabin by the lake');await form.getByRole('button',{name:'Save changes'}).click();
+ await expect(form).toHaveCount(0);await expect.poll(()=>world.get().stays![0]).toMatchObject({address:'Lake road 1',name:'Cabin by the lake',expenseId:'hotel'});
+ expect(world.find('hotel')).toEqual(before);
+});
+test.describe('a stay whose guests share its cost',()=>{
+ test.use({role:'organizer'});
+ test('sends the cost only when it changes, and only what changed',async({page,world})=>{
+  world.other('expense',cost('hotel','Hotel',{category:'stay'}));
+  world.other('stay',{id:'cabin',name:'Cabin',from:'2026-03-02',to:'2026-03-04',guests:[{id:'ana',weight:1},{id:'ben',weight:1}],schedule:[],expenseId:'hotel'});
+  const before=world.find('hotel');await world.open('plan/2026-03-02');
+  const edit=async(label:string,value:string,name='Cabin')=>{
+   await page.getByRole('button',{name:`Edit ${name}`,exact:true}).first().click();const form=page.getByRole('dialog');
+   await form.getByLabel(label).fill(value);await form.getByRole('button',{name:'Save changes'}).click();await expect(form).toHaveCount(0);
+  };
+  await edit('Address','Lake road 1');await expect.poll(()=>world.get().stays![0].address).toBe('Lake road 1');expect(world.find('hotel')).toEqual(before);
+  await edit('Booking cost','90');await expect.poll(()=>world.find('hotel')).toMatchObject({total:9000,title:'Hotel',date:'2026-03-03',version:2});
+  await edit('First night','2026-03-03');await expect.poll(()=>world.get().stays![0].from).toBe('2026-03-03');
+  expect(world.find('hotel')).toMatchObject({total:9000,title:'Hotel',date:'2026-03-03',version:3});
+ });
 });
 
 // Every state in both languages at both sizes: nothing cut off, no axe finding in light or dark.

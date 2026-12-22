@@ -71,6 +71,10 @@ describe('keep both',()=>{
   expect(t.resolve('ana','both','b','a',{shown})).toEqual(before);expect(t.trip()).toEqual(before);
   await new Promise(resolve=>setImmediate(resolve));expect(events).toEqual([]);
  });
+ it('is not reported as done once one of them has been voided',()=>{
+  const t=entered(),shown=t.trip();t.resolve('ben','both','a','b');t.edit('ben','b',{status:'void'});
+  expect(refused(t,()=>t.resolve('ana','both','a','b',{shown}))).toBe('DUPLICATE_CHANGED');
+ });
  it('refuses a later answer that contradicts it',()=>{
   const t=entered(),shown=t.trip();t.resolve('ben','both','a','b');
   for(const answer of ['one','merge'] as const)expect(refused(t,()=>t.resolve('olga',answer,'a','b',{shown}))).toBe('DUPLICATE_CHANGED');
@@ -90,6 +94,8 @@ describe('keep only one',()=>{
  it('returns the receipt of the voided one to the inbox',()=>{
   const t=pairTrip();t.scan({id:'r1',pages:3});t.save('ana',dinner('a',{receiptIds:['r1']}));t.save('ben',dinner('b'));
   const [receipt]=t.resolve('ana','one','b','a').receipts;expect(receipt).toMatchObject({status:'review',expenseId:null,pages:3});
+  // As the screen says before it: once that receipt is discarded, the voided expense cannot come back.
+  t.store.updateReceipt(people.ana,t.id,'r1','dismiss');expect(refused(t,()=>t.edit('ana','a',{status:'posted'}))).toBe('RECEIPT_NOT_READY');
  });
 });
 
@@ -213,12 +219,14 @@ describe('any answer',()=>{
   }
  });
  it('uses the space kept for voiding in a full trip, and no more',()=>{
-  const t=entered(),fill=(size:number)=>{const trip=t.trip();trip.events=[{id:'x',title:'Walk',date:'2026-03-02',kind:'activity',notes:'',participants:[],version:1} as never];
-   const rest=size-Buffer.byteLength(JSON.stringify(trip));trip.events[0].notes='n'.repeat(rest);t.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),t.id);};
-  fill(TRIP_LIMIT+500);
+  // The activity log does not count, so neither does it here.
+  const t=entered(),size=(trip:Trip)=>Buffer.byteLength(JSON.stringify({...trip,activity:undefined})),fill=(bytes:number)=>{const trip=t.trip();trip.events=[{id:'x',title:'Walk',date:'2026-03-02',kind:'activity',notes:'',participants:[],version:1} as never];
+   trip.events[0].notes='n'.repeat(bytes-size(trip));t.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),t.id);};
+  fill(TRIP_LIMIT+500);expect(size(t.trip())).toBeGreaterThan(TRIP_LIMIT);
   expect(refused(t,()=>t.save('ana',dinner('c')))).toBe('TRIP_FULL');
   t.resolve('ana','both','a','b');expect(asked(t.trip())).toEqual([]);
-  t.edit('ana','a',{date:'2026-03-04'});t.edit('ana','a',{status:'void'});t.edit('ana','a',{status:'posted'});
+  // Nothing else but voiding may use it.
+  expect(refused(t,()=>t.edit('ana','a',{date:'2026-03-04'}))).toBe('TRIP_FULL');t.edit('ana','a',{status:'void'});
   const u=entered();const trip=u.trip();trip.events=[{id:'x',title:'Walk',date:'2026-03-02',kind:'activity',notes:'n'.repeat(TRIP_LIMIT+1_100_000),participants:[],version:1} as never];
   u.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),u.id);
   expect(refused(u,()=>u.resolve('ana','both','a','b'))).toBe('TRIP_FULL');
@@ -268,6 +276,9 @@ describe('the stay',()=>{
   t.scan({id:'r2'});
   for(const receiptIds of [[],['r1','r2']])expect(refused(t,()=>t.send('ana',{entity:'stay',value:stay({version:2,bookingExpense:{...sent(t.find('b')),receiptIds}}),expectedVersion:2}))).toBe('RECEIPT_LINK_FIXED');
   expect(refused(t,()=>t.send('ana',{entity:'stay',value:{...stay(),id:'s2',expenseId:'n',bookingExpense:dinner('n',{category:'stay',receiptIds:['r2']})}}))).toBe('BOOKING_LINK');
+  // Nor can an app that rebuilds the split from the guests move a balance.
+  const [line]=sent(t.find('b')).lines,rebuilt={...sent(t.find('b')),lines:[{...line,splits:[{...line.splits[0],weights:[{id:'ana',weight:1}]}]}]};
+  expect(refused(t,()=>t.send('ana',{entity:'stay',value:stay({version:2,bookingExpense:rebuilt}),expectedVersion:2}))).toBe('BOOKING_LINK');
   // Clearing the cost voids it and frees the receipt.
   const cleared=t.send('ana',{entity:'stay',value:stay({version:2,expenseId:null,bookingExpense:{...sent(t.find('b')),status:'void'}}),expectedVersion:2});
   expect(cleared.receipts.find(r=>r.id==='r1')).toMatchObject({status:'review',expenseId:null});

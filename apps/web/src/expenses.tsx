@@ -32,7 +32,7 @@ export function readContributions(fields:Record<string,string>,families:{id:stri
 
 function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{trip:Trip;user:Pick<User,'id'>|null|undefined;save:Save;busy:boolean;onClose:()=>void;forEvent?:string}&Leads){
  // Started from a plan (e.g. a restaurant's bill): linked to it, named and dated after it.
- const {submit,saving,failure}=useExpenseSave(save,onClose);
+ const {id,stored,submit,saving,failure}=useExpenseSave(save,onClose,trip.expenses),form=useRef<HTMLFormElement>(null);
  const preset=trip.events.find(e=>e.id===forEvent);
  const [title,setTitle]=useState(preset?.title??''),[date,setDate]=useState(preset?.date??today()),[amount,setAmount]=useState(''),[payer,setPayer]=useState(trip.families[0]?.id??''),[eventId,setEventId]=useState(preset?.id??''),[category,setCategory]=useState<Expense['category']>('food');
  // Starts as an equal split between all families, shown as one line; the full options open on request.
@@ -46,6 +46,7 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
  /** The expense as typed, or nothing when something is missing, which the form then says. */
  const read=():ExpenseInput|undefined=>{
   setError('');
+  if(!title.trim()){setError(t.enterTitle);return;}
   const problem=paidIn.problem();
   if(problem){setError(problem);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError(t.enterAmountAndPayer);return;}
@@ -64,13 +65,14 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
   const converted=foreign?convertParts(contributions.map(p=>p.amount),paidIn.rate,total):contributions.map(p=>p.amount);
   const payers=contributions.map((p,i)=>({familyId:p.familyId,amount:converted[i]}));
   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError(t.paidMustBeTotal);return;}
-  return {id:uid(),title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
+  return {id,title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
    ...entryFields(paidIn.entry(typed))};
  };
- const create=(e:FormEvent)=>{e.preventDefault();const expense=read();if(expense&&!question.ask(expense))void submit(expense);};
- const answer=(how:Parameters<typeof submit>[1])=>{const expense=read();if(expense)void submit(expense,how);};
+ const create=(e:FormEvent)=>{e.preventDefault();const expense=read();if(expense&&(stored||!question.ask(expense)))void submit(expense);};
+ // These buttons do not submit the form, so they check it as submitting does.
+ const answer=(how:Parameters<typeof submit>[1])=>{const expense=form.current?.reportValidity()?read():undefined;if(expense)void submit(expense,how);};
  return <Sheet title={t.addTitle} eyebrow={t.spend} onClose={onClose}>
-  <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
+  <form className="form-stack expense-form" id="quick-expense" ref={form} onSubmit={create}>
    <label className="amount-field">{t.amountIn(entryCurrency)}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(0)} autoFocus required/></span></label>
    <AmountRead value={amount} currency={entryCurrency}/>
    <PaidIn value={paidIn} typed={typed}/>

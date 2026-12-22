@@ -22,7 +22,7 @@ export function ReceiptReview(props:ReviewProps){
 }
 function ReceiptEditor({trip,user,receipt,today,busy,onClose,save,onDismiss,onCompare,onOpen}:ReviewProps){
  useBackToClose(onClose);
- const {submit,saving,failure}=useExpenseSave(save,onClose);
+ const {id,stored,submit,saving,failure}=useExpenseSave(save,onClose,trip.expenses);
  const [draft,setDraft]=useState<ReceiptDraft>(()=>draftFromReceipt(receipt,trip,today,()=>crypto.randomUUID()));
  const [bulk,setBulk]=useState('');
  // Items with "Custom split…" use the same split editor as a new expense; its result goes into the draft here.
@@ -76,8 +76,8 @@ function ReceiptEditor({trip,user,receipt,today,busy,onClose,save,onDismiss,onCo
   ?{...item,target:'',suggested:false,needsTarget:trip.people.length>1}:item)}));
  const setTarget=(key:string,target:string)=>{if(target===CUSTOM&&!splits[key])setSplits(s=>({...s,[key]:initialSplit(trip,trip.people)}));setItem(key,{target,suggested:false,needsTarget:false});};
  const question=useQuestion(trip,user,[draft.date,draft.payer,draft.category,draft.currency,draft.total,draft.rate,draft.items.map(item=>[item.amount,item.target])]);
- const expense=()=>expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID());
- const confirm=()=>{const value=expense();if(!question.ask(value))void submit(value);};
+ const expense=()=>({...expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID()),id});
+ const confirm=()=>{const value=expense();if(stored||!question.ask(value))void submit(value);};
  // Everyone, a meal or activity (its people), or one family only, e.g. the croissants only the Cedars had.
  const families=trip.families.filter(f=>trip.people.some(p=>p.familyId===f.id));
  const targetChoices=<><option value="">{t.general}</option>{families.length>1&&<optgroup label={t.oneFamily}>{families.map(f=><option key={f.id} value={familyTarget(f.id)}>{t.only(f.name)}</option>)}</optgroup>}{trip.people.length>1&&<optgroup label={t.onePerson}>{trip.people.map(p=><option key={p.id} value={personTarget(p.id)}>{t.only(p.name)}</option>)}</optgroup>}{events.length>0&&<optgroup label={t.mealOrActivity}>{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.participants.length?`${e.title} · ${shortDate(e.date)}`:t.nobodyJoining(`${e.title} · ${shortDate(e.date)}`)}</option>)}</optgroup>}</>;
