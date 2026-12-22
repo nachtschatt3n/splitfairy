@@ -195,10 +195,10 @@ export const replaceRefused=(id:string,command:Command)=>settleRefused(id,true,a
   if(JSON.stringify(linked)!==JSON.stringify(other.command))await db.outbox.update(other.id,{command:linked});
  }
 });
-/** The records a command writes. A stay can carry its booking cost, which is an expense. */
-const writes=({entity,value}:Command)=>{
+/** The records a command writes. A stay can carry its booking cost, which is an expense, and an answer is about two expenses. */
+const writes=({entity,value,pair}:Command)=>{
  const v=value as {id?:string;bookingExpense?:{id:string}}|null;
- return [entity==='trip'?'trip':`${entity}:${v?.id}`,...(entity==='stay'&&v?.bookingExpense?['expense:'+v.bookingExpense.id]:[])];
+ return [entity==='trip'?'trip':`${entity}:${v?.id}`,...(entity==='stay'&&v?.bookingExpense?['expense:'+v.bookingExpense.id]:[]),...(pair?['expense:'+pair.id]:[])];
 };
 /**
  * The later queued changes that build on a refused one. Each expects the version the refused change
