@@ -1,7 +1,8 @@
+import {Fragment} from 'react';
 import type {Currency,Expense,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {formatCurrency,currencySymbol} from './currency.js';
-import {cents} from './common.js';
+import {AmountRead,cents,money,number} from './common.js';
 
 /** What the editor keeps while typing; each mode has its own inputs so switching back and forth loses nothing. */
 export type SplitState={mode:SplitMode;people:string[];families:string[];exact:Record<string,string>;percent:Record<string,string>;shares:Record<string,string>;adjust:Record<string,string>};
@@ -17,8 +18,7 @@ const HELP:Record<SplitMode,string>={
  adjust:'Add what someone owes on top; the rest is shared equally.',
  families:'Choose the families; each pays the same.'};
 const decimal=(value:string|undefined)=>value?.trim()?Number(value.replace(',','.')):0;
-const plain=(n:number)=>String(Math.round(n*1000)/1000);
-const money=(amount:number)=>(Math.abs(amount)/100).toFixed(2);
+const plain=(n:number)=>number(Math.round(n*1000)/1000);
 
 /** One short phrase for how an expense is split, for lists and details. */
 /** Who shares one split, in words: "for Eggslut breakfast", "everyone", "only Uhl", "only Ana" or "5 people". */
@@ -67,8 +67,8 @@ export function initialSplit(trip:Trip,people:Person[],split?:Split|null,mode:Sp
  if(!split.mode)state.mode=split.fixed.length?'families':'shares';
  if(state.mode==='shares')state.shares=Object.fromEntries(people.map(p=>[p.id,plain(weights[p.id]??0)]));
  if(state.mode==='percent')state.percent=Object.fromEntries(split.weights.map(w=>[w.id,plain(weights[w.id])]));
- if(state.mode==='exact')state.exact=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(a)]));
- if(state.mode==='adjust')state.adjust=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(a)]));
+ if(state.mode==='exact')state.exact=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(Math.abs(a))]));
+ if(state.mode==='adjust')state.adjust=Object.fromEntries(Object.entries(fixed).map(([id,a])=>[id,money(Math.abs(a))]));
  if(state.mode==='families'&&split.fixed.length)state.families=split.fixed.map(f=>f.familyId);
  return state;
 }
@@ -152,7 +152,7 @@ export function SplitEditor({trip,people,total,value,onChange,legend='How is it 
   :value.mode==='equal'?<><div className="chip-actions"><button type="button" className="text-button" onClick={()=>set({people:people.map(p=>p.id)})}>Everyone</button><button type="button" className="text-button" onClick={()=>set({people:[]})}>Nobody</button></div>
    <div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=><label key={p.id} className="split-row"><span className="split-name">{p.name}{owes(p.id)}</span><input type="checkbox" checked={value.people.includes(p.id)} onChange={()=>set({people:value.people.includes(p.id)?value.people.filter(x=>x!==p.id):[...value.people,p.id]})}/></label>)}</div>)}</div></>
   :<div className="split-rows">{groups.map(g=><div key={g.id} className="split-family">{familyHead(g)}{g.members.map(p=>{const key=value.mode as 'exact'|'percent'|'shares'|'adjust';const unit=key==='percent'?'%':key==='shares'?'shares':'';const symbol=currencySymbol[currency];const prefix=key==='adjust'?`+ ${symbol}`:key==='exact'?symbol:'';
-   return <label key={p.id} className="split-row"><span className="split-name">{p.name}{key!=='exact'&&owes(p.id)}</span><span className="split-input">{prefix&&<i aria-hidden="true">{prefix}</i>}<input inputMode="decimal" aria-label={`${p.name}: ${MODES.find(m=>m[0]===key)![2].toLowerCase()}`} value={value[key][p.id]??''} placeholder={key==='shares'?'0':key==='percent'?'0':'0.00'} onChange={e=>field(key,p.id,e.target.value)}/>{unit&&<i aria-hidden="true">{unit}</i>}</span></label>;})}</div>)}</div>}
+   return <Fragment key={p.id}><label className="split-row"><span className="split-name">{p.name}{key!=='exact'&&owes(p.id)}</span><span className="split-input">{prefix&&<i aria-hidden="true">{prefix}</i>}<input inputMode="decimal" aria-label={`${p.name}: ${MODES.find(m=>m[0]===key)![2].toLowerCase()}`} value={value[key][p.id]??''} placeholder={key==='shares'?'0':key==='percent'?'0':money(0)} onChange={e=>field(key,p.id,e.target.value)}/>{unit&&<i aria-hidden="true">{unit}</i>}</span></label>{(key==='exact'||key==='adjust')&&<AmountRead value={value[key][p.id]??''} currency={currency}/>}</Fragment>;})}</div>)}</div>}
   <p className="split-footer" aria-live="polite">{footer}</p>
   {'error' in compiled&&valid&&value.mode!=='equal'&&value.mode!=='families'&&touched(value.mode)&&<p className="helper split-warning" role="status">{compiled.error}</p>}
  </fieldset>;

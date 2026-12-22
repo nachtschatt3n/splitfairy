@@ -1,3 +1,4 @@
+import {errorText} from './i18n/errors.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {Copy,KeyRound,Trash2} from 'lucide-react';
 import {api,type AccessToken} from './api.js';
@@ -10,7 +11,7 @@ export function AccessTokens(){
  useEffect(()=>{void load();},[]);
  const mcpUrl=`${location.origin}/mcp`;
  const copy=async(value:string,what:string)=>{try{await navigator.clipboard.writeText(value);setCopied(what);setTimeout(()=>setCopied(''),2500);}catch{setCopied('');}};
- const create=async(e:FormEvent)=>{e.preventDefault();setError('');try{const t=await api.createToken(name.trim()||'Assistant');setFresh(t.token);setName('');await load();}catch(err){setError(err instanceof Error?err.message:'Could not create the token');}};
+ const create=async(e:FormEvent)=>{e.preventDefault();setError('');try{const t=await api.createToken(name.trim()||'Assistant');setFresh(t.token);setName('');await load();}catch(err){setError(errorText(err,'Could not create the token'));}};
  const revoke=async(t:AccessToken)=>{if(!window.confirm(`Revoke "${t.name}"? Anything using it stops working.`))return;await api.revokeToken(t.id);if(fresh?.startsWith(t.prefix))setFresh(null);await load();};
  return <div className="settings-block tokens-block"><span className="eyebrow">AI assistants & access tokens</span>
   <p>Let Claude, Codex or OpenClaw work with your trips. A token acts as you, with your trips and roles. Connect assistants to <code>{mcpUrl}</code> (MCP) or use the API at <code>{location.origin}/api/v1</code>.</p>

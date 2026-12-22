@@ -5,6 +5,7 @@ REST is under `/api/v1`. The PWA uses its session cookie. Assistant clients can 
 | Endpoint under `/api/v1` | Contract |
 | --- | --- |
 | `GET /me`, `POST /auth/request`, `POST /auth/verify` | Identify the current caller or sign in with an emailed code. |
+| `PUT /me` | Change the caller’s `name`, and optionally their `language` (`en`, `de`, or `null` to follow the device). Leaving `language` out keeps it. |
 | `GET /trips`, `GET /trips/:tripId` | List accessible trips and fetch a membership-filtered trip view. |
 | `POST /trips` | Create the trip with `currency` set to `EUR` or `USD` (defaults to `EUR`). |
 | `GET /invites`, `POST /invites/:id/accept`, `POST /invites/:id/decline` | Review and respond to the caller’s eligible invitations. |
@@ -12,5 +13,7 @@ REST is under `/api/v1`. The PWA uses its session cookie. Assistant clients can 
 | `GET /trips/:tripId/expenses/:expenseId/revisions` | Read previous expense versions, newest first, with editor and change time. |
 | `GET /trips/:tripId/events` | Subscribe to change hints, then fetch the current trip view. |
 | `GET /trips/:tripId/settlement` | Return the trip currency, cent balances, suggested transfers and whether the count is provably optimal. Invalid balances return an error. |
+
+A refusal is `{error,code,params}`. `error` is English text. `code` is stable and listed in the [error registry](../../packages/domain/src/errors.ts); `params` holds its values, if any. See [decision 013](decisions/013-german-and-message-catalogue.md).
 
 Trip-scoped invite, membership, receipt, photo and file endpoints apply their respective access checks. The browser sends `X-Splitfairy-Account` on account-bound requests. A mismatch with the authenticated identity returns `401`. Handle `401` by recovering the session, `403` by stopping the operation, and `409` by refreshing before a user-driven retry. The [server routes](../../apps/server/src/app.ts) and [shared schemas](../../packages/domain/src/model.ts) define current behavior. See [AI assistants](../ai-assistants.md) for assistant setup.

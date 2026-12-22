@@ -1,3 +1,5 @@
+import {errorText} from './i18n/errors.js';
+import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {RefusedChange} from './conflicts.js';
 import {AccessTokens} from './tokens.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
@@ -5,7 +7,7 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
 import {CURRENCIES,rate,type Family,type Member,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,ThemePicker,WEIGHTS,fmt,uid,weightLabel,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
+import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
 import {DeviceSettings} from './access.js';
 import {builtBy,builtLike} from './overlay.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
@@ -59,14 +61,13 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   // Take them off every plan first; the queue replays these before the removal.
   try{
    for(const ev of trip.events.filter(x=>x.participants.some(p=>p.id===editing.id)))await save('event',{...ev,participants:ev.participants.filter(p=>p.id!==editing.id)},ev,{requireSuccess:true});
-  }catch(error){setError(error instanceof Error?error.message:'Could not update the plans.');return;}
+  }catch(error){setError(errorText(error,'Could not update the plans.'));return;}
   if(!await remove('person',editing))return;if(oldFamily?.solo)await remove('family',oldFamily);onClose();
  };
- const weightOptions=WEIGHTS.some(([v])=>v===weight)?WEIGHTS:[...WEIGHTS,[weight,`Custom · ${weight}`] as [string,string]];
  return <Sheet title={editing?`Edit ${editing.name}`:'Add a person'} eyebrow="People" onClose={onClose}>
   <form className="form-stack" onSubmit={submit}>
    <label>Name<input value={name} onChange={e=>setName(e.target.value)} placeholder="First name" autoFocus required/></label>
-   <label>Share of costs<select value={weight} onChange={e=>setWeight(e.target.value)}>{weightOptions.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+   <label>Share of costs<select value={weight} onChange={e=>setWeight(e.target.value)}>{weightOptions(weight).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
    <label>Belongs to<select value={target} onChange={e=>setTarget(e.target.value)}>
     {groups.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
     <option value={NEW_FAMILY}>A new family…</option>
@@ -120,7 +121,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
  const otherCurrency=CURRENCIES.filter(c=>c!==tripCurrency).join(' or ');
  // Until someone types here, the field shows the trip's rate as it is now, and saving it does nothing.
  const [typedRate,setTypedRate]=useState<{text:string;opened:Trip}|null>(null),[rateError,setRateError]=useState('');
- const foreignRate=typedRate?.text??(trip.foreignRate?String(trip.foreignRate):'');
+ const foreignRate=typedRate?.text??(trip.foreignRate?number(trip.foreignRate):'');
  const [opened]=useState(trip);
  const submit=async(e:FormEvent)=>{
   e.preventDefault();setError('');
@@ -170,7 +171,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
   <div className="settings-block">
    <h3>Delete trip</h3>
    {hasMoney?<p>Trips with expenses or repayments can only be archived, so nobody loses the record of who paid what.</p>
-    :<><p>Removes the trip, its plans and shopping list for everyone. This cannot be undone.</p><Button kind="delete" disabled={busy} onClick={async()=>{if(!window.confirm(`Delete ${trip.name} for everyone? This cannot be undone.`))return;try{await api.deleteTrip(trip.id);onDeleted();}catch(error){onMessage(error instanceof Error?error.message:'Could not delete the trip');}}}>Delete trip</Button></>}
+    :<><p>Removes the trip, its plans and shopping list for everyone. This cannot be undone.</p><Button kind="delete" disabled={busy} onClick={async()=>{if(!window.confirm(`Delete ${trip.name} for everyone? This cannot be undone.`))return;try{await api.deleteTrip(trip.id);onDeleted();}catch(error){onMessage(errorText(error,'Could not delete the trip'));}}}>Delete trip</Button></>}
   </div>
  </Sheet>;
 }
@@ -180,7 +181,7 @@ function MagicLinkTool({trip}:{trip:Trip}){
  const people=trip.people.filter(p=>p.email);
  const [email,setEmail]=useState(people[0]?.email??''),[valid,setValid]=useState<'1h'|'24h'|'7d'>('24h');
  const [link,setLink]=useState<{url:string;email:string;expires:string}|null>(null),[error,setError]=useState(''),[copied,setCopied]=useState(false);
- const create=async(e:FormEvent)=>{e.preventDefault();setError('');setLink(null);try{setLink(await api.createMagicLink(email.trim(),valid));}catch(err){setError(err instanceof Error?err.message:'Could not create the link');}};
+ const create=async(e:FormEvent)=>{e.preventDefault();setError('');setLink(null);try{setLink(await api.createMagicLink(email.trim(),valid));}catch(err){setError(errorText(err,'Could not create the link'));}};
  const copy=async()=>{if(!link)return;try{await navigator.clipboard.writeText(link.url);setCopied(true);setTimeout(()=>setCopied(false),2500);}catch{/* select it by hand */}};
  return <div className="settings-block magic-block"><span className="eyebrow">Sign-in link (admin)</span>
   <p>For someone whose sign-in email does not arrive: create a link and send it yourself. It signs them in once, then stops working.</p>
@@ -192,7 +193,7 @@ function MagicLinkTool({trip}:{trip:Trip}){
   </form>
   {link&&<div className="token-fresh" role="status"><strong>Sign-in link for {link.email}</strong>
    <div className="token-value"><code>{link.url}</code><Button kind="secondary" onClick={()=>void copy()}><Copy size={15}/> {copied?'Copied':'Copy'}</Button></div>
-   <p className="helper">Works once, until {new Date(link.expires).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})}. Anyone with the link can sign in as {link.email}, so send it only to them. A new link replaces this one.</p></div>}
+   <p className="helper">Works once, until {dateTime(link.expires)}. Anyone with the link can sign in as {link.email}, so send it only to them. A new link replaces this one.</p></div>}
   {error&&<p className="form-error" role="alert">{error}</p>}
  </div>;
 }
@@ -201,7 +202,7 @@ function MagicLinkTool({trip}:{trip:Trip}){
 function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  const [open,setOpen]=useState<boolean|null>(null),[error,setError]=useState('');
  useEffect(()=>{api.adminSettings().then(s=>setOpen(s.signupOpen)).catch(()=>setError('Needs a connection.'));},[]);
- const change=async(next:boolean)=>{setError('');try{const s=await api.setAdminSettings({signupOpen:next});setOpen(s.signupOpen);onChange?.(s.signupOpen);}catch(err){setError(err instanceof Error?err.message:'Could not save');}};
+ const change=async(next:boolean)=>{setError('');try{const s=await api.setAdminSettings({signupOpen:next});setOpen(s.signupOpen);onChange?.(s.signupOpen);}catch(err){setError(errorText(err,'Could not save'));}};
  return <div className="settings-block"><span className="eyebrow">Sign-up (admin)</span>
   <label className="check-label"><input type="checkbox" checked={!!open} disabled={open===null} onChange={e=>void change(e.target.checked)}/> Anyone can sign up with their email address</label>
   <p className="helper">{open?'New people can create an account with an email code and start their own trips.':'Off: only you and people who are in a trip can sign in: someone explicitly invited by an organizer.'}</p>
@@ -211,11 +212,11 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
 
 export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;onDisplay:(next:DisplaySettings)=>void;trip:Trip;view:TripView;user:User|null|undefined;onRename:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
- const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(error instanceof Error?error.message:'That did not work');}};
+ const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,'That did not work'));}};
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
  const [refused,setRefused]=useState<{entries:Pending[];server:TripView}|null>(null);
- const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string}[]>([]);
+ const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string;code?:string;params?:ErrorParams}[]>([]);
  useEffect(()=>{
   let active=true;
   // Refused changes are compared with what the server last sent, not with the view that has local edits on top.
@@ -269,8 +270,8 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
    <section className="card">
     <DeviceSettings view={view}/><div className="settings-block first"><span className="eyebrow">Sync & history</span><h3>{pending?`${pending} change${pending===1?'':'s'} waiting`:'Everything is up to date'}</h3><p>Edits saved offline sync when this app is open and connected.</p>
      {failedPhotos.map(photo=><div key={photo.id} className="conflict">
-      <strong>Receipt upload failed</strong><span>{photo.error}</span>
-      <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined});onRefresh();}}>Retry upload</button>
+      <strong>Receipt upload failed</strong><span>{errorText(photo)}</span>
+      <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>Retry upload</button>
       <button className="text-button" onClick={async()=>{if(confirm('Discard this receipt photo?')){await localDb.photos.delete(photo.id);onRefresh();}}}>Discard photo</button>
      </div>)}
      {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}

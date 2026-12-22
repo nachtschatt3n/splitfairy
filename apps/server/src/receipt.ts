@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {z} from 'zod';
 import {money,type Currency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
+import {ERRORS} from '../../../packages/domain/src/errors.js';
 import {canTurn,estimateTilt,heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
@@ -190,5 +191,5 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   const currency=readReceiptCurrency(parsed.currency,start.trip.currency??'EUR');
   finish({merchant:parsed.merchant,currency,date:normalizeReceiptDate(parsed.date,currency),total:cents(parsed.total),
    items:parsed.items.map(i=>({label:i.label,amount:cents(i.amount)})),status:'review',error:null});
- }catch{finish({status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'});}
+ }catch{finish({status:'failed',error:ERRORS.RECEIPT_READ_FAILED});}
 }

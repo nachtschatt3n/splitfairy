@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {errorMessage} from './errors.js';
+import type {Language} from './language.js';
 export const id=z.string().min(1).max(100);
 export const money=z.number().int().min(-100000000).max(100000000);
 /** A calendar date, exported so callers can validate one without reaching into a schema's shape. */
@@ -183,7 +185,7 @@ export type Trip={currency?:Currency;foreignRate?:number;id:string;name:string;s
  *  the switch: clearing it turns foreign entry off. Null is what a rate cleared offline looks like
  *  until the server has caught up. Expenses already recorded are not affected either way. */
 export const foreignEntryOpen=(trip:{foreignRate?:number|null}):boolean=>!!trip.foreignRate;
-export const foreignEntryClosed=(currency:Currency)=>`This trip is not taking ${currency} amounts: no exchange rate is set. An organizer can set one in trip settings.`;
+export const foreignEntryClosed=(currency:Currency)=>errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
 /** The currencies an amount may be stated in. `stated` are those already in use on the form or the
  *  record: dropping one would relabel its amount as the trip's own money. */
 export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|null},...stated:(Currency|undefined)[]):Currency[]{
@@ -191,7 +193,8 @@ export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|nul
 }
 export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
 export type Command=z.infer<typeof commandSchema>;
-export type User={id:string;email:string;name:string;admin:boolean};
+/** `language` is what this person chose for the app and their emails; without one the app follows the device and emails are English. */
+export type User={id:string;email:string;name:string;admin:boolean;language?:Language};
 export const ROLES=['organizer','member','viewer'] as const;
 export type Role=typeof ROLES[number];
 export type Invitation={id:string;tripId:string;tripName:string;role:Role;expiresAt:string};

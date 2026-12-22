@@ -766,3 +766,5 @@ input[type=date]{min-width:150px}
 /* Keep date controls usable at narrow widths and high zoom. */
 @media(max-width:390px){.expense-form .form-row{grid-template-columns:minmax(0,1fr)}}
 @media(min-width:741px) and (max-width:880px){.receipt-layout{grid-template-columns:minmax(0,1fr)}.receipt-photos{position:static;max-height:35vh}}
+/* How a typed amount was understood (amount.tsx); in a receipt line and a split it takes the full width. */
+.amount-read{grid-column:1/-1}.split-rows .amount-read{padding:0 12px 8px}

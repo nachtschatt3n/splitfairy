@@ -1,10 +1,11 @@
-import {useEffect,useState,type FormEvent} from 'react';
+import {errorText,foreignClosed} from './i18n/errors.js';
+import {Fragment,useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,Camera,Car,ChevronDown,Coins,Plus,ReceiptText,Sun,UtensilsCrossed} from 'lucide-react';
-import {convertCents,convertParts,entryCurrencies,foreignEntryClosed,foreignEntryOpen,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,convertParts,entryCurrencies,foreignEntryOpen,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {receiptCents,receiptDate} from './receipt-draft.js';
 import {ReceiptReview} from './receipt-review.js';
-import {Button,Empty,Sheet,type Save,cents,fmt,today,uid} from './common.js';
+import {AmountRead,Button,Empty,Sheet,type Save,cents,fmt,money,number,today,uid} from './common.js';
 import {ExpenseSheet,canChange} from './money.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,type SplitState} from './split.js';
 
@@ -37,7 +38,7 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  // currency and are converted once, now, at `entryRate`; the expense itself is stored in trip cents.
  const tripCurrency=trip.currency??'EUR';
  const [entryCurrency,setEntryCurrency]=useState<Currency>(tripCurrency);
- const [rateText,setRateText]=useState(trip.foreignRate?String(trip.foreignRate):'');
+ const [rateText,setRateText]=useState(trip.foreignRate?number(trip.foreignRate):'');
  const foreign=entryCurrency!==tripCurrency;
  // Only offered while the trip has a rate. If the rate goes while this form is open, the choice stays
  // and saving is refused: falling back to the trip currency would relabel the amount already typed.
@@ -49,7 +50,7 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  const total=foreign?(rateOk&&Number.isSafeInteger(typed)?convertCents(typed,entryRate):NaN):typed;
  const create=async(e:FormEvent)=>{
   e.preventDefault();setError('');
-  if(closed){setError(foreignEntryClosed(entryCurrency));return;}
+  if(closed){setError(foreignClosed(entryCurrency));return;}
   if(foreign&&!rateOk){setError(`Enter how many ${tripCurrency} one ${entryCurrency} is worth.`);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError('Enter a valid amount and who paid.');return;}
   // An expense for a plan is shared by the people joining it; otherwise the split options decide.
@@ -73,9 +74,10 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  };
  return <Sheet title="Add an expense" eyebrow="Spend" onClose={onClose}>
   <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
-   <label className="amount-field">Amount in {entryCurrency}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00" autoFocus required/></span></label>
+   <label className="amount-field">Amount in {entryCurrency}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(0)} autoFocus required/></span></label>
+   <AmountRead value={amount} currency={entryCurrency}/>
    {choices.length>1&&<label>Paid in<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===tripCurrency?`${c} · the trip currency`:c}</option>)}</select></label>}
-   {closed&&<p className="form-error" role="alert">{foreignEntryClosed(entryCurrency)}</p>}
+   {closed&&<p className="form-error" role="alert">{foreignClosed(entryCurrency)}</p>}
    {foreign&&!closed&&<><label>One {entryCurrency} is worth, in {tripCurrency}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
     <p className="helper">{rateOk?(Number.isSafeInteger(typed)&&typed?<>This expense counts as <strong>{formatCurrency(total,tripCurrency)}</strong> in the trip's balances, converted once at {entryRate}. Everything is settled in {tripCurrency}.</>:<>Amounts are converted once at this rate and stored in {tripCurrency}; the balances stay in {tripCurrency}.</>):<>Enter how many {tripCurrency} one {entryCurrency} is worth, for example 0.92.</>}</p></>}
    <label>What was it?<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Groceries for dinner" required/></label>
@@ -91,7 +93,7 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
    <details className="advanced"><summary>Several payers or a refund <ChevronDown size={16}/></summary>
     <label className="check-label"><input type="checkbox" checked={refund} onChange={e=>setRefund(e.target.checked)}/> This is a refund received by the payer</label>
     <label className="check-label"><input type="checkbox" checked={multiPay} onChange={e=>setMultiPay(e.target.checked)}/> More than one family paid</label>
-    {multiPay&&trip.families.map(f=><label key={f.id}>{f.name} paid in {entryCurrency}<input inputMode="decimal" value={payAmounts[f.id]??''} onChange={e=>setPayAmounts({...payAmounts,[f.id]:e.target.value})} placeholder="0.00"/></label>)}
+    {multiPay&&trip.families.map(f=><Fragment key={f.id}><label>{f.name} paid in {entryCurrency}<input inputMode="decimal" value={payAmounts[f.id]??''} onChange={e=>setPayAmounts({...payAmounts,[f.id]:e.target.value})} placeholder={money(0)}/></label><AmountRead value={payAmounts[f.id]??''} currency={entryCurrency}/></Fragment>)}
    </details>
    {(error||failure)&&<p className="form-error" role="alert">{error||failure}</p>}
    <Button type="submit" disabled={saving||busy||!trip.families.length||!trip.people.length}><Plus size={17}/> Save expense</Button>
@@ -142,7 +144,7 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
   </section>
   {waiting.length>0&&<section className="card review-section inbox-first" aria-label="Receipt inbox"><div className="card-head"><div><span className="eyebrow">A human final look</span><h2>Receipt inbox</h2></div>{writable&&onCombine&&waiting.filter(r=>r.status!=='processing').length>1&&(combining?<button type="button" className="text-button" onClick={()=>setCombining(null)}>Cancel</button>:<button type="button" className="text-button" onClick={()=>setCombining([])}>Combine photos</button>)}</div>
   {writable&&combining&&<p className="helper">Tap the photos of one long receipt from top to bottom; they are read again together as one receipt.</p>}
-  {waiting.map(r=><div className={`receipt-row${combining?.includes(r.id)?' picked':''}`} key={r.id}>{writable&&combining&&r.status!=='processing'?<label className="combine-pick"><input type="checkbox" aria-label={`Combine ${r.merchant||'receipt photo'}`} checked={combining.includes(r.id)} onChange={()=>setCombining(c=>c!.includes(r.id)?c!.filter(x=>x!==r.id):[...c!,r.id])}/>{combining.includes(r.id)&&<b>{combining.indexOf(r.id)+1}</b>}</label>:null}<img className="receipt-thumb" src={`/api/v1/trips/${trip.id}/receipts/${r.id}/image`} alt="" loading="lazy"/><span className="receipt-text"><strong>{r.merchant||'Receipt photo'}</strong><small>{(r.pages??1)>1?`${r.pages} photos · `:''}{r.status==='review'?`${r.items.length} items · ${r.total===null?'Total missing':formatCurrency(r.total,r.currency??trip.currency)} · ready for your check`:r.status==='failed'?`Could not read it${r.error?` (${r.error})`:''}`:r.status==='processing'?'The fairy is reading it…':'Waiting to be read…'}</small></span><span className="receipt-actions-row" hidden={!!combining}>{writable&&r.status==='review'&&<Button kind="secondary" onClick={()=>setReview(r.id)}>Review</Button>}{writable&&r.status==='failed'&&<><Button kind="secondary" disabled={busy} onClick={()=>{setReview(r.id);onReceiptAction(r.id,'manual');}}>Edit manually</Button><Button kind="ghost" disabled={busy} onClick={()=>onReceiptAction(r.id,'retry')}>Retry</Button><Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm('Remove this receipt? You can still add the expense by hand.'))onReceiptAction(r.id,'dismiss');}}>Discard</Button></>}{(r.status==='queued'||r.status==='processing')&&<span className={`pill ${r.status}`}>{r.status==='queued'?'queued':'reading'}</span>}</span></div>)}
+  {waiting.map(r=><div className={`receipt-row${combining?.includes(r.id)?' picked':''}`} key={r.id}>{writable&&combining&&r.status!=='processing'?<label className="combine-pick"><input type="checkbox" aria-label={`Combine ${r.merchant||'receipt photo'}`} checked={combining.includes(r.id)} onChange={()=>setCombining(c=>c!.includes(r.id)?c!.filter(x=>x!==r.id):[...c!,r.id])}/>{combining.includes(r.id)&&<b>{combining.indexOf(r.id)+1}</b>}</label>:null}<img className="receipt-thumb" src={`/api/v1/trips/${trip.id}/receipts/${r.id}/image`} alt="" loading="lazy"/><span className="receipt-text"><strong>{r.merchant||'Receipt photo'}</strong><small>{(r.pages??1)>1?`${r.pages} photos · `:''}{r.status==='review'?`${r.items.length} items · ${r.total===null?'Total missing':formatCurrency(r.total,r.currency??trip.currency)} · ready for your check`:r.status==='failed'?`Could not read it${r.error?` (${errorText(r.error)})`:''}`:r.status==='processing'?'The fairy is reading it…':'Waiting to be read…'}</small></span><span className="receipt-actions-row" hidden={!!combining}>{writable&&r.status==='review'&&<Button kind="secondary" onClick={()=>setReview(r.id)}>Review</Button>}{writable&&r.status==='failed'&&<><Button kind="secondary" disabled={busy} onClick={()=>{setReview(r.id);onReceiptAction(r.id,'manual');}}>Edit manually</Button><Button kind="ghost" disabled={busy} onClick={()=>onReceiptAction(r.id,'retry')}>Retry</Button><Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm('Remove this receipt? You can still add the expense by hand.'))onReceiptAction(r.id,'dismiss');}}>Discard</Button></>}{(r.status==='queued'||r.status==='processing')&&<span className={`pill ${r.status}`}>{r.status==='queued'?'queued':'reading'}</span>}</span></div>)}
   {writable&&combining&&<Button disabled={busy||combining.length<2} onClick={async()=>{if(await onCombine!(combining))setCombining(null);}}>{combining.length<2?'Pick at least two photos':`Combine ${combining.length} photos into one receipt`}</Button>}</section>}
   <section className="card expense-list">
    <div className="card-head"><div><span className="eyebrow">The running story</span><h2>Expenses</h2></div></div>

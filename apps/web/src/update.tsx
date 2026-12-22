@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
+import {t} from './i18n/common.js';
 
 /** The app bundle this page runs, e.g. "/assets/index-AbC123.js". */
 const running=()=>{const src=document.querySelector<HTMLScriptElement>('script[type=module][src*="/assets/index-"]')?.src;return src?new URL(src).pathname:null;};
@@ -76,5 +77,5 @@ export function useAppUpdate(busy:boolean,beforeReload:()=>void){
 
 export function UpdateBanner(){
  const [busy,setBusy]=useState(false);
- return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>A new version of Splitfairy is ready.</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void fetchUpdate().then(()=>location.reload());}}>{busy?'Updating…':'Update now'}</button></div>;
+ return <div className="update-banner" role="status"><RefreshCw size={16} aria-hidden="true"/><span>{t.updateReady}</span><button type="button" className="text-button" disabled={busy} onClick={()=>{setBusy(true);void fetchUpdate().then(()=>location.reload());}}>{busy?t.updating:t.updateNow}</button></div>;
 }

@@ -1,3 +1,4 @@
+import {errorText} from './i18n/errors.js';
 import {useEffect,useState,type ChangeEvent} from 'react';
 import {ChevronLeft,ChevronRight,ImagePlus,Trash2} from 'lucide-react';
 import type {Photo,Trip} from '../../../packages/domain/src/model.js';
@@ -48,7 +49,7 @@ export function StayPhotos({trip,place,actions,onOpen}:{trip:Trip;place:Place;ac
  const pick=async(e:ChangeEvent<HTMLInputElement>)=>{
   const files=[...(e.target.files??[])].slice(0,MAX_PHOTOS-photos.length);e.target.value='';if(!files.length)return;
   setError('');setUploading(files.length);
-  try{await actions.add(place,files);}catch(err){setError(err instanceof Error?err.message:'The photos could not be added.');}finally{setUploading(0);}
+  try{await actions.add(place,files);}catch(err){setError(errorText(err,'The photos could not be added.'));}finally{setUploading(0);}
  };
  return <fieldset className="stay-photos"><legend>Photos</legend>
   {photos.length>0&&<div className="photo-grid">{photos.map((p,n)=><div key={p.id} className="photo-tile">
@@ -68,7 +69,7 @@ export function AddPhotosButton({place,actions}:{place:Place;actions:PhotoAction
  const pick=async(e:ChangeEvent<HTMLInputElement>)=>{
   const files=[...(e.target.files??[])].slice(0,MAX_PHOTOS);e.target.value='';if(!files.length)return;
   setError('');setUploading(files.length);
-  try{await actions.add(place,files);}catch(err){setError(err instanceof Error?err.message:'The photos could not be added.');}finally{setUploading(0);}
+  try{await actions.add(place,files);}catch(err){setError(errorText(err,'The photos could not be added.'));}finally{setUploading(0);}
  };
  return <div className="photo-add-inline">
   {uploading?<span className="helper" role="status">Adding {uploading} photo{uploading===1?'':'s'}…</span>

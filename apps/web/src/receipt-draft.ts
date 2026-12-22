@@ -1,5 +1,7 @@
 import {convertAmounts,convertCents,CURRENCIES,isoDate,money as validCents,rate as rateSchema,type Currency,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
-import {formatCurrency} from './currency.js';
+import {parseCents} from './amount.js';
+import {formatCurrency,money,number} from './format.js';
+export {parseCents};
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
 /** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split). */
@@ -9,12 +11,6 @@ export type DraftItem={key:string;label:string;amount:string;target:string;needs
  *  the expense is built. `rate` is how many trip-currency units one of them buys, as typed. */
 export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:Currency;rate:string;items:DraftItem[]};
 export type TargetTotal={target:string;name:string;people:number;amount:number;items:number};
-export function parseCents(value:string):number|null{
- const normalized=value.trim().replace(/\s/g,'').replace(',','.');
- if(!/^-?\d+(\.\d{0,2})?$/.test(normalized))return null;
- const cents=Math.round(Number(normalized)*100);
- return validCents.safeParse(cents).success?cents:null;
-}
 export function parseRate(value:string):number|null{
  const normalized=value.trim().replace(',','.');
  // '.92' is accepted everywhere else a rate is typed; refusing it only here would be a trap.
@@ -23,10 +19,9 @@ export function parseRate(value:string):number|null{
  return rateSchema.safeParse(parsed).success?parsed:null;
 }
 /** The trip's rate as text, empty when there is none. A rate cleared offline is null, not undefined. */
-const tripRate=(trip:Trip)=>String(trip.foreignRate??'');
-export const formatCents=(n:number)=>(n/100).toFixed(2);
+const tripRate=(trip:Trip)=>trip.foreignRate?number(trip.foreignRate):'';
 export const receiptCents=(value:number|null)=>validCents.safeParse(value).success?value:null;
-const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?formatCents(value):'';
+const extractedAmount=(value:number|null)=>value!==null&&receiptCents(value)!==null?money(value):'';
 export const receiptDate=(date:string)=>isoDate.safeParse(date).success?date:'';
 export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,makeKey:()=>string):ReceiptDraft{
  const date=receiptDate(receipt.date);

@@ -1,8 +1,9 @@
+import {errorText} from './i18n/errors.js';
 import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
 import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
-import {Button,Sheet,cents,fmt,fmtTime,uid,type Remove,type Save} from './common.js';
+import {AmountRead,Button,Sheet,cents,fmt,fmtTime,money,uid,weekday,type Remove,type Save} from './common.js';
 import {builtLike} from './overlay.js';
 import {TransportIcon} from './packing.js';
 import {AirlineBadge,parseFlight} from './airlines.js';
@@ -56,7 +57,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  // the expense from it would drop the foreign reading and leave the amount looking like a euro price.
  const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!linked.entryCurrency);
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
- const [cost,setCost]=useState(linked?(linked.total/100).toFixed(2):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
+ const [cost,setCost]=useState(linked?money(linked.total):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
  const total=cost.trim()?cents(cost):0;
  // The booking is split among the people staying; by their trip shares unless changed.
@@ -100,7 +101,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   try{
    await save('stay',value,originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId});
    onClose();
-  }catch(error){setError(error instanceof Error?error.message:'Could not save your stay.');}
+  }catch(error){setError(errorText(error,'Could not save your stay.'));}
   finally{submitting.current=false;}
  };
  const del=async()=>{if(!stay||!window.confirm(`Remove ${stay.name}?${linked?' Its booking cost stays in Spend.':''}`))return;if(!await remove('stay',stay))return;onClose();};
@@ -126,8 +127,9 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     </>:<p className="helper">No people on the trip yet. You can add the stay now and choose who stays later.</p>}
    </fieldset>
    {simple&&mayEdit?<>
-    <div className="form-row"><label>Booking cost (optional) · {trip.currency??'EUR'}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder="480.00"/></label>
+    <div className="form-row"><label>Booking cost (optional) · {trip.currency??'EUR'}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder={money(48000)}/></label>
      <label>Paid by (optional)<select value={payer} onChange={e=>setPayer(e.target.value)}><option value="">Not paid yet</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
+    <AmountRead value={cost} currency={trip.currency}/>
     {total>0&&guestPeople.length>0?<SplitEditor trip={trip} people={guestPeople} total={total} value={split} onChange={setSplit} legend="How is the booking split?"/>
      :<p className="helper">{linked?'Clear the cost to remove it from Spend (it is voided and can be restored).':'Add the cost and who paid to put it in Spend, split among the people staying.'}</p>}
    </>:linked&&<p className="helper">Booking cost: <strong>{formatCurrency(linked.total,trip.currency)}</strong>{linked.entryCurrency&&linked.entryTotal!==undefined?<> (paid in {linked.entryCurrency}: {formatCurrency(linked.entryTotal,linked.entryCurrency)})</>:null}, recorded as “{linked.title}”. {mayEdit?'It was changed in Spend, so edit it there.':'Only the organizer or whoever added it can change it, in Spend.'}</p>}
@@ -248,7 +250,7 @@ export function TripOverview({trip,day,onDay}:{trip:Trip;day:string;onDay:(d:str
   <div className="card-head"><div><span className="eyebrow">{fmt(trip.start)} – {fmt(trip.end)}</span><h2>The whole trip</h2></div></div>
   <div className="overview-scroll"><div className="overview-grid" style={{gridTemplateColumns:`84px repeat(${days.length*2},minmax(23px,1fr))`}}>
    <span/>
-   {days.map(d=><button key={d} type="button" style={{gridColumn:col(d),gridRow:1}} className={d===day?'ov-day on':'ov-day'} onClick={()=>onDay(d)} aria-label={`Open ${fmt(d)}`}><small>{new Date(`${d}T12:00:00`).toLocaleDateString('en-GB',{weekday:'short'})}</small><strong>{Number(d.slice(-2))}</strong></button>)}
+   {days.map(d=><button key={d} type="button" style={{gridColumn:col(d),gridRow:1}} className={d===day?'ov-day on':'ov-day'} onClick={()=>onDay(d)} aria-label={`Open ${fmt(d)}`}><small>{weekday(d)}</small><strong>{Number(d.slice(-2))}</strong></button>)}
    <span className="ov-lane" style={{gridColumn:1,gridRow:2}}>Stays</span>
    {(trip.stays??[]).filter(s=>s.to>trip.start&&s.from<=trip.end).map((s,i)=><span key={s.id} className={`ov-stay c${i%3}`} style={{gridColumn:stayColumns(s),gridRow:2}} title={`${s.name}: ${nights(s)} nights`}><BedDouble size={13}/> {s.name}</span>)}
    <span className="ov-lane" style={{gridColumn:1,gridRow:3}}>Travel</span>

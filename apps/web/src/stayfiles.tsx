@@ -1,3 +1,4 @@
+import {errorText} from './i18n/errors.js';
 import {useState,type ChangeEvent} from 'react';
 import {FileText,Paperclip,Trash2} from 'lucide-react';
 import type {Stay,Trip} from '../../../packages/domain/src/model.js';
@@ -14,10 +15,10 @@ export function StayFiles({trip,stay,userId,organizer,onChanged}:{trip:Trip;stay
   const tooBig=chosen.find(f=>f.size>10_000_000);if(tooBig){setError(`${tooBig.name} is larger than 10 MB.`);return;}
   setError('');setUploading(chosen.length);
   try{for(const file of chosen)await api.file(trip.id,stay.id,file);await onChanged();}
-  catch(err){setError(err instanceof Error?err.message:'The file could not be attached.');}
+  catch(err){setError(errorText(err,'The file could not be attached.'));}
   finally{setUploading(0);}
  };
- const remove=async(id:string,name:string)=>{if(!window.confirm(`Remove ${name}?`))return;try{await api.deleteFile(trip.id,id);await onChanged();}catch(err){setError(err instanceof Error?err.message:'Could not remove it.');}};
+ const remove=async(id:string,name:string)=>{if(!window.confirm(`Remove ${name}?`))return;try{await api.deleteFile(trip.id,id);await onChanged();}catch(err){setError(errorText(err,'Could not remove it.'));}};
  return <fieldset className="stay-files"><legend>Files</legend>
   {files.length>0&&<ul className="file-list">{files.map(f=><li key={f.id}><a href={fileUrl(trip.id,f.id)} download={f.name}><FileText size={16}/><span><strong>{f.name}</strong><small>{size(f.size)} · added by {f.author}</small></span></a>
    {(organizer||f.authorId===userId)&&<button type="button" className="icon-button subtle" aria-label={`Remove ${f.name}`} onClick={()=>void remove(f.id,f.name)}><Trash2 size={15}/></button>}</li>)}</ul>}

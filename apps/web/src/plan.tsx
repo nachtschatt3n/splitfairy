@@ -1,3 +1,4 @@
+import {errorText} from './i18n/errors.js';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,BookOpen,CalendarDays,MapPin,Pencil,Plus,ReceiptText,Search,Sun,UtensilsCrossed,Wine} from 'lucide-react';
 import {formatCurrency} from './currency.js';
@@ -5,7 +6,7 @@ import {GuestCard,LegCard,LegSheet,StayCard,StaySheet,TripOverview,dayEntries,st
 import {PhotoViewer,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
 import {TransportIcon} from './packing.js';
 import type {Event,Leg,Shopping,Stay,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,fmt,fmtTime,today,uid,type Remove,type Save} from './common.js';
+import {Button,Empty,Sheet,fmt,fmtTime,today,uid,weekday,type Remove,type Save} from './common.js';
 import {api} from './api.js';
 import {MealShopping,ShoppingSheet,ShoppingSummary} from './shopping.js';
 
@@ -20,7 +21,7 @@ function PlaceLookup({name,address,onPick,onAddress}:{name:string;address:string
   const q=[name,address].map(x=>x.trim()).filter(Boolean).join(', ');if(q.length<3){setError('Type the restaurant name first.');return;}
   setLooking(true);setError('');setResults(null);
   try{const found=await api.places(q);setResults(found);if(!found.length)setError('Nothing found. Add the town, or type the address.');}
-  catch(err){setError(err instanceof Error?err.message:'Address lookup failed; type the address instead.');}
+  catch(err){setError(errorText(err,'Address lookup failed; type the address instead.'));}
   finally{setLooking(false);}
  };
  return <div className="place-lookup">
@@ -110,7 +111,7 @@ export function Plan({trip,save,remove,busy,photos,who,intent,onAddBill,routeDay
 
  return <>
   <TripOverview trip={trip} day={day} onDay={setDay}/>
-  <div className="day-strip" role="tablist" aria-label="Trip days">{days.map(d=><button key={d} role="tab" aria-selected={day===d} onClick={()=>setDay(d)} className={day===d?'selected':''}><span>{new Date(`${d}T12:00:00`).toLocaleDateString('en-GB',{weekday:'short'})}</span><strong>{d.slice(-2)}</strong>{(trip.events.some(e=>e.date===d)||(trip.legs??[]).some(l=>l.departDate===d))&&<i className="day-dot" aria-hidden="true"/>}</button>)}</div>
+  <div className="day-strip" role="tablist" aria-label="Trip days">{days.map(d=><button key={d} role="tab" aria-selected={day===d} onClick={()=>setDay(d)} className={day===d?'selected':''}><span>{weekday(d)}</span><strong>{d.slice(-2)}</strong>{(trip.events.some(e=>e.date===d)||(trip.legs??[]).some(l=>l.departDate===d))&&<i className="day-dot" aria-hidden="true"/>}</button>)}</div>
   <div className="two-column plan-grid">
    <section className="card" aria-label={`Plans for ${fmt(day)}`}>
     <div className="card-head"><div><span className="eyebrow">{fmt(day)}</span><h2>The day</h2></div></div>

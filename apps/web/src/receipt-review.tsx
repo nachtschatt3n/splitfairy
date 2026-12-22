@@ -1,11 +1,12 @@
+import {foreignClosed} from './i18n/errors.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
 import type {Expense,Receipt,Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
-import {convertCents,entryCurrencies,foreignEntryClosed,foreignEntryOpen,type Currency} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,foreignEntryOpen,type Currency} from '../../../packages/domain/src/model.js';
 import {useExpenseSave} from './use-expense-save.js';
-import {fmt,useBackToClose,type Save} from './common.js';
-import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,formatCents,parseCents,personTarget,restoreDraft,reviewSummary,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
+import {AmountRead,fmt,money,useBackToClose,type Save} from './common.js';
+import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,restoreDraft,reviewSummary,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
 import {receiptDraftStorage} from './offline.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 const shortDate=fmt;
@@ -52,7 +53,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
  // A receipt printed in another currency still shows as what it is: reading its amounts as the trip's
  // own money would be wrong. It waits here until the trip has a rate, or its currency is corrected.
  const closed=summary.foreign&&!foreignEntryOpen(trip);
- const problems=closed?[foreignEntryClosed(draft.currency),...summary.problems.filter(p=>!p.startsWith('Enter the rate'))]:summary.problems;
+ const problems=closed?[foreignClosed(draft.currency),...summary.problems.filter(p=>!p.startsWith('Enter the rate'))]:summary.problems;
  const events=[...trip.events].sort((a,b)=>a.date.localeCompare(b.date));
  const setItem=(key:string,patch:Partial<ReceiptDraft['items'][number]>)=>setDraft(d=>({...d,items:d.items.map(i=>i.key===key?{...i,...patch}:i)}));
  // "Only <payer>": the family that paid keeps it (their own snacks, the toilet paper for their flat).
@@ -74,6 +75,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
    <div className="receipt-fields">
     <div className="form-row"><label>Name<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>Date<input type="date" value={draft.date} required onChange={e=>changeDate(e.target.value)}/></label></div>
     <div className="form-row"><label>Paid by<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>Category<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}><option value="food">Food</option><option value="activity">Activity</option><option value="transport">Transport</option><option value="stay">Stay</option><option value="other">Other</option></select></label><label>Printed in<select value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as Currency,trip))}>{entryCurrencies(trip,receipt.currency,draft.currency).map(c=><option key={c} value={c}>{c}</option>)}</select></label><label>Receipt total ({draft.currency})<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
+    <AmountRead value={draft.total} currency={draft.currency} read={parseCents}/>
     <div className="receipt-bulk"><label>Assign every item to<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk,suggested:false,needsTarget:false}))}))}>Apply to all</button></div>
     <div className="receipt-items" role="group" aria-label="Receipt items">
      <div className="receipt-tally" role="group" aria-label="Running totals">{summary.groups.map(g=><span key={g.target||'general'}><b>{formatCurrency(g.amount,draft.currency)}</b> {g.target?g.name:'Everyone'}</span>)}</div>
@@ -88,12 +90,13 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
       </div>
       {more&&<select aria-label={`Assign item ${i+1}`} value={item.needsTarget?'unassigned':item.target} onChange={e=>setTarget(item.key,e.target.value)}>{item.needsTarget&&<option value="unassigned" disabled>Choose who shares</option>}{targetOptions}</select>}
       <button type="button" className="icon-button" aria-label={`Remove item ${i+1}`} onClick={()=>setDraft(d=>({...d,items:d.items.filter(x=>x.key!==item.key)}))}><Trash2 size={16}/></button>
+      <AmountRead value={item.amount} currency={draft.currency} read={parseCents}/>
       {item.target===CUSTOM&&splits[item.key]&&<div className="receipt-item-split"><SplitEditor trip={trip} people={trip.people} total={parseCents(item.amount)??0} currency={draft.currency} value={splits[item.key]} onChange={next=>setSplits(s=>({...s,[item.key]:next}))} legend={`How is ${item.label.trim()||`item ${i+1}`} split?`}/></div>}
      </div>;})}
      <div className="receipt-item-actions">
       <button type="button" className="text-button" onClick={()=>addItem()}><Plus size={15}/> Add item</button>
       {draft.currency==='USD'&&<><button type="button" className="text-button" onClick={()=>addItem('Sales tax')}><Plus size={15}/> Add sales tax</button><button type="button" className="text-button" onClick={()=>addItem('Tip')}><Plus size={15}/> Add tip</button></>}
-      {summary.difference!==null&&summary.difference!==0&&<button type="button" className="text-button" onClick={()=>setDraft(d=>({...d,items:[...d.items,{key:crypto.randomUUID(),label:summary.difference!<0?'Discount':'Deposit or other',amount:formatCents(summary.difference!),target:''}]}))}><Plus size={15}/> Add the {formatCurrency(Math.abs(summary.difference),draft.currency)} difference as a line</button>}
+      {summary.difference!==null&&summary.difference!==0&&<button type="button" className="text-button" onClick={()=>setDraft(d=>({...d,items:[...d.items,{key:crypto.randomUUID(),label:summary.difference!<0?'Discount':'Deposit or other',amount:money(summary.difference!),target:''}]}))}><Plus size={15}/> Add the {formatCurrency(Math.abs(summary.difference),draft.currency)} difference as a line</button>}
      </div>
     </div>
     <div className="assignment-summary" aria-label="Totals by meal or activity">

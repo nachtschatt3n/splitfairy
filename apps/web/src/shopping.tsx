@@ -2,7 +2,7 @@ import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,CalendarDays,ChevronDown,Pencil,Plus,ShoppingBasket,ShoppingCart,Users} from 'lucide-react';
 import type {Shopping,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,fmt,uid,type Remove,type Save} from './common.js';
+import {Button,Empty,Sheet,fmt,uid,weekday,type Remove,type Save} from './common.js';
 import {useSettled,useTick,withDone} from './tick.js';
 
 /** A meal as a dropdown choice, short enough for a phone: "Sardine dinner at… · Sat 03.10.26". */
@@ -67,7 +67,7 @@ export function ShoppingList({trip,myFamily,save,remove,busy}:{trip:Trip;myFamil
  const settled=useSettled();
  const items=trip.shopping,open=items.filter(i=>!i.done),ours=open.filter(i=>myFamily&&i.buyerId===myFamily).length;
  // The meal an item is for is shown on the item itself, so the list stays one list without headings to scroll between.
- const forMeal=(id:string|null)=>{const e=events.find(x=>x.id===id);return e?`for ${e.title} · ${new Date(`${e.date}T12:00:00`).toLocaleDateString('en-GB',{weekday:'short'})}`:undefined;};
+ const forMeal=(id:string|null)=>{const e=events.find(x=>x.id===id);return e?`for ${e.title} · ${weekday(e.date)}`:undefined;};
  const date=(i:Shopping)=>events.find(e=>e.id===i.eventId)?.date??'';
  const visible=(i:Shopping)=>show==='all'||(show==='open'?!i.buyerId:!!myFamily&&i.buyerId===myFamily);
  const isDone=(i:Shopping)=>settled(i.id,i.done);

@@ -15,25 +15,25 @@ const DECODE_BYTES=125_000_000;
  *  DECODE_BYTES. The first bytes are looked at first, so that no other decoder ever sees the upload. */
 async function checkPhoto(source:Buffer,maxPixels:number){
  const start=source.subarray(0,12).toString('latin1');
- if(!/^(\xff\xd8\xff|\x89PNG|RIFF[^]{4}WEBP|[^]{4}ftyp)/.test(start))throw new InputError('Invalid photo');
+ if(!/^(\xff\xd8\xff|\x89PNG|RIFF[^]{4}WEBP|[^]{4}ftyp)/.test(start))throw new InputError('PHOTO_INVALID');
  const photo=await sharp(source).metadata(),{format,depth,channels,isProgressive,chromaSubsampling,orientation=1,autoOrient}=photo;
  const pixels=autoOrient.width*autoOrient.height;
- if(!['jpeg','png','webp','heif'].includes(format)||pixels>maxPixels)throw new InputError('Invalid photo');
+ if(!['jpeg','png','webp','heif'].includes(format)||pixels>maxPixels)throw new InputError('PHOTO_INVALID');
  // Bytes held for each pixel, measured: WebP and AVIF decode the whole picture at once, more than once over.
  // So does a picture stored in passes, and one that has to be turned must be whole before it can be.
  const raw=channels*(depth==='uchar'?1:2);let held=orientation>1?raw:0;
  if(format==='heif')held+=raw*7;
  else if(format==='webp')held+=10;
  else if(isProgressive)held+=format==='png'?raw:2*(channels===3&&chromaSubsampling==='4:2:0'?1.5:channels);
- if(pixels*held>DECODE_BYTES)throw new InputError('This photo is too large for its format. Save it as a smaller JPEG');
+ if(pixels*held>DECODE_BYTES)throw new InputError('PHOTO_TOO_LARGE');
  return autoOrient;
 }
 const decoded=(data:string)=>{
  const source=Buffer.from(data,'base64');
- if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
+ if(source.length<100||source.length>10_000_000)throw new InputError('IMAGE_SIZE');
  return source;
 };
-const orInvalid=(error:unknown)=>{throw error instanceof InputError?error:new InputError('Invalid photo');};
+const orInvalid=(error:unknown)=>{throw error instanceof InputError?error:new InputError('PHOTO_INVALID');};
 /** An uploaded receipt page (base64) as it is stored: upright, at most 1800 pixels wide, JPEG. The height is not
  *  limited beyond the pixel limit: shrinking a long narrow till receipt is what would make it unreadable. */
 export async function normalizePage(data:string){
@@ -83,7 +83,7 @@ export function uploadRoom(who:(request:FastifyRequest)=>string){
     if(seat.reading){
      used-=seat.size;const rest=held.get(user)!-seat.size;
      if(rest)held.set(user,rest);else held.delete(user);
-    }else{waiting=waiting.filter(other=>other!==seat);reject(Object.assign(new Error('Upload stopped'),{statusCode:400}));}
+    }else{waiting=waiting.filter(other=>other!==seat);reject(new InputError('UPLOAD_STOPPED'));}
     next();
    }};
   // A sender can hang up while the photo is being worked on. The photo is still in memory then.
@@ -132,7 +132,7 @@ export async function publishPages<T>(root:string,tripId:string,id:string,first:
    clean=false;
    for(const {temp,dest} of files)if(sameFile(temp,dest))unlinkSync(dest);
    clean=true;
-   if((error as NodeJS.ErrnoException).code==='EEXIST')throw new ConflictError('Receipt pages already exist');
+   if((error as NodeJS.ErrnoException).code==='EEXIST')throw new ConflictError('RECEIPT_PAGES_EXIST');
    throw error;
   }
  }finally{

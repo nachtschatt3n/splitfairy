@@ -1,3 +1,4 @@
+import {errorText} from './i18n/errors.js';
 import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {expenseSchema,type Command,type Trip,type TripView} from '../../../packages/domain/src/model.js';
@@ -6,7 +7,7 @@ import {discardRefused,replaceRefused,retryRefused,trusted,type Pending} from '.
 import {formatCurrency} from './currency.js';
 import {uid} from './common.js';
 
-const message=(error:unknown)=>error instanceof Error?error.message:'Could not queue the change.';
+const message=(error:unknown)=>errorText(error,'Could not queue the change.');
 /** Why this person cannot send the change now. The queued change stays either way. */
 function readOnly({entity}:Command,{role,trip}:TripView):string|null{
  if(role==='viewer')return 'You can only view this trip now, so this change cannot be sent.';
@@ -17,12 +18,12 @@ function readOnly({entity}:Command,{role,trip}:TripView):string|null{
 
 /** A queued change the server refused. `server` is the last copy the server sent; `shown` also has local edits. */
 export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server:TripView;shown:Trip;refresh:()=>void}){
- const {command,state,error}=entry,conflict=state==='conflict',locked=readOnly(command,server);
+ const {command,state}=entry,conflict=state==='conflict',locked=readOnly(command,server);
  const [failure,setFailure]=useState('');
  const act=async(work:()=>Promise<void>)=>{setFailure('');try{await work();refresh();}catch(e){setFailure(message(e));}};
  const posted=command.entity==='expense'&&(command.value as {status?:string}|null)?.status!=='void';
  return <div className="conflict">
-  <strong>{conflict?`Your ${command.entity} change clashed with a newer edit`:`Your ${command.entity} change was not accepted`}</strong><span>{error}</span>
+  <strong>{conflict?`Your ${command.entity} change clashed with a newer edit`:`Your ${command.entity} change was not accepted`}</strong><span>{errorText(entry)}</span>
   {locked?<p>{locked}</p>:posted?<ReviewExpense command={command} trip={server.trip} refresh={refresh}/>:conflict&&<ReviewItem entry={entry} trip={server.trip} refresh={refresh}/>}
   <details><summary>Review my change</summary><pre>{command.entity==='expense'?JSON.stringify(command.value,null,2)
    :command.action==='delete'?`Remove this ${noun(command.entity)}`
@@ -105,7 +106,7 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
   try{
    await replaceRefused(command.mutationId,{...command,value:next,expectedVersion:current?.version??0});
    refresh();
-  }catch(e){setError(e instanceof Error?e.message:'Could not queue the proposal.');}
+  }catch(e){setError(errorText(e,'Could not queue the proposal.'));}
  };
  return <details><summary>Compare and resubmit expense</summary>
   <p>On server · {current?current.title+' '+money(current.total):'New expense'}</p>

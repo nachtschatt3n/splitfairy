@@ -5,21 +5,23 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {sameExpenseSplit,sameExpenseEntry,foreignEntryOpen,foreignEntryClosed,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {CodedError,type ErrorCode} from '../../../packages/domain/src/errors.js';
+import {isLanguage,type Language} from '../../../packages/domain/src/language.js';
+import {sameExpenseSplit,sameExpenseEntry,foreignEntryOpen,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
-export class ConflictError extends Error{statusCode=409;constructor(message='This item changed on another device'){super(message);}}
-export class AccessError extends Error{statusCode=403;constructor(){super('Access denied');}}
-export class InputError extends Error{statusCode=400;constructor(message:string){super(message);}}
+export class ConflictError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=409;}
+export class AccessError extends CodedError<'ACCESS_DENIED'>{statusCode=403;constructor(){super('ACCESS_DENIED');}}
+export class InputError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=400;}
 export type {Role};
 function readTrip(data:string):Trip{
  const trip:Trip=JSON.parse(data);
  trip.currency??='EUR';
- if(!CURRENCIES.includes(trip.currency))throw new InputError('Unsupported trip currency');
+ if(!CURRENCIES.includes(trip.currency))throw new InputError('TRIP_CURRENCY_UNSUPPORTED');
  return trip;
 }
 function checkDates(start:string,end:string){
- if(!z.iso.date().safeParse(start).success||!z.iso.date().safeParse(end).success||end<start)throw new InputError('The last day must be on or after the first day and both dates must be valid');
- if(Date.parse(end)-Date.parse(start)>365*86400_000)throw new InputError('Trips can span at most 366 days');
+ if(!z.iso.date().safeParse(start).success||!z.iso.date().safeParse(end).success||end<start)throw new InputError('TRIP_DATES_INVALID');
+ if(Date.parse(end)-Date.parse(start)>365*86400_000)throw new InputError('TRIP_TOO_LONG');
 }
 export function adminChanges(db:DatabaseSync,email:string){
  const target=z.email().parse(email.trim().toLowerCase());
@@ -51,6 +53,7 @@ export class Store{
  constructor(public db:DatabaseSync){
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS user_language(user_id TEXT PRIMARY KEY,language TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS admin_audit(user_id TEXT NOT NULL,admin INTEGER NOT NULL,at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS receipt_sources(trip_id TEXT NOT NULL,source_id TEXT NOT NULL,target_id TEXT NOT NULL,first_page INTEGER NOT NULL,source TEXT NOT NULL,pending INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(trip_id,source_id));
   CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY,data TEXT NOT NULL);
@@ -103,7 +106,7 @@ export class Store{
    if(changes.length)this.db.prepare('DELETE FROM codes WHERE email=?').run(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);
@@ -112,8 +115,18 @@ export class Store{
  }
  addUser(user:User){this.db.prepare('INSERT INTO users(id,email,name,admin) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET name=excluded.name').run(user.id,user.email.toLowerCase(),user.name,user.admin?1:0);}
  renameUser(id:string,name:string){this.db.prepare('UPDATE users SET name=? WHERE id=?').run(name,id);}
- userByEmail(email:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE email=?').get(email.toLowerCase()) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
- userById(id:string):User|null{const row=this.db.prepare('SELECT * FROM users WHERE id=?').get(id) as any;return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin}:null;}
+ /** Null forgets the choice: the app follows the device again. A table of its own, so older versions still open the database. */
+ setLanguage(id:string,language:Language|null){
+  if(language)this.db.prepare('INSERT INTO user_language(user_id,language) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET language=excluded.language').run(id,language);
+  else this.db.prepare('DELETE FROM user_language WHERE user_id=?').run(id);
+ }
+ /** A language this version does not have, e.g. after a rollback, counts as none. */
+ private user(where:'id'|'email',value:string):User|null{
+  const row=this.db.prepare(`SELECT u.*,l.language FROM users u LEFT JOIN user_language l ON l.user_id=u.id WHERE u.${where}=?`).get(value) as any;
+  return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin,...(isLanguage(row.language)?{language:row.language}:{})}:null;
+ }
+ userByEmail(email:string):User|null{return this.user('email',email.toLowerCase());}
+ userById(id:string):User|null{return this.user('id',id);}
  // Legacy invites have neither explicit consent nor an expiry. Preserve them for operator review only.
  canLogin(email:string,adminEmail:string,signupOpen=false){
   const e=email.toLowerCase();
@@ -126,7 +139,7 @@ export class Store{
  setting(key:string){return (this.db.prepare('SELECT value FROM settings WHERE key=?').get(key) as {value:string}|undefined)?.value??null;}
  setSetting(key:string,value:string){this.db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,value);}
  /** Admins create trips; with sign-up open, anyone signed in may (openSignup). */
- createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('Unsupported currency');if(!user.admin&&!openSignup)throw new AccessError();checkDates(start,end);if(!name.trim())throw new InputError('Name required');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');recordUsage(this.db,'trip');return trip;}
+ createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('CURRENCY_UNSUPPORTED');if(!user.admin&&!openSignup)throw new AccessError();checkDates(start,end);if(!name.trim())throw new InputError('NAME_REQUIRED');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');recordUsage(this.db,'trip');return trip;}
  role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row||!ROLES.includes(row.role))throw new AccessError();return row.role;}
  getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return readTrip(row.data);}
  expenseRevisions(user:User,tripId:string,expenseId:string){
@@ -174,10 +187,10 @@ export class Store{
  addMember(actor:User,tripId:string,email:string,role:Role){
   return this.accessChange(()=>{
    if(this.role(actor,tripId)!=='organizer')throw new AccessError();
-   if(this.getTrip(actor,tripId).archived)throw new InputError('Trip is archived');
+   if(this.getTrip(actor,tripId).archived)throw new InputError('TRIP_ARCHIVED');
    email=email.trim().toLowerCase();
-   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!ROLES.includes(role))throw new InputError('Invalid invitation');
-   if(this.hasMembership(email,tripId))throw new ConflictError('Already a member');
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!ROLES.includes(role))throw new InputError('INVITATION_INVALID');
+   if(this.hasMembership(email,tripId))throw new ConflictError('ALREADY_MEMBER');
    const id=randomUUID();
    this.db.prepare(`INSERT INTO trip_invitations(id,trip_id,email,role,expires) VALUES(?,?,?,?,?)
     ON CONFLICT(trip_id,email) DO UPDATE SET id=excluded.id,role=excluded.role,expires=excluded.expires`).run(id,tripId,email,role,Date.now()+7*86400_000);
@@ -193,7 +206,7 @@ export class Store{
     .get(id,email,Date.now()) as {trip_id:string;role:Role}|undefined;
    if(!invite||!ROLES.includes(invite.role))throw new AccessError();
    if(action==='accept'){
-    if(this.hasMembership(email,invite.trip_id))throw new ConflictError('Already a member');
+    if(this.hasMembership(email,invite.trip_id))throw new ConflictError('ALREADY_MEMBER');
     this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(invite.trip_id,email,invite.role);
    }
    this.audit(user,invite.trip_id,email,action,invite.role);
@@ -206,12 +219,12 @@ export class Store{
   this.db.exec('BEGIN IMMEDIATE');
   try{
    const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
-   if(trip.archived)throw new InputError('Trip is archived');
-   const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('Receipt not found');
+   if(trip.archived)throw new InputError('TRIP_ARCHIVED');
+   const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('RECEIPT_NOT_FOUND');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('Only failed receipts can be retried');receipt.status='queued';receipt.error=null;}
-   else if(action==='manual'){if(receipt.status!=='failed')throw new InputError('Only failed receipts can be entered manually');receipt.status='review';receipt.error=null;}
-   else{if(!['failed','review'].includes(receipt.status))throw new InputError('This receipt cannot be dismissed');receipt.status='dismissed';}
+   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('RECEIPT_RETRY_FAILED_ONLY');receipt.status='queued';receipt.error=null;}
+   else if(action==='manual'){if(receipt.status!=='failed')throw new InputError('RECEIPT_MANUAL_FAILED_ONLY');receipt.status='review';receipt.error=null;}
+   else{if(!['failed','review'].includes(receipt.status))throw new InputError('RECEIPT_NOT_DISMISSIBLE');receipt.status='dismissed';}
    receipt.version++;trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${action} receipt`});trip.activity=trip.activity.slice(0,300);
    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);this.db.exec('COMMIT');return trip;
@@ -220,12 +233,12 @@ export class Store{
  /** Checks that receipts can be combined (same trip, yours or you organize, not read or posted yet) and returns them in order with their photo counts. */
  receiptsToMerge(actor:User,tripId:string,ids:string[]):{id:string;pages:number;version:number}[]{
   const role=this.writeRole(actor,tripId),trip=this.getTrip(actor,tripId);
-  if(trip.archived)throw new InputError('Trip is archived');
-  if(new Set(ids).size!==ids.length)throw new InputError('Choose different receipts');
+  if(trip.archived)throw new InputError('TRIP_ARCHIVED');
+  if(new Set(ids).size!==ids.length)throw new InputError('RECEIPTS_SAME');
   return ids.map(id=>{
-   const receipt=trip.receipts.find(r=>r.id===id);if(!receipt)throw new InputError('Receipt not found');
+   const receipt=trip.receipts.find(r=>r.id===id);if(!receipt)throw new InputError('RECEIPT_NOT_FOUND');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-   if(!['queued','review','failed'].includes(receipt.status))throw new InputError(receipt.status==='processing'?'A receipt is being read right now; try again in a moment':'Only receipts in the inbox can be combined');
+   if(!['queued','review','failed'].includes(receipt.status))throw new InputError(receipt.status==='processing'?'RECEIPT_BEING_READ':'RECEIPT_NOT_IN_INBOX');
    return {id,pages:receipt.pages??1,version:receipt.version};
   });
  }
@@ -235,7 +248,7 @@ export class Store{
   try{
    const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
    const current=this.receiptsToMerge(actor,tripId,plan.map(p=>p.id));
-   if(current.some((r,i)=>r.version!==plan[i].version||r.pages!==plan[i].pages)||pages!==current.reduce((sum,r)=>sum+r.pages,0))throw new ConflictError('The receipts changed; try again');
+   if(current.some((r,i)=>r.version!==plan[i].version||r.pages!==plan[i].pages)||pages!==current.reduce((sum,r)=>sum+r.pages,0))throw new ConflictError('RECEIPTS_CHANGED');
    const [target,...sources]=plan.map(p=>trip.receipts.find(r=>r.id===p.id)!);
    let next=(target.pages??1)+1;
    for(const source of sources){
@@ -268,7 +281,7 @@ export class Store{
  removeMember(actor:User,tripId:string,email:string){
   this.accessChange(()=>{
    if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
-   if(email===actor.email.toLowerCase())throw new InputError('You cannot remove your own access');
+   if(email===actor.email.toLowerCase())throw new InputError('OWN_ACCESS');
    this.db.prepare('DELETE FROM memberships WHERE trip_id=? AND email=?').run(tripId,email);
    this.db.prepare('DELETE FROM trip_invitations WHERE trip_id=? AND email=?').run(tripId,email);
    this.audit(actor,tripId,email,'revoke',null);
@@ -277,10 +290,10 @@ export class Store{
  setRole(actor:User,tripId:string,email:string,role:Role){
   this.accessChange(()=>{
    if(this.role(actor,tripId)!=='organizer')throw new AccessError();email=email.toLowerCase();
-   if(email===actor.email.toLowerCase()&&role!=='organizer'&&(this.db.prepare("SELECT count(*) n FROM memberships WHERE trip_id=? AND role='organizer'").get(tripId) as {n:number}).n<2)throw new InputError('A trip needs at least one organizer');
-   if(!ROLES.includes(role))throw new InputError('Unknown role');
+   if(email===actor.email.toLowerCase()&&role!=='organizer'&&(this.db.prepare("SELECT count(*) n FROM memberships WHERE trip_id=? AND role='organizer'").get(tripId) as {n:number}).n<2)throw new InputError('LAST_ORGANIZER');
+   if(!ROLES.includes(role))throw new InputError('ROLE_UNKNOWN');
    const changed=Number(this.db.prepare('UPDATE memberships SET role=? WHERE trip_id=? AND email=?').run(role,tripId,email).changes)+Number(this.db.prepare('UPDATE trip_invitations SET role=?,id=? WHERE trip_id=? AND email=? AND expires>?').run(role,randomUUID(),tripId,email,Date.now()).changes);
-   if(!changed)throw new InputError('Not a member of this trip');
+   if(!changed)throw new InputError('NOT_A_MEMBER');
    this.audit(actor,tripId,email,'role',role);
   });
  }
@@ -288,7 +301,7 @@ export class Store{
  deleteTrip(actor:User,tripId:string){
   if(this.role(actor,tripId)!=='organizer')throw new AccessError();
   const trip=this.getTrip(actor,tripId);
-  if(trip.expenses.length||trip.payments.length)throw new InputError('Trips with expenses or repayments can be archived, not deleted');
+  if(trip.expenses.length||trip.payments.length)throw new InputError('TRIP_HAS_MONEY');
   this.db.exec('BEGIN IMMEDIATE');
   try{for(const table of ['memberships','invites','trip_invitations','expense_revisions','mutations','receipt_sources'])this.db.prepare(`DELETE FROM ${table} WHERE trip_id=?`).run(tripId);this.db.prepare('DELETE FROM trips WHERE id=?').run(tripId);this.db.exec('COMMIT');this.changed(tripId);}
   catch(error){this.db.exec('ROLLBACK');throw error;}
@@ -298,10 +311,10 @@ export class Store{
   return this.editTrip(actor,tripId,trip=>{
    const prior=(trip.photos??[]).find(p=>p.id===photoId);if(prior)return prior;
    const id=target.stayId??target.eventId;
-   if(target.stayId&&!(trip.stays??[]).some(s=>s.id===target.stayId))throw new InputError('Stay not found');
-   if(target.eventId&&!trip.events.some(e=>e.id===target.eventId))throw new InputError('Plan not found');
-   if(!id||(target.stayId&&target.eventId))throw new InputError('Choose a stay or a plan');
-   if((trip.photos??[]).filter(p=>(p.stayId??p.eventId)===id).length>=PHOTOS_PER_STAY)throw new InputError(`Up to ${PHOTOS_PER_STAY} photos each`);
+   if(target.stayId&&!(trip.stays??[]).some(s=>s.id===target.stayId))throw new InputError('STAY_NOT_FOUND');
+   if(target.eventId&&!trip.events.some(e=>e.id===target.eventId))throw new InputError('PLAN_NOT_FOUND');
+   if(!id||(target.stayId&&target.eventId))throw new InputError('PHOTO_TARGET');
+   if((trip.photos??[]).filter(p=>(p.stayId??p.eventId)===id).length>=PHOTOS_PER_STAY)throw new InputError('PHOTOS_LIMIT',{max:PHOTOS_PER_STAY});
    const photo:Photo={id:photoId,...(target.stayId?{stayId:target.stayId}:{eventId:target.eventId}),authorId:actor.id,author:actor.name,at:new Date().toISOString()};
    trip.photos=[...(trip.photos??[]),photo];return photo;
   },'add photo');
@@ -310,7 +323,7 @@ export class Store{
  removePhoto(actor:User,tripId:string,photoId:string):Trip{
   const role=this.writeRole(actor,tripId);
   return this.editTrip(actor,tripId,trip=>{
-   const photo=(trip.photos??[]).find(p=>p.id===photoId);if(!photo)throw new InputError('Photo not found');
+   const photo=(trip.photos??[]).find(p=>p.id===photoId);if(!photo)throw new InputError('PHOTO_NOT_FOUND');
    if(photo.authorId!==actor.id&&role!=='organizer')throw new AccessError();
    trip.photos=(trip.photos??[]).filter(p=>p.id!==photoId);return trip;
   },'delete photo');
@@ -318,8 +331,8 @@ export class Store{
  /** Attaches a document to a stay for members and organizers. */
  addFile(actor:User,tripId:string,file:{id:string;stayId:string;name:string;mime:string;size:number}):StayFile{
   return this.editTrip(actor,tripId,trip=>{
-   if(!(trip.stays??[]).some(s=>s.id===file.stayId))throw new InputError('Stay not found');
-   if((trip.files??[]).filter(f=>f.stayId===file.stayId).length>=FILES_PER_STAY)throw new InputError(`Up to ${FILES_PER_STAY} files per stay`);
+   if(!(trip.stays??[]).some(s=>s.id===file.stayId))throw new InputError('STAY_NOT_FOUND');
+   if((trip.files??[]).filter(f=>f.stayId===file.stayId).length>=FILES_PER_STAY)throw new InputError('FILES_LIMIT',{max:FILES_PER_STAY});
    const saved:StayFile={...file,authorId:actor.id,author:actor.name,at:new Date().toISOString()};
    trip.files=[...(trip.files??[]),saved];return saved;
   },'add file');
@@ -327,7 +340,7 @@ export class Store{
  removeFile(actor:User,tripId:string,fileId:string):Trip{
   const role=this.writeRole(actor,tripId);
   return this.editTrip(actor,tripId,trip=>{
-   const file=(trip.files??[]).find(f=>f.id===fileId);if(!file)throw new InputError('File not found');
+   const file=(trip.files??[]).find(f=>f.id===fileId);if(!file)throw new InputError('FILE_NOT_FOUND');
    if(file.authorId!==actor.id&&role!=='organizer')throw new AccessError();
    trip.files=(trip.files??[]).filter(f=>f.id!==fileId);return trip;
   },'delete file');
@@ -337,7 +350,7 @@ export class Store{
   this.db.exec('BEGIN IMMEDIATE');
   try{
    const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
-   if(trip.archived)throw new InputError('Trip is archived');
+   if(trip.archived)throw new InputError('TRIP_ARCHIVED');
    const snapshot=()=>JSON.stringify([trip.photos??[],trip.files??[]]);const before=snapshot();const result=change(trip);
    if(snapshot()!==before){
     trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description});trip.activity=trip.activity.slice(0,300);
@@ -349,7 +362,7 @@ export class Store{
  /** Personal access tokens: "sfp_" + 43 random characters, stored only as a SHA-256 hash; shown once. */
  createAccessToken(user:User,name:string){
   const count=(this.db.prepare('SELECT COUNT(*) n FROM access_tokens WHERE user_id=?').get(user.id) as {n:number}).n;
-  if(count>=MAX_ACCESS_TOKENS)throw new InputError(`You can have up to ${MAX_ACCESS_TOKENS} access tokens; revoke one first`);
+  if(count>=MAX_ACCESS_TOKENS)throw new InputError('TOKENS_LIMIT',{max:MAX_ACCESS_TOKENS});
   const token=`sfp_${randomBytes(32).toString('base64url')}`,id=randomUUID(),created=new Date().toISOString();
   this.db.prepare('INSERT INTO access_tokens(id,user_id,name,token_hash,prefix,created_at) VALUES(?,?,?,?,?,?)').run(id,user.id,name,tokenHash(token),token.slice(0,8),created);
   return {id,name,token,prefix:token.slice(0,8),createdAt:created,lastUsedAt:null};
@@ -357,7 +370,7 @@ export class Store{
  listAccessTokens(user:User){
   return (this.db.prepare('SELECT id,name,prefix,created_at,last_used_at FROM access_tokens WHERE user_id=? ORDER BY created_at DESC').all(user.id) as {id:string;name:string;prefix:string;created_at:string;last_used_at:string|null}[]).map(r=>({id:r.id,name:r.name,prefix:r.prefix,createdAt:r.created_at,lastUsedAt:r.last_used_at}));
  }
- revokeAccessToken(user:User,id:string){if(!this.db.prepare('DELETE FROM access_tokens WHERE id=? AND user_id=?').run(id,user.id).changes)throw new InputError('Token not found');}
+ revokeAccessToken(user:User,id:string){if(!this.db.prepare('DELETE FROM access_tokens WHERE id=? AND user_id=?').run(id,user.id).changes)throw new InputError('TOKEN_NOT_FOUND');}
  /** The user a token belongs to (null if unknown or revoked); notes when it was last used, at most once a minute. */
  userByAccessToken(token:string):User|null{
   if(!/^sfp_[A-Za-z0-9_-]{43}$/.test(token))return null;
@@ -377,11 +390,11 @@ export class Store{
   const tripId=trip.id;
   const e=expenseSchema.parse(value);
   if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
-  if(old&&old.status!=='draft'&&e.status==='draft')throw new InputError('Posted and void expenses cannot return to draft');
-  if(e.status==='void'&&!old)throw new InputError('Cannot void a new expense');
+  if(old&&old.status!=='draft'&&e.status==='draft')throw new InputError('EXPENSE_NOT_DRAFT');
+  if(e.status==='void'&&!old)throw new InputError('EXPENSE_NEW_VOID');
   // One representation only: an expense in the trip's own currency carries no entry fields, so
   // revisions and change detection never see two spellings of the same amount.
-  if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('A foreign amount needs a currency other than the trip currency');
+  if(e.entryCurrency!==undefined&&e.entryCurrency===(trip.currency??'EUR'))throw new InputError('FOREIGN_CURRENCY_SAME');
   // What the expense claims was handed over is checked separately from the split: re-stating it is an
   // ordinary edit that goes through the conversion rules above, but void, restore and recovering a
   // missing split must leave it exactly as it was. Both guards would otherwise pass on a rewrite,
@@ -389,7 +402,7 @@ export class Store{
   const sameEntry=old&&sameExpenseEntry(old,e);
   // Without a trip rate no NEW reading is taken, whichever way it arrives: every write path ends here.
   // One already recorded stays as it is, so the expense can still be edited, voided and restored.
-  if(e.entryCurrency!==undefined&&!sameEntry&&!foreignEntryOpen(trip))throw new InputError(foreignEntryClosed(e.entryCurrency));
+  if(e.entryCurrency!==undefined&&!sameEntry&&!foreignEntryOpen(trip))throw new InputError('FOREIGN_ENTRY_CLOSED',{currency:e.entryCurrency});
   // A foreign reading may only be stored where some screen can still correct it (decision 011);
   // otherwise members see a claim about what was paid that nobody can edit or undo. Two shapes
   // qualify. A simple expense, which the expense form re-states. And a scanned receipt, whatever
@@ -398,22 +411,22 @@ export class Store{
   // A hand-made expense with several ITEMS has no such screen, so it still cannot carry one;
   // several payers on a single item are fine, because that form can re-state them.
   if(e.entryCurrency!==undefined&&!e.receiptIds.length&&(e.lines.length!==1||e.lines[0].splits.length!==1))
-   throw new InputError('Only a single-item expense or a scanned receipt can record a foreign amount');
-  for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('Unknown payer');
-  if(e.status==='draft'&&e.receiptIds.length)throw new InputError('Confirm a receipt expense instead of saving a draft');
-  if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('Payers do not match total');
+   throw new InputError('FOREIGN_NOT_SIMPLE');
+  for(const payer of e.payers)if(!trip.families.some(f=>f.id===payer.familyId))throw new InputError('PAYER_UNKNOWN');
+  if(e.status==='draft'&&e.receiptIds.length)throw new InputError('RECEIPT_EXPENSE_DRAFT');
+  if(e.payers.reduce((n,p)=>n+p.amount,0)!==e.total)throw new InputError('PAYERS_MISMATCH');
   const unchanged=old&&sameExpenseSplit(old,e);
   if(old?.status==='posted'&&!old.allocations?.length&&
     (role!=='organizer'||!unchanged||!sameEntry||e.status!=='posted'||JSON.stringify(e.payers)!==JSON.stringify(old.payers)))
-   throw new InputError('Verify historical allocations with an organizer before changing this expense');
+   throw new InputError('HISTORY_UNVERIFIED');
   if((e.status==='void'||old?.status==='void')&&(!unchanged||!sameEntry||JSON.stringify(e.payers)!==JSON.stringify(old.payers))){
-   throw new InputError('Void or restore without changing the amount, payers or split');
+   throw new InputError('STATUS_ONLY');
   }
   // Only a new split needs today's participants. Historic assignments can outlive an event edit.
   if(!unchanged)for(const line of e.lines)for(const split of line.splits){
-   if(split.eventId){const event=trip.events.find(e=>e.id===split.eventId);if(!event||event.version!==split.eventVersion)throw new ConflictError('Event participants changed; review split again');
-    if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('Event weights do not match');}
-   for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('Unknown covering family');
+   if(split.eventId){const event=trip.events.find(e=>e.id===split.eventId);if(!event||event.version!==split.eventVersion)throw new ConflictError('PARTICIPANTS_CHANGED');
+    if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))throw new InputError('WEIGHTS_MISMATCH');}
+   for(const f of split.fixed)if(!trip.families.some(x=>x.id===f.familyId))throw new InputError('COVERING_FAMILY_UNKNOWN');
   }
   // An expense whose every share is zero allocates to nobody, and a posted expense with no
   // allocations can afterwards be neither voided nor edited nor deleted — it and its receipt are
@@ -422,14 +435,14 @@ export class Store{
   // to void one or to edit the notes on an already-voided zero-share record saved by an older
   // version — refusing those left a draft that no role could clear, which is the same trap in a
   // new place.
-  if(e.status==='posted'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('An expense needs an amount before it can be posted');
-  if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('Receipt lines do not match total');
-  for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('Item split does not match item');
-  if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('Receipts cannot be moved between expenses');
+  if(e.status==='posted'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('AMOUNT_REQUIRED');
+  if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('LINES_MISMATCH');
+  for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('ITEM_SPLIT_MISMATCH');
+  if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('RECEIPT_LINK_FIXED');
   for(const id of e.receiptIds){
    const receipt=trip.receipts.find(r=>r.id===id);
    const linkedHere=!!old&&receipt?.expenseId===e.id;
-   if(!receipt||(!linkedHere&&receipt.status!=='review'))throw new InputError('Receipt is not ready for review');
+   if(!receipt||(!linkedHere&&receipt.status!=='review'))throw new InputError('RECEIPT_NOT_READY');
    if(!old&&receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
   }
   let allocations:Expense['allocations'];
@@ -441,14 +454,14 @@ export class Store{
      AND version<? AND json_extract(data,'$.status')<>'void' ORDER BY version DESC LIMIT 1`).get(tripId,e.id,old.version) as {data:string}|undefined;
     const prior:Expense|undefined=row&&JSON.parse(row.data);
     if(!prior||prior.id!==old.id||!sameExpenseSplit(prior,e)||
-       (old.status==='posted'&&(prior.status!=='posted'||prior.version!==old.version-1)))throw new InputError('Historical split cannot be verified');
+       (old.status==='posted'&&(prior.status!=='posted'||prior.version!==old.version-1)))throw new InputError('HISTORY_SPLIT');
     allocations=prior.allocations;
    }
    if(!Array.isArray(allocations)||allocations.some(a=>!Number.isSafeInteger(a.amount)||Math.abs(a.amount)>100_000_000||!trip.families.some(f=>f.id===a.familyId))||
-      allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('Invalid historical allocations');
+      allocations.reduce((n,a)=>n+a.amount,0)!==e.total)throw new InputError('HISTORY_ALLOCATIONS');
   }else{
    try{allocations=allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people);}
-   catch(error){throw new InputError(error instanceof Error?error.message:'Invalid split');}
+   catch(error){throw error instanceof CodedError?new InputError(error.code,...(error.params?[error.params]:[]) as []):new InputError('SPLIT_INVALID');}
   }
   for(const id of e.receiptIds){
    const receipt=trip.receipts.find(r=>r.id===id)!;
@@ -470,32 +483,32 @@ export class Store{
    ])):null;
    const prior=this.db.prepare('SELECT user_id,trip_id,digest FROM mutations LEFT JOIN repayment_mutations USING(id) WHERE id=?').get(command.mutationId);
    if(prior){
-    if(prior.user_id!==actor.id||prior.trip_id!==tripId||prior.digest!==paymentDigest)throw new ConflictError('Mutation ID reused');
+    if(prior.user_id!==actor.id||prior.trip_id!==tripId||prior.digest!==paymentDigest)throw new ConflictError('MUTATION_REUSED');
     this.db.exec('COMMIT');return trip;
    }
-   if(trip.archived&&command.entity!=='trip')throw new InputError('Trip is archived');
+   if(trip.archived&&command.entity!=='trip')throw new InputError('TRIP_ARCHIVED');
    if(command.entity==='trip'){
-    if(command.expectedVersion!==trip.version)throw new ConflictError();
+    if(command.expectedVersion!==trip.version)throw new ConflictError('ITEM_CHANGED');
     const v=command.value as Partial<Trip>;
-    if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('Trip currency cannot change');
+    if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('TRIP_CURRENCY_FIXED');
     // The ledger currency is fixed, but the rate used to convert foreign entries is not: an
     // organizer sets it for the trip and it is prefilled on each foreign expense. Clearing it
     // (null) turns foreign entry off again (prepareExpense refuses new readings); already-saved
     // expenses keep their own recorded rate.
     if(v.foreignRate!==undefined){
      if(v.foreignRate===null)delete trip.foreignRate;
-     else{const parsed=rateSchema.safeParse(v.foreignRate);if(!parsed.success)throw new InputError('Invalid exchange rate');trip.foreignRate=parsed.data;}
+     else{const parsed=rateSchema.safeParse(v.foreignRate);if(!parsed.success)throw new InputError('RATE_INVALID');trip.foreignRate=parsed.data;}
     }
     if(typeof v.name==='string'&&v.name.trim())trip.name=v.name.trim().slice(0,160);
     if(v.archived===true&&!trip.archived){
      // A trip is archived once it is done, and it is only done when everyone is square.
      const status=settleStatus(trip,localDay());
-     if(!status.valid)throw new InputError('Invalid balances must be resolved before archiving');
-     if(status.open)throw new InputError(`Settle up first: ${status.transfers.length} repayment${status.transfers.length===1?' is':'s are'} still open`);
+     if(!status.valid)throw new InputError('BALANCES_BEFORE_ARCHIVE');
+     if(status.open)throw new InputError('SETTLE_FIRST',{open:status.transfers.length});
     }
     if(typeof v.archived==='boolean')trip.archived=v.archived;
     if(typeof (v as any).reminders==='boolean')trip.remindersOff=!(v as any).reminders;
-    if(typeof v.theme==='string'){if(!(TRIP_THEMES as readonly string[]).includes(v.theme))throw new InputError('Unknown theme');trip.theme=v.theme;}
+    if(typeof v.theme==='string'){if(!(TRIP_THEMES as readonly string[]).includes(v.theme))throw new InputError('THEME_UNKNOWN');trip.theme=v.theme;}
     const start=typeof v.start==='string'?v.start:trip.start,end=typeof v.end==='string'?v.end:trip.end;
     if(start!==trip.start||end!==trip.end)checkDates(start,end);
     trip.start=start;trip.end=end;
@@ -503,26 +516,26 @@ export class Store{
     const key=({family:'families',person:'people',event:'events',shopping:'shopping',gear:'gear',transport:'transport',stay:'stays',leg:'legs',expense:'expenses',payment:'payments'} as Record<string,string>)[command.entity];
     const list=((trip as any)[key]??=[]) as any[];
     const value=command.value as any;
-    if(!value?.id || typeof value.id!=='string')throw new InputError('Item ID required');
+    if(!value?.id || typeof value.id!=='string')throw new InputError('ITEM_ID_REQUIRED');
     const index=list.findIndex(item=>item.id===value.id),old=index<0?null:list[index];
     // Another family's private packing item does not exist for this user; private items can only be for your own family.
     if(command.entity==='gear'){
      const mine=familiesOf(trip,actor.email);
-     if(old&&old.visibility==='family'&&!mine.has(old.familyId))throw new InputError('Item not found');
-     if(command.action==='save'&&value.visibility==='family'&&!mine.has(value.familyId))throw new InputError('Only your own family’s items can be private');
+     if(old&&old.visibility==='family'&&!mine.has(old.familyId))throw new InputError('ITEM_NOT_FOUND');
+     if(command.action==='save'&&value.visibility==='family'&&!mine.has(value.familyId))throw new InputError('PRIVATE_ITEM_FAMILY');
     }
-    if((old?.version??0)!==command.expectedVersion)throw new ConflictError();
+    if((old?.version??0)!==command.expectedVersion)throw new ConflictError('ITEM_CHANGED');
     if(command.action==='delete'){
-     if(!old)throw new InputError('Item not found');
-     if(command.entity==='expense')throw new InputError('Void expenses instead of deleting');
+     if(!old)throw new InputError('ITEM_NOT_FOUND');
+     if(command.entity==='expense')throw new InputError('VOID_NOT_DELETE');
      if(command.entity==='payment'&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
-     if(command.entity==='family'&&(trip.people.some(p=>p.familyId===value.id)||trip.expenses.some(e=>e.allocations.some(a=>a.familyId===value.id)||e.payers.some(p=>p.familyId===value.id)||e.lines.some(l=>l.splits.some(s=>s.fixed.some(f=>f.familyId===value.id))))||trip.payments.some(p=>p.from===value.id||p.to===value.id)))throw new InputError('Family is in use');
-     if(command.entity==='person'&&trip.expenses.some(e=>e.allocations.some(a=>a.personId===value.id)))throw new InputError('Person is in use');
-     if(command.entity==='person'&&trip.events.some(e=>e.participants.some(p=>p.id===value.id)))throw new InputError('Remove this person from planned events first');
-     if(command.entity==='person'&&(trip.legs??[]).some(l=>l.people.includes(value.id)))throw new InputError('Remove this person from travel first');
-     if(command.entity==='person'&&(trip.stays??[]).some(x=>x.guests?.some(g=>g.id===value.id)))throw new InputError('Remove this person from stays first');
-     if(command.entity==='transport'&&(trip.legs??[]).some(l=>l.transportId===value.id))throw new InputError('Travel legs still use this car or flight');
-     if(command.entity==='event'&&trip.expenses.some(e=>e.status!=='void'&&e.lines.some(l=>l.splits.some(s=>s.eventId===value.id))))throw new InputError('Event is linked to an expense');
+     if(command.entity==='family'&&(trip.people.some(p=>p.familyId===value.id)||trip.expenses.some(e=>e.allocations.some(a=>a.familyId===value.id)||e.payers.some(p=>p.familyId===value.id)||e.lines.some(l=>l.splits.some(s=>s.fixed.some(f=>f.familyId===value.id))))||trip.payments.some(p=>p.from===value.id||p.to===value.id)))throw new InputError('FAMILY_IN_USE');
+     if(command.entity==='person'&&trip.expenses.some(e=>e.allocations.some(a=>a.personId===value.id)))throw new InputError('PERSON_IN_USE');
+     if(command.entity==='person'&&trip.events.some(e=>e.participants.some(p=>p.id===value.id)))throw new InputError('PERSON_IN_EVENTS');
+     if(command.entity==='person'&&(trip.legs??[]).some(l=>l.people.includes(value.id)))throw new InputError('PERSON_IN_TRAVEL');
+     if(command.entity==='person'&&(trip.stays??[]).some(x=>x.guests?.some(g=>g.id===value.id)))throw new InputError('PERSON_IN_STAYS');
+     if(command.entity==='transport'&&(trip.legs??[]).some(l=>l.transportId===value.id))throw new InputError('TRANSPORT_IN_USE');
+     if(command.entity==='event'&&trip.expenses.some(e=>e.status!=='void'&&e.lines.some(l=>l.splits.some(s=>s.eventId===value.id))))throw new InputError('EVENT_HAS_EXPENSE');
      // Voided expenses do not hold a plan back; they keep their split as a general one.
      if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){if(!changed)this.recordRevision(tripId,e,actor);sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed)e.version++;}
      list.splice(index,1);
@@ -540,36 +553,36 @@ export class Store{
      let parsed:any;
      switch(command.entity){
       case 'family':parsed=familySchema.parse(value);break;
-      case 'person':parsed=personSchema.parse(value);if(!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('Unknown family');if(parsed.email&&trip.people.some(p=>p.id!==parsed.id&&p.email===parsed.email))throw new InputError('Someone on this trip already uses that email');break;
-      case 'event':parsed=eventSchema.parse(value);for(const p of parsed.participants)if(!trip.people.some(x=>x.id===p.id))throw new InputError('Unknown participant');break;
-      case 'gear':{parsed=gearSchema.parse(value);if(parsed.familyId&&!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('Unknown family');
+      case 'person':parsed=personSchema.parse(value);if(!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('FAMILY_UNKNOWN');if(parsed.email&&trip.people.some(p=>p.id!==parsed.id&&p.email===parsed.email))throw new InputError('EMAIL_TAKEN');break;
+      case 'event':parsed=eventSchema.parse(value);for(const p of parsed.participants)if(!trip.people.some(x=>x.id===p.id))throw new InputError('PARTICIPANT_UNKNOWN');break;
+      case 'gear':{parsed=gearSchema.parse(value);if(parsed.familyId&&!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('FAMILY_UNKNOWN');
        // The route is the source of truth; a single transportId from older clients becomes a one-leg route.
        if(!parsed.route.length&&parsed.transportId)parsed.route=[parsed.transportId];
-       for(const t of parsed.route)if(!(trip.transport??[]).some(x=>x.id===t))throw new InputError('Unknown transport');
+       for(const t of parsed.route)if(!(trip.transport??[]).some(x=>x.id===t))throw new InputError('TRANSPORT_UNKNOWN');
        parsed.transportId=parsed.route[0]??null;break;}
-      case 'stay':parsed=staySchema.parse(value);for(const g of parsed.guests)if(!trip.people.some(x=>x.id===g.id))throw new InputError('Unknown guest');for(const e of parsed.schedule){if(e.familyId&&!trip.families.some(f=>f.id===e.familyId))throw new InputError('Unknown family in arrivals');if(e.personId&&!trip.people.some(p=>p.id===e.personId))throw new InputError('Unknown person in arrivals');}
+      case 'stay':parsed=staySchema.parse(value);for(const g of parsed.guests)if(!trip.people.some(x=>x.id===g.id))throw new InputError('GUEST_UNKNOWN');for(const e of parsed.schedule){if(e.familyId&&!trip.families.some(f=>f.id===e.familyId))throw new InputError('ARRIVAL_FAMILY_UNKNOWN');if(e.personId&&!trip.people.some(p=>p.id===e.personId))throw new InputError('ARRIVAL_PERSON_UNKNOWN');}
        if(value.bookingExpense!==undefined){
         const cost=expenseSchema.parse(value.bookingExpense);
         const prior=trip.expenses.find(e=>e.id===cost.id);
-        if((prior?.version??0)!==cost.version)throw new ConflictError('Booking cost changed');
+        if((prior?.version??0)!==cost.version)throw new ConflictError('BOOKING_CHANGED');
         if(cost.category!=='stay'||cost.receiptIds.length||cost.status==='draft'||
           (prior&&old?.expenseId!==prior.id)||
           (!prior&&old?.expenseId&&trip.expenses.some(e=>e.id===old.expenseId&&e.status==='posted'))||
           (cost.status==='posted'?parsed.expenseId!==cost.id:(!prior||parsed.expenseId!==null)))
-         throw new InputError('Invalid booking cost link');
+         throw new InputError('BOOKING_LINK');
         const updated=this.prepareExpense(actor,role,trip,cost,prior);
         updated.version=(prior?.version??0)+1;
         if(prior)trip.expenses[trip.expenses.indexOf(prior)]=updated;
         else trip.expenses.push(updated);
        }
-       if(parsed.expenseId&&!trip.expenses.some(e=>e.id===parsed.expenseId))throw new InputError('Unknown booking cost');break;
-      case 'leg':parsed=legSchema.parse(value);if(!(trip.transport??[]).some(t=>t.id===parsed.transportId))throw new InputError('Unknown car or flight');for(const p of parsed.people)if(!trip.people.some(x=>x.id===p))throw new InputError('Unknown traveller');break;
-      case 'transport':parsed=transportSchema.parse(value);if(parsed.familyId&&!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('Unknown family');break;
-      case 'shopping':{parsed=shoppingSchema.parse(value);const ev=parsed.eventId?trip.events.find(e=>e.id===parsed.eventId):null;if(parsed.eventId&&!ev)throw new InputError('Unknown event');if(ev?.kind==='restaurant')throw new InputError('Restaurants have no shopping list');if(parsed.buyerId&&!trip.families.some(f=>f.id===parsed.buyerId))throw new InputError('Unknown family');if(!parsed.done)parsed.boughtBy=null;if(parsed.boughtBy&&!trip.families.some(f=>f.id===parsed.boughtBy))throw new InputError('Unknown family');break;}
+       if(parsed.expenseId&&!trip.expenses.some(e=>e.id===parsed.expenseId))throw new InputError('BOOKING_UNKNOWN');break;
+      case 'leg':parsed=legSchema.parse(value);if(!(trip.transport??[]).some(t=>t.id===parsed.transportId))throw new InputError('VEHICLE_UNKNOWN');for(const p of parsed.people)if(!trip.people.some(x=>x.id===p))throw new InputError('TRAVELLER_UNKNOWN');break;
+      case 'transport':parsed=transportSchema.parse(value);if(parsed.familyId&&!trip.families.some(f=>f.id===parsed.familyId))throw new InputError('FAMILY_UNKNOWN');break;
+      case 'shopping':{parsed=shoppingSchema.parse(value);const ev=parsed.eventId?trip.events.find(e=>e.id===parsed.eventId):null;if(parsed.eventId&&!ev)throw new InputError('EVENT_UNKNOWN');if(ev?.kind==='restaurant')throw new InputError('RESTAURANT_NO_SHOPPING');if(parsed.buyerId&&!trip.families.some(f=>f.id===parsed.buyerId))throw new InputError('FAMILY_UNKNOWN');if(!parsed.done)parsed.boughtBy=null;if(parsed.boughtBy&&!trip.families.some(f=>f.id===parsed.boughtBy))throw new InputError('FAMILY_UNKNOWN');break;}
       case 'expense':parsed=this.prepareExpense(actor,role,trip,value,old);break;
       case 'payment':{
-       if(!old&&!settleStatus(trip,localDay()).valid)throw new InputError('Invalid balances must be resolved before repayment');
-       if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();const p=paymentSchema.parse(value);if(!trip.families.some(f=>f.id===p.from)||!trip.families.some(f=>f.id===p.to)||p.from===p.to)throw new InputError('Invalid repayment');
+       if(!old&&!settleStatus(trip,localDay()).valid)throw new InputError('BALANCES_BEFORE_REPAYMENT');
+       if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();const p=paymentSchema.parse(value);if(!trip.families.some(f=>f.id===p.from)||!trip.families.some(f=>f.id===p.to)||p.from===p.to)throw new InputError('REPAYMENT_INVALID');
        parsed={id:p.id,from:p.from,to:p.to,amount:p.amount,date:p.date,authorId:old?.authorId??actor.id,version:0};break;
       }
      }
