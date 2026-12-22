@@ -17,7 +17,7 @@ import {sendSettleReminders} from './reminders.js';
 import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
-import {CodedError,errorMessage,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
+import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
 
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
@@ -46,7 +46,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   // Server errors stay vague unless written for people (`expose`), like a sign-in email that could not be sent.
   if(status>=500&&!(error as any).expose)return reply.status(status).send(failed('INTERNAL'));
   // Errors of the framework keep their text and get one of our codes; its own codes stay inside.
-  const code=error instanceof CodedError?error.code:error instanceof ZodError?'INVALID_INPUT':({400:'INVALID_INPUT',404:'NOT_FOUND',413:'TOO_LARGE',429:'RATE_LIMITED'} as Record<number,ErrorCode>)[status];
+  const code=error instanceof CodedError?error.code:error instanceof ZodError?inputCode(error.issues):({400:'INVALID_INPUT',404:'NOT_FOUND',413:'TOO_LARGE',429:'RATE_LIMITED'} as Record<number,ErrorCode>)[status];
   reply.status(status).send({error:error instanceof Error?error.message:errorMessage('INVALID_INPUT'),...(code?{code}:{}),...(error instanceof CodedError&&error.params?{params:error.params}:{})});
  });
  app.addHook('onRequest',async(request,reply)=>{
@@ -268,7 +268,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/photos',{onRequest:room.enter},room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
-  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:'Choose a stay or a plan'}).parse(request.body);
+  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:ERRORS.PHOTO_TARGET}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');

@@ -130,6 +130,17 @@ export const ERRORS={
  TRAVELLER_UNKNOWN:'Unknown traveller',
  EVENT_UNKNOWN:'Unknown event',
  RESTAURANT_NO_SHOPPING:'Restaurants have no shopping list',
+ // What the form checks of model.ts refuse
+ PRIVATE_ITEM_NO_FAMILY:'A private item belongs to a family',
+ RATE_DECIMALS:'Use at most 6 decimal places',
+ FOREIGN_INCOMPLETE:'A foreign amount needs its currency, amount and rate',
+ FOREIGN_SIGN:'The foreign amount must have the same sign as the total',
+ FOREIGN_MISMATCH:'The converted amount does not match the total',
+ ARRIVAL_WHO:'Choose a family or a person',
+ ARRIVAL_ORDER:'Departure must be after arrival',
+ STAY_DATES:'Check-out must be on or after the first night',
+ FLIGHT_NUMBER:'Use a flight number like LH 1172',
+ LEG_ORDER:'Arrival must be after departure',
  // The ledger (accounting.ts)
  SPLIT_INVALID:'Invalid split',
  SPLIT_WEIGHTS:'Invalid weighted split',
@@ -155,6 +166,9 @@ export function errorMessage<C extends ErrorCode>(code:C,...args:ErrorArgs<C>):s
  const text=ERRORS[code] as string|((params:unknown)=>string);
  return typeof text==='string'?text:text(args[0]);
 }
+const byText=new Map<unknown,ErrorCode>((Object.keys(ERRORS) as ErrorCode[]).map(code=>[ERRORS[code],code]));
+/** The code for input that failed validation: that of a check with its own text, or INVALID_INPUT. */
+export const inputCode=(issues:readonly {message:string}[]):ErrorCode=>issues.map(i=>byText.get(i.message)).find(code=>code!==undefined)??'INVALID_INPUT';
 /** An error for people: `message` is the English text, `code` and `params` are what the app translates. */
 export class CodedError<C extends ErrorCode=ErrorCode> extends Error{
  readonly params?:ErrorParams;
