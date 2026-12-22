@@ -1,0 +1,44 @@
+/* Expenses that may be one payment entered twice (twice.tsx). */
+.twice-choices{display:grid;gap:8px}
+.twice-choice{display:block;width:100%;min-height:44px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--ink);font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.twice-choice strong{display:block;color:var(--link);font-size:15px}
+.twice-choice small{display:block;margin-top:2px;color:var(--muted);font-size:13px;line-height:1.4}
+.twice-choice:hover{border-color:var(--link)}
+.twice-choice:disabled{opacity:.6;cursor:not-allowed;border-color:var(--line)}
+.twice-question{display:grid;gap:10px;min-width:0;border:2px solid var(--link);border-radius:14px;padding:14px}
+.twice-question h3,.twice-sheet h3{margin:0;font:600 18px 'Outfit',sans-serif;color:var(--ink)}
+.twice-question h3:focus,.twice-sheet h3:focus,.twice-card h2:focus{outline:none}
+.twice-question p,.twice-sheet p{margin:0}
+.twice-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.twice-one{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:10px;background:var(--soft);color:var(--ink)}
+.twice-one>span{min-width:0;overflow-wrap:anywhere}.twice-one strong,.twice-one small{display:block}.twice-one small{color:var(--muted);font-size:13px}
+.twice-one b{flex:none;max-width:45%;text-align:right;font-variant-numeric:tabular-nums}
+.twice-card{margin:21px 0}.twice-card>.helper{margin-bottom:12px}
+.twice-sheet .notice{margin:0}.twice-settled .notice{margin:21px 0}.twice-settled .notice span{flex:1}
+.twice-sheet .notice>svg,.twice-settled .notice>svg{flex:none}
+.twice-card .list-row{align-items:flex-start}.twice-card .list-row strong{overflow-wrap:anywhere}
+.twice-card .review-link{align-self:center}
+.twice-today{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 18px;padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2);color:var(--ink);text-align:left;font:inherit;font-size:14px;cursor:pointer}
+.twice-today svg{flex:none;color:var(--link)}.twice-today span{flex:1}
+.twice-sheet{display:grid;gap:14px;min-width:0}
+.twice-table{display:block;width:100%;font-size:14px}
+.twice-table thead,.twice-table tbody{display:block}
+.twice-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.twice-table th[scope=row]{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;text-align:left;font-size:12px;font-weight:800;color:var(--muted)}
+.twice-table thead th{text-align:left;font-weight:800;color:var(--link)}
+.twice-table td{padding:0;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.twice-table .check-tag{text-transform:none;letter-spacing:0}
+.twice-sheet fieldset{min-width:0;margin:0;padding:0;border:0;display:grid;gap:8px}
+.twice-sheet legend{padding:0;margin-bottom:8px}
+.twice-pick{display:flex!important;flex-direction:row!important;align-items:flex-start;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);cursor:pointer}
+.twice-pick input{flex:none;width:22px!important;height:22px;min-height:0!important;margin:1px 0 0;accent-color:var(--link)}
+.twice-pick:has(:checked){border-color:var(--link);box-shadow:0 0 0 1px var(--link)}
+.twice-pick .twice-one{flex:1;padding:0;background:none;min-width:0}
+.twice-pick .twice-one small{font-weight:400}
+.twice-result{display:grid;gap:8px}.twice-result .eyebrow{display:block;margin-bottom:4px}
+.twice-sheet .sheet-actions .btn,.twice-question .btn{white-space:normal;overflow-wrap:anywhere}
+.twice-balances{margin:0;padding:0;list-style:none}
+.twice-balances li{padding:9px 0;border-bottom:1px solid var(--line)}
+.twice-balances strong{display:block;overflow-wrap:anywhere}
+.twice-balances span{display:block;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.twice-balances b{color:var(--ink)}

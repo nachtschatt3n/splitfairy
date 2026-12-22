@@ -1,9 +1,10 @@
 import {foreignClosed} from './i18n/errors.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
-import type {Expense,Receipt,Trip} from '../../../packages/domain/src/model.js';
+import type {Expense,Receipt,Trip,User as Account} from '../../../packages/domain/src/model.js';
 import {currencyName,formatCurrency} from './currency.js';
 import {convertCents,entryCurrencies,receiptReading,tripRate,PAID_CURRENCIES,type PaidCurrency} from '../../../packages/domain/src/model.js';
+import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {useExpenseSave} from './use-expense-save.js';
 import {AmountRead,fmt,money,number,useBackToClose,type Save} from './common.js';
 import {CUSTOM,targetName,currencyChoices,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,printedSign,rateText,readingOf,restoreReview,reviewSummary,storedReview,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
@@ -14,12 +15,12 @@ import {t as common} from './i18n/common.js';
 import {t as spend} from './i18n/expenses.js';
 import {t} from './i18n/receipts.js';
 const shortDate=fmt;
-type ReviewProps={trip:Trip;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;save:Save;onDismiss:()=>void};
+type ReviewProps={trip:Trip;user:Pick<Account,'id'>|null|undefined;receipt:Receipt;today:string;busy:boolean;onClose:()=>void;save:Save;onDismiss:()=>void}&Leads;
 export function ReceiptReview(props:ReviewProps){
  const {trip,receipt}=props;
  return <ReceiptEditor key={`${trip.id}:${receipt.id}:${receipt.version}`} {...props}/>;
 }
-function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewProps){
+function ReceiptEditor({trip,user,receipt,today,busy,onClose,save,onDismiss,onCompare,onOpen}:ReviewProps){
  useBackToClose(onClose);
  const {submit,saving,failure}=useExpenseSave(save,onClose);
  const [draft,setDraft]=useState<ReceiptDraft>(()=>draftFromReceipt(receipt,trip,today,()=>crypto.randomUUID()));
@@ -74,7 +75,9 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
  const changeDate=(date:string)=>setDraft(d=>({...d,date,items:d.items.map(item=>item.suggested
   ?{...item,target:'',suggested:false,needsTarget:trip.people.length>1}:item)}));
  const setTarget=(key:string,target:string)=>{if(target===CUSTOM&&!splits[key])setSplits(s=>({...s,[key]:initialSplit(trip,trip.people)}));setItem(key,{target,suggested:false,needsTarget:false});};
- const confirm=()=>submit(expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID()));
+ const question=useQuestion(trip,user,[draft.date,draft.payer,draft.category,draft.currency,draft.total,draft.rate,draft.items.map(item=>[item.amount,item.target])]);
+ const expense=()=>expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID());
+ const confirm=()=>{const value=expense();if(!question.ask(value))void submit(value);};
  // Everyone, a meal or activity (its people), or one family only, e.g. the croissants only the Cedars had.
  const families=trip.families.filter(f=>trip.people.some(p=>p.familyId===f.id));
  const targetChoices=<><option value="">{t.general}</option>{families.length>1&&<optgroup label={t.oneFamily}>{families.map(f=><option key={f.id} value={familyTarget(f.id)}>{t.only(f.name)}</option>)}</optgroup>}{trip.people.length>1&&<optgroup label={t.onePerson}>{trip.people.map(p=><option key={p.id} value={personTarget(p.id)}>{t.only(p.name)}</option>)}</optgroup>}{events.length>0&&<optgroup label={t.mealOrActivity}>{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.participants.length?`${e.title} · ${shortDate(e.date)}`:t.nobodyJoining(`${e.title} · ${shortDate(e.date)}`)}</option>)}</optgroup>}</>;
@@ -128,7 +131,8 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
     {problems.length>0&&<ul className="review-problems">{problems.map(p=><li key={p}>{p}</li>)}</ul>}
     {failure&&<p className="form-error" role="alert">{failure}</p>}
     {storageError&&<p className="form-error" role="alert">{t.storageFailed}</p>}
-    <div className="receipt-actions"><button type="button" className="btn btn-ghost" disabled={saving||busy} onClick={()=>{if(window.confirm(t.confirmDiscard))onDismiss();}}>{t.discard}</button><button type="button" className="btn btn-primary" onClick={confirm} disabled={saving||busy||closed||!summary.ready}>{t.confirm} <Check size={17}/></button></div>
+    <Question trip={trip} question={question} kind="receipt" busy={saving||busy||closed||!summary.ready} onTwo={shown=>void submit(expense(),{notDuplicateOf:beside(shown)})} onOne={first=>void submit(expense(),{then:id=>onCompare([first.id,id])})} onShow={first=>{onClose();onOpen(first.id);}}/>
+    <div className="receipt-actions"><button type="button" className="btn btn-ghost" disabled={saving||busy} onClick={()=>{if(window.confirm(t.confirmDiscard))onDismiss();}}>{t.discard}</button>{!question.matches.length&&<button type="button" className="btn btn-primary" onClick={confirm} disabled={saving||busy||closed||!summary.ready}>{t.confirm} <Check size={17}/></button>}</div>
    </div>
   </div>}
  </div></div>;

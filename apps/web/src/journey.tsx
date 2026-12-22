@@ -61,8 +61,9 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  // So is one paid in another currency: a rate can be typed here for a new amount, but the recorded one
- // belongs to the expense, and rebuilding it here would lose what was paid.
- const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!entryOf(linked));
+ // belongs to the expense, and rebuilding it here would lose what was paid. Nor is one with a receipt,
+ // whose items keep their split, or one that was entered as something else before it became the cost.
+ const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!entryOf(linked)&&!linked.receiptIds.length&&linked.category==='stay');
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
  const [cost,setCost]=useState(linked?money(linked.total):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
