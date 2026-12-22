@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {localDay} from './day.js';
-import type {FastifyInstance} from 'fastify';
+import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
+import {ORDINARY} from './receipt-files.js';
 import {CURRENCIES,convertCents,foreignEntryClosed,foreignEntryOpen,type Currency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
@@ -210,11 +211,16 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
 
 /** Registers POST /mcp (stateless Streamable HTTP; one server per request, bound to the caller's token). */
 export function registerMcp(app:FastifyInstance,origin:string){
- app.post('/mcp',{config:{rateLimit:{max:240,timeWindow:'1 minute'}}},async(request,reply)=>{
-  const authorization=request.headers.authorization;
-  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization)){reply.header('WWW-Authenticate','Bearer').status(401);return {error:'Use a personal access token: Authorization: Bearer sfp_…'};}
+ // Checked after the rate limit and before the body is read.
+ const checkToken=async(request:FastifyRequest,reply:FastifyReply)=>{
+  const {authorization}=request.headers;
+  if(typeof authorization!=='string'||!/^Bearer\s+sfp_/i.test(authorization))return reply.header('WWW-Authenticate','Bearer').status(401).send({error:'Use a personal access token: Authorization: Bearer sfp_…'});
   const check=await app.inject({method:'GET',url:'/api/v1/me',headers:{authorization}});
-  if(check.statusCode!==200||!check.json()){reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401);return {error:'Invalid or revoked access token'};}
+  if(check.statusCode!==200||!check.json())return reply.header('WWW-Authenticate','Bearer error="invalid_token"').status(401).send({error:'Invalid or revoked access token'});
+ };
+ // A tool call carries one item without the lines of an expense: under 0.3 MB with every character escaped.
+ app.post('/mcp',{bodyLimit:ORDINARY,config:{rateLimit:{max:240,timeWindow:'1 minute'}},preParsing:checkToken},async(request,reply)=>{
+  const {authorization}=request.headers;
   const api:Api=async(method,url,body)=>{
    const res=await app.inject({method,url,headers:{authorization,...(body!==undefined?{'content-type':'application/json'}:{})},payload:body===undefined?undefined:JSON.stringify(body)});
    const data=res.body?JSON.parse(res.body):null;

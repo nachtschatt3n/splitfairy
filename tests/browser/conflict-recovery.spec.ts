@@ -645,6 +645,20 @@ test('a refusal that can pass later keeps its unchanged retry',async({page,world
  expect(state.sent.map(c=>c.mutationId)).toEqual([id,id]);
 });
 
+test('a change too large for the server is kept with the reason, and does not hold up the next one',async({page,world})=>{
+ test.setTimeout(90_000);
+ const {state,parked,get,outbox}=world,item=(id:string,text:string)=>({id,text,eventId:null,buyerId:null,done:false,version:0});
+ await world.offline();
+ const large=await world.queue('shopping',{...item('large','Bread'),padding:'x'.repeat(16_000_000)},0),small=await world.queue('shopping',item('small','Milk'),0);
+ await world.online();
+ await expect(parked).toContainText('Your shopping change was not accepted',{timeout:30_000});
+ await expect(parked).toContainText('This is too large for the server to accept.');
+ await expect(parked.locator('pre')).toContainText('Bread');
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Milk']);
+ expect((await outbox()).map(e=>[e.id,e.state])).toEqual([[large,'rejected']]);
+ expect(state.sent.map(c=>c.mutationId)).toEqual([large,small]);
+});
+
 test('private items stay private unless their owner says otherwise',async({page,world})=>{
  const {other,store,id,parked,get}=world;
  const tent=(text:string,visibility:string,familyId='cedar')=>({id:'tent',text,familyId,route:[],transportId:null,quantity:1,note:'',packed:false,visibility});

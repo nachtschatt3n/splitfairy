@@ -4,7 +4,7 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
 import {join} from 'node:path';
-import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,uploadRoom} from './receipt-files.js';
+import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,uploadRoom,LARGEST} from './receipt-files.js';
 import {mkdir,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
@@ -18,6 +18,9 @@ import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 
+/** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
+ *  escaped. Routes that take more say so, and decide who is calling before they read it. */
+const BODY_LIMIT=16_000;
 const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
 const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
@@ -32,7 +35,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  if(!site||!/^https?:\/\/[^/?#@\s\\]+\/?$/i.test(raw)||(secure&&site.protocol!=='https:'))throw new Error('PUBLIC_URL must be an HTTPS origin in production');
  const origin=site.origin;
  const adminEmail=emailSchema.parse(config.adminEmail);
- const app=Fastify({logger:config.logLevel?{level:config.logLevel}:false,logController:new LogController({disableRequestLogging:true}),bodyLimit:16_000_000,trustProxy:config.trustedProxies?.length?config.trustedProxies:false});
+ const app=Fastify({logger:config.logLevel?{level:config.logLevel}:false,logController:new LogController({disableRequestLogging:true}),bodyLimit:BODY_LIMIT,trustProxy:config.trustedProxies?.length?config.trustedProxies:false});
  await app.register(cookie);
  await app.register(rateLimit,{global:false,keyGenerator:request=>request.ip});
  app.setErrorHandler((error,request,reply)=>{
@@ -211,13 +214,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
  app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
- app.post('/api/v1/trips/:tripId/commands',async(request)=>{
+ const room=uploadRoom(request=>auth(request).id),upload={bodyLimit:LARGEST,onRequest:room.enter};
+ // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
+ app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
   const trip=config.store.mutate(user,id,command);
   if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await prunePhotoFiles(id,trip);
   if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
- });
+ }));
  app.get('/api/v1/trips/:tripId/expenses/:expenseId/revisions',async request=>{
   const {tripId,expenseId}=request.params as {tripId:string;expenseId:string};
   return config.store.expenseRevisions(auth(request),tripId,expenseId);
@@ -228,8 +233,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!status.valid)throw new InputError('Invalid balances. Review the ledger before settling.');
   return {currency:trip.currency,balances:status.balances,transfers:status.transfers,optimal:status.optimal};
  });
- const room=uploadRoom(request=>auth(request).id);
- app.post('/api/v1/trips/:tripId/receipts',{onRequest:room.enter},room.hold(async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/receipts',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');
   // `more`: further photos of the same long receipt, top to bottom.
   const body=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
@@ -258,7 +262,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const files=await readdir(photoFolder(tripId)).catch(()=>[] as string[]);
   await Promise.all(files.filter(f=>!keep.has(f.replace(/(-thumb)?\.jpg$/,''))).map(f=>rm(join(photoFolder(tripId),f),{force:true})));
  };
- app.post('/api/v1/trips/:tripId/photos',{onRequest:room.enter},room.hold(async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
   const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:'Choose a stay or a plan'}).parse(request.body);
@@ -300,7 +304,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const names=await readdir(fileFolder(tripId)).catch(()=>[] as string[]);
   await Promise.all(names.filter(n=>!keep.has(n)).map(n=>rm(join(fileFolder(tripId),n),{force:true})));
  };
- app.post('/api/v1/trips/:tripId/files',async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
@@ -311,7 +315,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
   try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
   catch(error){await rm(join(fileFolder(tripId),id),{force:true});throw error;}
- });
+ }));
  app.get('/api/v1/trips/:tripId/files/:fileId',async(request,reply)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
   const file=(config.store.getTrip(user,tripId).files??[]).find(f=>f.id===fileId);if(!file)throw new AccessError();

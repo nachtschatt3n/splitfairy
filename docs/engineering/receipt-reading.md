@@ -121,9 +121,11 @@ server for everybody with a single receipt. These are the limits, and where they
   and no cache of decoded pictures. Upload pages are made, written and dropped one by one.
 - **No second copy of a large page.** Optimised JPEG coding held the whole page in memory. Above 8 megapixels
   it is off, which gives the same pixels in a file about 5 to 40% larger.
-- **Bodies wait outside.** The server reads at most 24 MB of image uploads at once and at most 16 MB for one
-  person (`uploadRoom` in `receipt-files.ts`). The rest wait unread. A stalled upload holds up its own sender,
-  and is cut off after five minutes.
+- **Bodies wait outside.** The server reads at most 24 MB of receipts, photos, stay files and changes over 1 MB at
+  once, and at most 16 MB for one person (`uploadRoom` in `receipt-files.ts`). The rest wait unread. A stalled
+  upload holds up its own sender, and is cut off after five minutes.
+- **Only those routes take large bodies**, up to 16 MB each, and only from a signed-in member of the trip. `/mcp`
+  takes 1 MB after checking the token, and every other route, sign-in included, 16 KB or less.
 - **The model request is streamed**, with its length stated, so on the wire it is the request it always was.
   All pages together weigh at most 16 MB. A page over its share is compressed harder, then made smaller.
 - **Formats that decode all at once have a lower size limit.** WebP up to 12.5 megapixels, AVIF up to 5.9, and
@@ -164,7 +166,7 @@ Pages of up to 8 megapixels are stored and sent byte for byte as before, and lar
 unless the receipt is over the 16 MB limit. `tests/receipt-memory.test.ts` holds all of this in place. The vision
 model itself was not run again.
 
-Not limited here: the other JSON routes also accept bodies of 16 MB, and pages are read whole when they are viewed.
+Not limited here: pages are read whole when they are viewed.
 
 ## What to do with it
 
