@@ -81,6 +81,8 @@ function PrintableStatement({trip,statement}:{trip:Trip;statement:FamilyStatemen
     .family-statement-print table{width:100%;border-collapse:collapse}
     .family-statement-print th,.family-statement-print td{padding:0.35em;border-bottom:1px solid #999;text-align:right}
     .family-statement-print :is(th,td):nth-child(-n+2){text-align:left}
+    .family-statement-print :is(h1,p,td:nth-child(2)){overflow-wrap:anywhere}
+    .family-statement-print td:not(:nth-child(2)){white-space:nowrap}
     .family-statement-print tr{break-inside:avoid}
    }
   `}</style>
