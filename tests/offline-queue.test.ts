@@ -13,6 +13,7 @@ it('parks refused edits without blocking the queue and keeps transient failures 
  expect(classifyFailure(new ApiError('Too large',413))).toBe('rejected');
  expect(classifyFailure(new ApiError('Sign in required',401))).toBe('signed-out');
  expect(classifyFailure(new ApiError('busy',503))).toBe('retry-later');
+ for(const status of [408,429])expect(classifyFailure(new ApiError('Too much at once. Try again in a moment.',status))).toBe('retry-later');
  expect(classifyFailure(new TypeError('Failed to fetch'))).toBe('retry-later');
 });
 it.each([['the server','application/json','{"error":"Request body is too large"}'],['a proxy','text/html','<h1>413 Request Entity Too Large</h1>']])('parks a change that %s calls too large, instead of sending it for ever',async(_who,type,body)=>{

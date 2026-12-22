@@ -2,9 +2,9 @@ import {linkSync,statSync,unlinkSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import sharp from 'sharp';
-import type {FastifyReply,FastifyRequest} from 'fastify';
 import type {Trip} from '../../../packages/domain/src/model.js';
 import {heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
+import {checkContainer} from './picture-container.js';
 import {receiptPage} from './receipt.js';
 import {ConflictError,InputError,type Store} from './store.js';
 
@@ -33,12 +33,24 @@ const decoded=(data:string)=>{
  if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
  return source;
 };
+/** Whether two stored pages show the same: compared in strips, so that neither is decoded whole. */
+export async function samePicture(a:string,b:string){
+ const [one,two]=[await sharp(a).metadata(),await sharp(b).metadata()],{width,height}=one;
+ if(two.width!==width||two.height!==height)return false;
+ const strip=Math.max(1,Math.floor(8_000_000/width));
+ for(let top=0;top<height;top+=strip){
+  const pixels=(page:string)=>sharp(page).extract({left:0,top,width,height:Math.min(strip,height-top)}).raw().toBuffer();
+  if(!(await pixels(a)).equals(await pixels(b)))return false;
+ }
+ return true;
+}
 const orInvalid=(error:unknown)=>{throw error instanceof InputError?error:new InputError('Invalid photo');};
 /** An uploaded receipt page (base64) as it is stored: upright, at most 1800 pixels wide, JPEG. The height is not
  *  limited beyond the pixel limit: shrinking a long narrow till receipt is what would make it unreadable. */
 export async function normalizePage(data:string){
- const source=decoded(data);
+ let source=decoded(data);
  try{
+  source=checkContainer(source);
   const {width,height}=await checkPhoto(source,MAX_PIXELS),scale=Math.min(1,1800/width);
   return await sharp(source,{limitInputPixels:MAX_PIXELS}).rotate().resize({width:1800,withoutEnlargement:true})
    .jpeg({quality:83,optimiseCoding:width*height*scale**2<=OPTIMISED_PIXELS}).toBuffer();
@@ -46,63 +58,14 @@ export async function normalizePage(data:string){
 }
 /** A photo of a stay or a plan (base64) and its thumbnail, as they are stored. */
 export async function normalizePhoto(data:string){
- const source=decoded(data),limitInputPixels=40_000_000;
+ let source=decoded(data);const limitInputPixels=40_000_000;
  try{
+  source=checkContainer(source);
   await checkPhoto(source,limitInputPixels);
   const upright=sharp(source,{limitInputPixels}).rotate();
   return {image:await upright.clone().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer(),
    thumb:await upright.clone().resize({width:480,height:360,fit:'cover'}).jpeg({quality:76,mozjpeg:true}).toBuffer()};
  }catch(error){return orInvalid(error);}
-}
-
-/** How much of the uploads may be in memory: one body of the largest size for each person, and half as much again
- *  in all, so that one large upload does not keep everybody else waiting. */
-export const LARGEST=16_000_000;
-const ROOM=1.5*LARGEST;
-/** Bodies up to this size need no room. All but the longest receipts are saved in far less. */
-export const ORDINARY=1_000_000;
-/** The longest a body may take to arrive once there is room for it. */
-const ARRIVAL_MS=300_000;
-/** Holds back the bodies of uploads until there is room for them. A photo in a JSON body takes several
- *  times its size in memory, so this has to happen before the body is read: `enter` is an `onRequest` hook, and
- *  `hold` wraps the handler. `enterLarge` lets ordinary bodies through at once. Waiting costs the sender time and the server next to nothing. */
-export function uploadRoom(who:(request:FastifyRequest)=>string){
- type Seat={user:string;size:number;reading:boolean;working:boolean;admit:()=>void;leave:()=>void};
- const seats=new WeakMap<object,Seat>(),held=new Map<string,number>();let waiting:Seat[]=[],used=0;
- const next=()=>{
-  for(const seat of [...waiting]){
-   if(used+seat.size>ROOM)return;   // in turn, so that small uploads cannot keep a large one out
-   if((held.get(seat.user)??0)+seat.size>LARGEST)continue;
-   waiting=waiting.filter(other=>other!==seat);seat.reading=true;
-   used+=seat.size;held.set(seat.user,(held.get(seat.user)??0)+seat.size);seat.admit();
-  }
- };
- const enter=(request:FastifyRequest,reply:FastifyReply)=>new Promise<void>((resolve,reject)=>{
-  const stated=Number(request.headers['content-length']??LARGEST),user=who(request);let timer:NodeJS.Timeout|undefined;
-  const seat:Seat={user,size:Math.min(stated,LARGEST),reading:false,working:false,
-   admit(){timer=setTimeout(()=>{if(!seat.working)request.raw.destroy();},ARRIVAL_MS);timer.unref();resolve();},
-   leave(){
-    seat.leave=()=>{};clearTimeout(timer);
-    if(seat.reading){
-     used-=seat.size;const rest=held.get(user)!-seat.size;
-     if(rest)held.set(user,rest);else held.delete(user);
-    }else{waiting=waiting.filter(other=>other!==seat);reject(Object.assign(new Error('Upload stopped'),{statusCode:400}));}
-    next();
-   }};
-  // A sender can hang up while the photo is being worked on. The photo is still in memory then.
-  const gone=()=>{if(!seat.working)seat.leave();};
-  reply.raw.once('finish',gone).once('close',gone);
-  seats.set(request,seat);waiting.push(seat);next();
- });
- const enterLarge=async(request:FastifyRequest,reply:FastifyReply)=>{
-  if(Number(request.headers['content-length']??LARGEST)>ORDINARY)await enter(request,reply);
- };
- const hold=<T>(handler:(request:FastifyRequest,reply:FastifyReply)=>Promise<T>)=>async(request:FastifyRequest,reply:FastifyReply)=>{
-  const seat=seats.get(request);if(!seat)return handler(request,reply);
-  seat.working=true;
-  try{return await handler(request,reply);}finally{seat.leave();}
- };
- return {enter,enterLarge,hold};
 }
 
 const staging=(root:string)=>join(root,'.receipt-work');

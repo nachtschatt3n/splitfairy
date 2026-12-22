@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readdir,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer,request as httpRequest,type ClientRequest} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {DatabaseSync} from 'node:sqlite';
@@ -10,7 +10,8 @@ import sharp from 'sharp';
 import {expect,it,vi} from 'vitest';
 import {createApp} from '../apps/server/src/app.js';
 import {heavy} from '../apps/server/src/deskew.js';
-import {normalizePage,normalizePhoto,publishPages,uploadRoom} from '../apps/server/src/receipt-files.js';
+import {normalizePage,normalizePhoto,publishPages} from '../apps/server/src/receipt-files.js';
+import {uploadRoom} from '../apps/server/src/rooms.js';
 import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 import {Store} from '../apps/server/src/store.js';
 
@@ -36,7 +37,7 @@ const pixels=(image:Buffer)=>sharp(image).raw().toBuffer();
 const b64=(image:Buffer)=>image.toString('base64');
 const answer=JSON.stringify({message:{content:JSON.stringify({merchant:'Shop',date:'',total:1,items:[{label:'A',amount:1}]})}});
 /** Runs the worker over stored pages against a model that listens on a real socket. */
-async function sent(pages:Buffer[]){
+async function sent(pages:Buffer[],redirect?:number){
  const store=new Store(new DatabaseSync(':memory:')),user={id:'u',email:'a@example.com',name:'A',admin:true};store.addUser(user);
  const trip=store.createTrip(user,'Italy','2026-10-01','2026-10-03');
  trip.receipts.push({id:'r',status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:'u',pages:pages.length});
@@ -44,6 +45,7 @@ async function sent(pages:Buffer[]){
  let body='',length:string|undefined,encoding:string|undefined;
  const model=createServer((request,response)=>{
   length=request.headers['content-length'];encoding=request.headers['transfer-encoding'];
+  if(redirect&&request.url==='/api/chat'){request.resume();response.writeHead(redirect,{location:'/moved/api/chat'}).end();return;}
   const parts:Buffer[]=[];request.on('data',part=>parts.push(part)).on('end',()=>{body=Buffer.concat(parts).toString();response.end(answer);});
  });
  await new Promise<void>(resolve=>model.listen(0,'127.0.0.1',resolve));
@@ -68,6 +70,10 @@ it('sends the model one plain JSON request of a stated length, with every page w
  expect(encoding).toBeUndefined();expect(Number(length)).toBe(Buffer.byteLength(body));
  expect(images(body)).toEqual(pages);
  expect(JSON.parse(body)).toMatchObject({model:'m',stream:false,think:false,options:{temperature:0}});
+});
+it.each([307,308])('sends the pages again to where a %i redirect points',async redirect=>{
+ const pages=[Buffer.alloc(500_001,1),Buffer.alloc(3000,2)],{status,body}=await sent(pages,redirect);
+ expect(status).toBe('review');expect(images(body)).toEqual(pages);
 });
 it('stores and sends ordinary pages byte for byte as before',async()=>{
  const photo=await page(1500,2000,{noise:30}).jpeg({quality:85}).toBuffer();
@@ -211,6 +217,21 @@ it.each([['receipts','photos'],['photos','receipts']])('the real server counts %
   await new Promise(r=>setTimeout(r,500));expect(status).toBeUndefined();
   stalled.destroy();await second;expect(status).toBe(201);
  }finally{app.server.closeAllConnections();await app.close();await rm(dataDir,{recursive:true,force:true});}
+});
+
+it('knows a resent long page that an earlier version stored as another file, and only that one',async()=>{
+ const store=new Store(new DatabaseSync(':memory:')),user={id:'u',email:'a@example.com',name:'A',admin:true};store.addUser(user);
+ const trip=store.createTrip(user,'Italy','2026-10-01','2026-10-03'),headers={authorization:'Bearer '+store.createAccessToken(user,'test').token};
+ const dataDir=await mkdtemp(join(tmpdir(),'splitfairy-resend-')),uploadId='00000000-0000-4000-8000-000000000001';
+ const app=await createApp({store,adminEmail:user.email,secret:'a very long integration test secret',sendMail:async()=>{},dataDir,startWorker:false});
+ try{
+  const image=await page(455,40_000,{noise:10}).jpeg({quality:60}).toBuffer(),other=await page(455,40_000).jpeg({quality:60}).toBuffer();
+  const send=(photo:Buffer)=>app.inject({method:'POST',url:`/api/v1/trips/${trip.id}/receipts`,headers,payload:{image:b64(photo),uploadId}});
+  expect((await send(image)).statusCode).toBe(201);
+  const saved=receiptPage(dataDir,trip.id,uploadId,1),old=await oldStored(image);expect(old.equals(await readFile(saved))).toBe(false);await writeFile(saved,old);
+  const again=await send(image);expect(again.statusCode).toBe(200);expect(again.json().id).toBe(uploadId);
+  expect((await send(other)).statusCode).toBe(409);expect(store.getTrip(user,trip.id).receipts).toHaveLength(1);
+ }finally{await app.close();await rm(dataDir,{recursive:true,force:true});}
 });
 
 /** Peak memory in MB above a process that does nothing, once: the limits leave room for noise. On macOS freed blocks
