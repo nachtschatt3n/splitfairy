@@ -26,7 +26,7 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
 | L02–06 | Localisation, German first. The app has no message catalogue and no language on the account, dates are pinned to `en-GB` in several places, and grouped German amounts such as `1.234,56` need a parsing rule. | v1.1.0 |
 | M02–03 | An account screen. The web app has no account page; v0.17.4 made only the name sheet reachable from the trip list. | v1.2.0 |
-| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. The web screens follow the German version. | v1.2.0 |
+| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Domain, server, receipt reading and MCP are built. The web screens follow the German version, and the receipt reader must not be released before them. | v1.2.0 |
 | N, Q, R | [Link an expense to a Wise transaction](../releases/v1.3.0/plan.md). | v1.3.0 |
 | J01–06 | iPhone Duo layout. Blocked on a Duo simulator or device. | Later number |
 

@@ -1,6 +1,6 @@
 # 015. Currencies beyond EUR and USD
 
-**Status** Accepted for v1.2.0 (B24), not built. Extends [011](011-foreign-currency-entry.md), whose rules all still apply. Worked amounts and the test list are in [currency cases](../../testing/currency-cases.md).
+**Status** Accepted for v1.2.0 (B24). Built except the web screens (steps 1 to 4 of the order of work). Extends [011](011-foreign-currency-entry.md), whose rules all still apply. Worked amounts and the test list are in [currency cases](../../testing/currency-cases.md).
 
 Number 013 is used on two unmerged branches (German, bank links). One of them becomes 014.
 
@@ -111,11 +111,11 @@ A review draft kept on the device is the dangerous one: v0.19.0 replaces a curre
 
 The reader copies what is printed, as today. The prompt asks for any letters next to the sign too, and for a printed cash rounding line as an item, which CHF, SEK, NOK, DKK and CZK receipts often have. Without that line the items miss the total.
 
-A new function decides the currency from a closed list. `readReceiptCurrency` and its tests stay.
+A new function, `receiptCurrency`, decides the currency from a closed list. Spaces, digits and punctuation are ignored, and several forms may stand together if they agree (`CAD $`, `kr DKK`). `readReceiptCurrency` and its tests stay.
 
 | Printed | Read as |
 | --- | --- |
-| `€`, `EUR` | EUR |
+| `€`, `EUR`, `Euro` | EUR |
 | `US$`, `USD` | USD |
 | `CA$`, `C$`, `CAD` | CAD |
 | `A$`, `AU$`, `AUD` | AUD |
@@ -127,7 +127,7 @@ A new function decides the currency from a closed list. `readReceiptCurrency` an
 | `$` alone | One of USD, CAD, AUD, see below |
 | `kr` alone | One of SEK, NOK, DKK, see below |
 | Two different currencies, or anything else such as `¥`, `NZ$`, `R$` | Not determined |
-| Nothing | The trip currency, as today. Not determined if the trip has any of the new rates. |
+| Nothing, or a word for it such as `none` | The trip currency, as today. Not determined if the trip has any of the new rates. |
 
 For `$` and `kr` the trip answers. A currency is in use if it is the ledger currency or has a rate.
 
@@ -152,10 +152,10 @@ Existing names and values stay. The ledger is still EUR or USD, so `total_eur`, 
 | `add_expense` | `amount_gbp`, `amount_chf` and so on, one parameter per currency. The answer adds `paid_gbp` and `rate`, as `paid_usd` today. |
 | `update_trip` | `rates`, an object by currency, `null` to remove. `foreign_rate` stays the EUR/USD rate. The answer returns both. |
 | `get_trip` | An expense in a new currency is shown with `entryCurrency`, `entryTotal` and `entryRate` instead of `paid`. `inOtherCurrency` counts it. |
-| `save_item` | Accepts these three names for every currency and stores the right field. |
+| `save_item` | Accepts these three names for every currency, also in a stay's `bookingExpense`, and stores the right field. A new `entryCurrency` needs its own amount and rate. `paid` itself is refused here. |
 | `create_trip` | Still EUR or USD. |
 
-One parameter per currency follows B23: the name states the currency, so an amount cannot arrive without one. A pair `amount` and `currency` would let an agent leave out the second half. Two amounts in one call are refused. The error lists the currencies the trip takes, and is unchanged for a trip without new rates.
+One parameter per currency follows B23: the name states the currency, so an amount cannot arrive without one. A pair `amount` and `currency` would let an agent leave out the second half. Two amounts in one call are refused. The errors for a missing amount and a closed currency list the currencies the trip takes, and are unchanged for a trip without new rates. The answer of `update_trip` names `rates` only if the trip has some or the call sent some.
 
 The translation of names happens in `mcp.ts` only. REST returns `paid`. The [skill](../../../skills/splitfairy/SKILL.md) has to be updated in the same release, also where a copy is installed.
 

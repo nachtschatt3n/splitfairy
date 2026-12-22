@@ -1,6 +1,6 @@
 # Currency cases
 
-Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). Nothing here is built yet. All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
+Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). Everything but the web screens, the suggestions for Wise and the browser section is built: [amounts, server, reader and MCP](../../tests/more-currencies.test.ts), [v0.19.0](../../tests/currency-rollback.test.ts) and the [synthetic receipts](../../tests/receipts/fixtures.ts). All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
 
 ## Worked amounts
 

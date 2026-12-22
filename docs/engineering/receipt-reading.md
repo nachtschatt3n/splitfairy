@@ -112,6 +112,27 @@ It corrects rotation only. A page photographed at an angle to the paper (perspec
 receipt, or one lying sideways is not straightened. All of this was measured on synthetic receipts;
 no real photo has been scored.
 
+## Other currencies
+
+B24 added 18 fixtures, two for each currency beyond EUR and USD, and two requests to the prompt: copy the letters
+printed next to a sign, and list a cash rounding line as an item. Measured 2026-12-22 against `gemma4:26b-mlx`, one
+run of each tier with the final prompt.
+
+| | Clean | Photo |
+|---|---|---|
+| extracted, currency, date, total | 22/22 each | 22/22 each |
+| items exact, the four older fixtures | 22/25 | 23/25 |
+| items exact, the 18 new ones | 44/44 | 44/44 |
+
+`no-ferry` counts as right when the reader reports that `kr` alone does not say which country. Every item missed is
+a label with the right amount. One clean run also listed an included VAT line (`PTU 5%`) as an item. That breaks the
+total, so the review stops it. A trip rate decided the bare `$` and `kr` receipts, not the model.
+
+**A sentence that was tried and removed.** "Return an empty string if none is printed" made
+`us-zero-and-modifiers` worse in the photo tier: 3/4 in four runs of four, and once two prices moved to other items.
+Without it that fixture read 4/4 in five runs of five, as with the old prompt, and 3/4 in the full run above.
+A receipt without any printed currency has not been measured.
+
 ## Memory
 
 The production container has 512 MB and one CPU. Before this was limited, one signed-in member could end the

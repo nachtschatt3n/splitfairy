@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import sharp from 'sharp';
 import {z} from 'zod';
-import {money,type Currency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
+import {currenciesInUse,isExtra,money,type Currency,type PaidCurrency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
 import {canTurn,estimateTilt,heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
@@ -12,7 +12,8 @@ const price=z.number().finite().refine(n=>{
 // `currency` is optional on purpose: a model that answers without it should still give a usable
 // reading, falling back to the trip's currency exactly as every receipt did before.
 const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),currency:z.string().max(40).optional(),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
-/** What the receipt itself is printed in, which is not always what the trip is kept in: a US diner
+/** The EUR/USD reading of releases before `receiptCurrency`, kept as the reference for what those two print.
+ *  What the receipt itself is printed in, which is not always what the trip is kept in: a US diner
  *  prints dollars whether or not the trip's ledger is in euros. Receipts print a symbol, a code or
  *  both, so this reads what was copied off the paper instead of asking the model to choose one of
  *  ours. Anything unrecognisable, or contradictory, falls back to the trip currency — the previous
@@ -28,8 +29,35 @@ export function readReceiptCurrency(printed:string|undefined,fallback:Currency):
  const eur=['€','EUR','EUR€','€EUR'].includes(text);
  return usd===eur?fallback:usd?'USD':'EUR';
 }
-/** Receipts print dates as 02.10.2026, 02/10/26 or 2026-10-02; the app stores ISO dates. Returns '' when unsure. */
-export function normalizeReceiptDate(value:string,currency:Currency='EUR'):string{
+const DOLLARS=['USD','CAD','AUD'] as const,CROWNS=['SEK','NOK','DKK'] as const;
+/** Everything a receipt may print for a currency, longer forms before the shorter ones they contain. */
+const PRINTED:[string,...PaidCurrency[]][]=[
+ ['$USD','USD'],['US$','USD'],['$US','USD'],['USD','USD'],['CA$','CAD'],['C$','CAD'],['CAD','CAD'],['AU$','AUD'],['A$','AUD'],['AUD','AUD'],
+ ['EURO','EUR'],['EUR','EUR'],['€','EUR'],['£','GBP'],['GBP','GBP'],['CHF','CHF'],['SFR','CHF'],['FR','CHF'],['ZŁ','PLN'],['PLN','PLN'],['KČ','CZK'],['CZK','CZK'],
+ ['SEK','SEK'],['NOK','NOK'],['DKK','DKK'],['$',...DOLLARS],['KR',...CROWNS]];
+const FORMS=new Map<string,PaidCurrency[]>(PRINTED.map(([form,...currencies])=>[form,currencies]));
+const FORM=new RegExp(PRINTED.map(([form])=>form.replaceAll('$','\\$')).join('|'),'g');
+/** What a receipt is printed in, or nothing when only a person can tell. All of the text must be known forms
+ *  that agree with each other: `NZ$` is not a dollar this app has, and `£ €` is no answer. A bare `$` or `kr`
+ *  is the one the trip uses, if it uses just one of them. */
+export function receiptCurrency(printed:string|undefined,trip:Pick<Trip,'currency'|'foreignRate'|'rates'>):PaidCurrency|undefined{
+ const text=(printed??'').normalize('NFKC').toUpperCase().replace(/[\p{P}\p{N}\p{Z}\p{C}]/gu,'');
+ const used=currenciesInUse(trip);
+ if(['','NONE','NULL','NA','UNKNOWN'].includes(text))return used.some(isExtra)?undefined:trip.currency??'EUR';
+ const forms=text.match(FORM)??[];
+ if(forms.join('')!==text)return;
+ const possible=forms.map(form=>FORMS.get(form)!).reduce((left,right)=>left.filter(c=>right.includes(c)));
+ if(possible.length<2)return possible[0];
+ const candidates=possible.filter(c=>used.includes(c));
+ return candidates.length===1?candidates[0]:!candidates.length&&possible.includes('USD')?'USD':undefined;
+}
+/** Receipts print dates as 02.10.2026, 02/10/26 or 2026-10-02; the app stores ISO dates. Returns '' when unsure.
+ *  Canada writes both orders, and so might a receipt whose currency is not known (null): read only if one fits. */
+export function normalizeReceiptDate(value:string,currency:PaidCurrency|null='EUR'):string{
+ if(currency===null||currency==='CAD'){
+  const [monthFirst,dayFirst]=[normalizeReceiptDate(value,'USD'),normalizeReceiptDate(value)];
+  return monthFirst&&dayFirst&&monthFirst!==dayFirst?'':monthFirst||dayFirst;
+ }
  const text=value.trim();
  let y:number,m:number,d:number;
  const iso=text.match(/^(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?=$|\s|T)/),eu=text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})\b/);
@@ -79,8 +107,9 @@ const prompt=()=>[
  'The photo may be tilted: follow each printed line along its slant to find its price, which can then sit higher or lower than the label.',
  'Record purchased items, discounts and deposits. Do not list subtotal, total, payment or change as items.',
  'Include printed sales tax, service charges, automatic gratuity (for example "Large Party 20%") and an actual written tip as items whenever they are added to the final total. Omit suggested tip tables, duplicate summaries and taxes already included in item prices.',
+ 'Include a printed cash rounding line (for example Rundung, Avrundning or Zaokrouhlení) as an item with its printed sign whenever it changes the final total.',
  'A deposit charge (Pfand, deposito) is a positive item; only a deposit return (Leergut, Pfandrückgabe) or a discount is negative.',
- 'Report the currency printed on the receipt exactly as it appears, for example $ or USD or € or EUR. Read it from the printed symbol or code, never from the language or the country.',
+ 'Report the currency printed on the receipt exactly as it appears, for example $ or USD or € or EUR, together with any letters printed next to the sign, as in CA$ or A$. Read it from the printed symbol or code, never from the language or the country.',
  'Return prices and the final total exactly as printed, as numbers. Never convert amounts between currencies.',
  'Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.',
  'Do not invent unreadable items, and never change a price so that the items add up. Return JSON only.'].join(' ');
@@ -187,8 +216,11 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   // The date order follows the RECEIPT, not the trip: 12/20/26 on a US receipt is 20 December,
   // while the same digits on a German one would be an impossible twentieth month and read as
   // no date at all. That is exactly how a scanned US receipt came back without one.
-  const currency=readReceiptCurrency(parsed.currency,start.trip.currency??'EUR');
-  finish({merchant:parsed.merchant,currency,date:normalizeReceiptDate(parsed.date,currency),total:cents(parsed.total),
-   items:parsed.items.map(i=>({label:i.label,amount:cents(i.amount)})),status:'review',error:null});
- }catch{finish({status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'});}
+  const currency=receiptCurrency(parsed.currency,start.trip),total=cents(parsed.total);
+  const items=parsed.items.map(i=>({label:i.label,amount:cents(i.amount)}));
+  finish({merchant:parsed.merchant,date:normalizeReceiptDate(parsed.date,currency??null),status:'review',error:null,
+   // v0.19.0 would offer any other amount as the trip currency, so it is kept where only this version looks.
+   ...(currency&&!isExtra(currency)?{currency,total,items,reading:undefined}
+    :{currency:undefined,total:null,items:[],reading:{printed:parsed.currency?.trim()??'',...(currency?{currency}:{}),total,items,pages}})});
+ }catch{finish({status:'failed',reading:undefined,error:'Extraction failed. Retry or enter the receipt manually.'});}
 }
