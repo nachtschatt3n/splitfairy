@@ -5,7 +5,7 @@ const me={id:'u1',name:'Clara Example',email:'clara@example.invalid',admin:false
 const trust={'splitfairy-personal-device':me.id};
 const trip={id:'lake',name:'Lake weekend',currency:'EUR',start:'2026-10-01',end:'2026-10-05',version:1,archived:false,families:[],people:[],events:[{id:'e',title:'Picnic',date:'2030-10-03',kind:'lunch',owner:'',notes:'',participants:[],version:1}],shopping:[],expenses:[],payments:[],receipts:[],activity:[]};
 async function serve(page:Page,{stored={},user=me}:{stored?:Record<string,string>;user?:typeof me&{language?:string}}={}){
- const state={user:user as (typeof me&{language?:string})|null,down:false,refuse:false,sent:[] as object[],held:null as {what:string;fail:boolean;arrived:boolean;gate:Promise<void>}|null};
+ const state={role:'member',members:[] as object[],user:user as (typeof me&{language?:string})|null,down:false,refuse:false,sent:[] as object[],held:null as {what:string;fail:boolean;arrived:boolean;gate:Promise<void>}|null};
  await page.addInitScript(values=>{
   if(sessionStorage.getItem('test-seeded'))return;
   sessionStorage.setItem('test-seeded','yes');
@@ -21,7 +21,7 @@ async function serve(page:Page,{stored={},user=me}:{stored?:Record<string,string
    const {language,...rest}=state.user!,next=body.language===undefined?language:body.language;
    state.user={...rest,name:body.name,...(next?{language:next}:{})};
   }
-  const mine=state.user?.id===me.id,json=path==='/me'?state.user:path==='/invites'||path==='/me/tokens'?[]:path==='/config'?{signupOpen:true}:path==='/trips'?request.method()==='POST'?trip:mine?[trip]:[]:path==='/trips/lake'?{trip,role:'member',members:[]}:{ok:true};
+  const mine=state.user?.id===me.id,json=path==='/me'?state.user:path==='/invites'||path==='/me/tokens'?[]:path==='/config'?{signupOpen:true}:path==='/trips'?request.method()==='POST'?trip:mine?[trip]:[]:path==='/trips/lake'?{trip,role:state.role,members:state.members}:{ok:true};
   if(held){state.held=null;held.arrived=true;await held.gate;return held.fail?route.abort('timedout'):route.fulfill({json});}
   if(path==='/auth/logout')state.user=null;
   if(path==='/me/tokens'&&request.method()==='POST')return route.fulfill({json:{id:'k',name:'Laptop',prefix:'sfp_x',token:'sfp_example',createdAt:'2026-10-01T00:00:00Z',lastUsedAt:null}});
@@ -249,6 +249,63 @@ test.describe('an answer that comes too late',()=>{
   const create=hold(page,state,'POST /trips');await sheet.locator('button[type=submit]').click();await create.arrived();await sheet.getByRole('button',{name:'Close'}).click();
   await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();await create.release();
   await expect(page.locator('.trip-card')).toHaveCount(0);await expect(page).toHaveURL(/\/trips$/);await expect(banner(page).getByText(other.email)).toBeVisible();
+ });
+
+ /** The People section of the trip, opened by an organizer. */
+ const people=async(page:Page,state:Awaited<ReturnType<typeof serve>>)=>{
+  Object.assign(state,{role:'organizer',members:[{email:me.email,role:'organizer',joined:true},{email:private_,role:'member',joined:true}]});
+  await page.goto('/trips/lake/people');await expect(page.getByText(private_)).toBeVisible();
+ };
+ const private_='elm.private@example.invalid';
+ const promote=(page:Page)=>page.getByRole('button',{name:'Make organizer'}).click();
+
+ for(const fail of [false,true])test(`M03 what a change of role came to, ${fail?'a failure':'a success'}, is not told to the next person`,async({page})=>{
+  const state=await serve(page);await people(page,state);
+  const change=hold(page,state,`PUT /trips/lake/members/${encodeURIComponent(private_)}`,fail);await promote(page);await change.arrived();
+  await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();await change.release();
+  await expect(page.getByText(private_)).toHaveCount(0);await expect(page.locator('.toast')).toHaveCount(0);await expect(banner(page).getByText(other.email)).toBeVisible();
+ });
+
+ test('M03 a message goes with the person it was for',async({page})=>{
+  const state=await serve(page);state.user=null;await page.goto('/trips');await signIn(page,state,me,true);
+  await page.getByRole('dialog',{name:'What should we call you?'}).getByRole('button',{name:'Continue'}).click();await expect(page.getByText('Welcome, Clara!')).toBeVisible();
+  await signOut(page);await expect(page.getByText('Welcome, Clara!')).toHaveCount(0);
+  await signIn(page,state,me);await expect(banner(page).getByText(me.email)).toBeVisible();
+  await people(page,state);await promote(page);await expect(page.locator('.toast')).toHaveText(`${private_} is now an organizer.`);
+  await signOut(page);await expect(page.getByText(private_)).toHaveCount(0);
+  // An ended session still says so.
+  await signIn(page,state,me);await people(page,state);await promote(page);await expect(page.locator('.toast')).toBeVisible();
+  await page.route('**/api/v1/trips/lake',route=>route.fulfill({status:401,json:{error:'Sign in again'}}));await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(page.getByLabel('Email address')).toBeVisible();await expect(page.getByText(/sign in again/i)).toBeVisible();await expect(page.getByText(private_)).toHaveCount(0);
+ });
+
+ test('M03 a trip deleted before signing out does not close the one opened after it',async({page})=>{
+  page.on('dialog',dialog=>void dialog.accept());
+  const state=await serve(page);await people(page,state);await page.getByRole('button',{name:'Edit trip'}).click();
+  const gone=hold(page,state,'DELETE /trips/lake');await page.getByRole('button',{name:'Delete trip'}).click();await gone.arrived();
+  await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();await signOut(page);await signIn(page,state,me);await page.locator('.trip-card').click();await expect(page.getByText('Thu 03.10.30')).toBeVisible();
+  await gone.release();
+  await expect(page.getByText('Thu 03.10.30')).toBeVisible();await expect(page).toHaveURL(/\/trips\/lake/);await expect(page.locator('.toast')).toHaveCount(0);
+ });
+
+ test('M03 files that were still to be sent are not sent by the next person',async({page})=>{
+  const sent:string[]=[];page.on('request',r=>{if(r.method()==='POST'&&/\/stays\/[^/]+\/files|\/receipts$/.test(new URL(r.url()).pathname))sent.push(new URL(r.url()).pathname);});
+  const state=await serve(page);await page.goto('/trips/lake');await expect(page.getByText('Thu 03.10.30')).toBeVisible();
+  await page.getByRole('button',{name:'Add new'}).click();await page.getByRole('dialog').getByRole('button',{name:/scan/i}).click();
+  const picture=Buffer.from(await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=8;return c.toDataURL('image/png').split(',')[1];}),'base64');
+  await page.getByRole('dialog').locator('input[type=file]').last().setInputFiles(['one.png','two.png'].map(name=>({name,mimeType:'image/png',buffer:picture})));
+  await page.getByRole('dialog').getByRole('button',{name:'Separate receipts'}).click();
+  const first=hold(page,state,'POST /trips/lake/receipts');await page.getByRole('dialog').locator('.scan-form > button').click();await first.arrived();
+  await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();
+  await first.release();await page.waitForTimeout(500);
+  expect(sent).toHaveLength(1);await expect(page.locator('.toast')).toHaveCount(0);
+ });
+
+ test('M03 only the person who is new is asked for a name',async({page})=>{
+  const state=await serve(page);state.user=null;await page.goto('/trips');
+  const list=hold(page,state,'GET /trips');await signIn(page,state,me,true);await list.arrived();
+  await signOut(page);await signIn(page,state);await expect(banner(page).getByText(other.email)).toBeVisible();await list.release();
+  await expect(page.getByRole('dialog')).toHaveCount(0);await expect(banner(page).getByText(other.email)).toBeVisible();
  });
 });
 

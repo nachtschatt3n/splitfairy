@@ -85,7 +85,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
   {loading?<p role="status">{t.loading}</p>:<div className="receipt-layout">
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={t.photoAlt(i+1,receipt.pages??1)}/><small>{t.openPhoto(i+1,receipt.pages??1)}</small></a>;})}</div>
    <div className="receipt-fields">
-    {!draft.currency&&<fieldset className="currency-question"><legend>{printed?t.whichCurrency(printed):t.noCurrency}</legend>
+    {!draft.currency&&<fieldset className="currency-question"><legend>{read?t.typedBefore:printed?t.whichCurrency(printed):t.noCurrency}</legend>
      <div className="currency-choices">{choices.likely.map(c=><button key={c} type="button" className="btn btn-secondary" onClick={()=>answer(c)}><b>{c}</b> {currencyName(c)}</button>)}</div>
      <label>{t.otherCurrency}<select value="" onChange={e=>answer(e.target.value as PaidCurrency)}><option value="" disabled>{t.choose}</option>{choices.others.map(c=><option key={c} value={c}>{c} · {currencyName(c)}</option>)}</select></label>
      <p className="helper">{t.unknownCurrency(tripCurrency)}</p>

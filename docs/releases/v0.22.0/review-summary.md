@@ -1,6 +1,6 @@
 # Code review
 
-**Approved** at pre-squash commit `7b59663`, with six low findings. All are fixed. A separate rollback rehearsal of the same commit required changes. **The recheck of the fixes is pending.**
+**Approved** at pre-squash commit `7b59663`, with six low findings. All are fixed. A separate rollback rehearsal of the same commit required changes. Both approved the fixes at pre-squash commit `b9c95b8`. **The check of what changed after that is pending.**
 
 | Finding | From | Severity | Fix |
 |---|---|---|---|
@@ -15,6 +15,8 @@
 
 The rehearsal went back and forth between the v0.21.0 candidate and this version with real builds. No total or balance moved, backups worked in both directions, and changes queued offline arrived with the right cents. Receipts that the old version scans itself need checking; see the [plan](plan.md).
 
-Each code fix has a test that was shown to fail without it.
+At pre-squash commit `b9c95b8` both noted that the question about amounts typed in v0.21.0 seemed to ask about the paper. It now asks about the amounts.
+
+Each code fix up to there has a test that was shown to fail without it.
 
 Not covered: WebKit, Firefox, tablets, a real phone and the reading of receipts by a real model. The rehearsal used local builds, not the container images, and its browser part ran in English on one phone width.

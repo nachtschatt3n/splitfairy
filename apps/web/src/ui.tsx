@@ -31,8 +31,12 @@ import type {Command,Event,Expense,Payment,Person,Receipt,Trip,TripView,User} fr
 const blankTrip:Trip={id:'',name:'',start:'',end:'',version:0,archived:false,families:[],people:[],events:[],shopping:[],gear:[],transport:[],stays:[],legs:[],expenses:[],payments:[],receipts:[],activity:[]};
 const SECTIONS=[['today',LayoutDashboard],['plan',CalendarDays],['packing',ListChecks],['expenses',ReceiptText],['balances',Wallet],['people',Users]] as const;
 export function App(){
- const [user,setUser]=useState<User|null|undefined>(undefined),[trips,setTrips]=useState<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>([]),[selected,setSelected]=useState<string|null>(()=>{const r=parseRoute(location.pathname);return r?r.tripId:null;}),[view,setView]=useState<TripView|null>(null),[tab,setTab]=useState<Tab>(()=>parseRoute(location.pathname)?.tab??'today'),[modal,setModal]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[offline,setOffline]=useState(!navigator.onLine),[pending,setPending]=useState(0),[conflicts,setConflicts]=useState(0),[refreshKey,setRefreshKey]=useState(0),[signedOut,setSignedOut]=useState(false),[naming,setNaming]=useState(false),[newTheme,setNewTheme]=useState('classic');
+ const [user,setUser]=useState<User|null|undefined>(undefined),[trips,setTrips]=useState<(Pick<Trip,'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>&{cover?:string|null})[]>([]),[selected,setSelected]=useState<string|null>(()=>{const r=parseRoute(location.pathname);return r?r.tripId:null;}),[view,setView]=useState<TripView|null>(null),[tab,setTab]=useState<Tab>(()=>parseRoute(location.pathname)?.tab??'today'),[modal,setModal]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,putMessage]=useState(''),[offline,setOffline]=useState(!navigator.onLine),[pending,setPending]=useState(0),[conflicts,setConflicts]=useState(0),[refreshKey,setRefreshKey]=useState(0),[signedOut,setSignedOut]=useState(false),[naming,setNaming]=useState(false),[newTheme,setNewTheme]=useState('classic');
  const trip=view?.trip??blankTrip;
+ // Whose screen this is. What an action of theirs does when its answer comes, a message or a step to another
+ // place, goes through functions of this render, and is dropped once they have signed out or somebody else is here.
+ const session=localDb,here=()=>session===localDb;
+ const setMessage=(text:string)=>{if(here())putMessage(text);};
  // Everything is drawn again when the language changes, so no text may be kept outside of a render.
  const language=useLanguage();
  useEffect(()=>{document.title=common.documentTitle;},[language]);
@@ -85,26 +89,26 @@ export function App(){
    if(!current())return;
    reopening.current=null;setView(next);setOffline(false);
    if(next.role==='viewer'||next.trip.archived)setModal(m=>m==='scan'||m==='add-choice'?null:m);
-   if(takeRejectedPhotos())setMessage(t.receiptNeedsAttention);
+   if(takeRejectedPhotos())putMessage(t.receiptNeedsAttention);
   }catch(error){
    if(!current())return;
    if(error instanceof SessionExpired||error instanceof ApiError&&error.status===401){
-    await lockDevice(db.owner).catch(()=>{});if(!current())return;openAccount('');setUser(null);setSignedOut(true);setView(null);setTrips([]);setModal(null);setNotices([]);
-    setMessage(t.signInAgain);return;
+    await lockDevice(db.owner).catch(()=>{});if(!current())return;openAccount('');setUser(null);setSignedOut(true);setView(null);setTrips([]);setModal(null);setNotices([]);setNaming(false);
+    putMessage(t.signInAgain);return;
    }
    if(error instanceof ApiError&&error.tripDenied){
-    switchTo(null);setTrips(prev=>prev.filter(x=>x.id!==id));setMessage(t.noAccess);
+    switchTo(null);setTrips(prev=>prev.filter(x=>x.id!==id));putMessage(t.noAccess);
     await forgetTrip(id);return;
    }
    // Not proof of revocation, so local work stays. But a trip nobody asked for must not trap the user.
    if(reopening.current===id&&error instanceof ApiError&&(error.status===403||error.status===404)){
-    switchTo(null);setMessage(t.lastTripUnavailable);return;
+    switchTo(null);putMessage(t.lastTripUnavailable);return;
    }
    const cached=await cachedTrip(id);
    if(cached){
     const commands=(await pendingFor(id)).filter(e=>e.state==='pending').map(e=>e.command);
     if(current())setView({...cached,trip:overlay(cached.trip,commands)});
-   }else if(current()){switchTo(null);setMessage(t.tripUnavailable);}
+   }else if(current()){switchTo(null);putMessage(t.tripUnavailable);}
    if(current())setOffline(true);
   }
   if(!current())return;
@@ -114,7 +118,7 @@ export function App(){
  const enter=async(u:User)=>{
   const previous=localStorage.getItem(trustedKey);
   if(previous&&previous!==u.id)await lockDevice(previous);
-  openAccount(u.id);
+  const before=localDb;openAccount(u.id);if(before!==localDb){putMessage('');setNaming(false);}
   const last=coldStart.current&&trusted()?localStorage.getItem(lastTripKey()):null;
   landing.current=coldStart.current;coldStart.current=false;
   // In the same step as the screen changes, so nobody sees it in the last person's language.
@@ -124,6 +128,7 @@ export function App(){
   if(!last)setUser(u);
   const db=localDb;
   await settle(u,last).catch(error=>{landing.current=false;if(db===localDb)throw error;});
+  return db===localDb;
  };
  /** The part of entering that waits for the server. Whoever left meanwhile is not affected by how it ends. */
  const settle=async(u:User,last:string|null)=>{
@@ -182,8 +187,8 @@ export function App(){
 
  // Confirmations fade on their own; problems stay until tapped.
  const fading=useRef('');
- const say=(text:string,fades=false)=>{fading.current=fades?text:'';setMessage(text);};
- useEffect(()=>{if(!message||message!==fading.current)return;const timer=setTimeout(()=>setMessage(''),3500);return()=>clearTimeout(timer);},[message]);
+ const say=(text:string,fades=false)=>{if(!here())return;fading.current=fades?text:'';setMessage(text);};
+ useEffect(()=>{if(!message||message!==fading.current)return;const timer=setTimeout(()=>putMessage(''),3500);return()=>clearTimeout(timer);},[message]);
  /** Saves name and language. An answer that comes after signing out or a change of account concerns nobody here. */
  const rename=async(name:string,language:Language|null|undefined,done:(u:User)=>void)=>{
   const db=localDb,saved=await api.rename(name,language);
@@ -200,7 +205,7 @@ export function App(){
   if(me){followAccount(me.language);setUser(me);setOffline(false);await loadTrips();return;}
   // An open trip finds out by itself.
   if(selectedRef.current)return;
-  await lockDevice(db.owner);openAccount('');setSignedOut(true);setMessage(t.signInAgain);
+  await lockDevice(db.owner);if(db!==localDb)return;openAccount('');setSignedOut(true);setNaming(false);putMessage(t.signInAgain);
  };
  useEffect(()=>{const onOnline=()=>{setOffline(false);if(user===null&&!signedOut)void reconnect();if(selected)refresh(selected);};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
  useEffect(()=>{if(!selected||signedOut)return;const timer=setInterval(()=>{if(navigator.onLine)refresh(selected);},15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut]);
@@ -214,7 +219,7 @@ export function App(){
  },[selected,refresh,user?.id]);
  const loadTrips=async()=>{const db=localDb;try{const rows=await api.trips();if(db===localDb)setTrips(rows);}catch{}};
  /** Back to the trip list; the trip menu only makes sense inside a trip. */
- const showTrips=async()=>{setAccount(false);switchTo(null);await loadTrips();};
+ const showTrips=async()=>{if(!here())return;setAccount(false);switchTo(null);await loadTrips();};
  // The open trip's theme colours the whole app, sheets included; lists and sign-in stay Classic.
  useEffect(()=>{const theme=selected&&!account&&view?.trip?.id===selected?view.trip.theme??'classic':'classic';document.documentElement.dataset.tripTheme=theme;const color=getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();document.querySelector('meta[name=theme-color]')?.setAttribute('content',color||'#153f40');},[selected,account,view?.trip?.id,view?.trip?.theme]);
  const selectTrip=async(id:string)=>{if(!id){await showTrips();return;}setAccount(false);switchTo(id);setTab('today');await refresh(id);};
@@ -246,7 +251,7 @@ export function App(){
  const run=async(command:Command,shown:unknown[],quiet=false,requireSuccess=false)=>{
   const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
   const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);return false;};
-  if(!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable(t.reopenTrip);
+  if(!here()||!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable(t.reopenTrip);
   if(view?.role==='viewer'||(trip.archived&&command.entity!=='trip'))return unavailable(t.readOnlyTrip);
   if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable(t.resolveBalances);
   const id=selected,db=localDb;
@@ -276,7 +281,7 @@ export function App(){
  // Place photos go straight to the server (they are not queued offline like receipts).
  const photoActions:PhotoActions={userId:user?.id??'',organizer:view?.role==='organizer',
   add:async(place,files)=>{if(!selected)return;if(!navigator.onLine)throw new Error(t.photosNeedConnection);
-   for(const file of files)await api.photo(selected,placeTarget(place),await shrinkPhoto(file),crypto.randomUUID());
+   for(const file of files){const photo=await shrinkPhoto(file);if(!here())return;await api.photo(selected,placeTarget(place),photo,crypto.randomUUID());}
    await refresh(selected);setMessage(t.photosAdded(files.length));},
   refresh:async()=>{if(selected)await refresh(selected);},
   remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}}};
@@ -315,15 +320,15 @@ export function App(){
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
  const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(t.combined(ids.length));return true;}catch(error){setMessage(errorText(error,t.couldNotCombine));return false;}finally{setBusy(false);}};
  const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);say(t.receiptAction[action],action!=='manual');}catch(error){setMessage(errorText(error,t.couldNotUpdateReceipt));}finally{setBusy(false);}};
- const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);await clearOffline();openAccount('');followAccount(null);setTrips([]);setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);};
+ const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);await clearOffline();openAccount('');followAccount(null);setTrips([]);setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
 
  const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const db=localDb,fd=new FormData(e.currentTarget);setBusy(true);try{const created=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');if(db!==localDb)return;await loadTrips();if(db!==localDb)return;await selectTrip(created.id);setModal(null);}catch(error){if(db===localDb)setMessage(errorText(error,t.couldNotCreateTrip));}finally{setBusy(false);}};
- const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
+ const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);if(!here())return;say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
  const projected={values:status.balances,transfers:status.transfers,optimal:status.optimal,invalid:!status.valid};
  if(user===undefined)return <Loading label={t.gathering}/>;
- if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());await enter(plain);if(isNew)setNaming(true);}}/>;
+ if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsynced changes; they replay once the session is back.
- if((!user&&!view&&!(account&&localDb?.owner))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());await enter(plain);if(isNew)setNaming(true);}}/>;
+ if((!user&&!view&&!(account&&localDb?.owner))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  if(selected&&!account&&view?.trip.id!==selected)return <Loading label={t.loadingTrip}/>;
  const incomplete=offline||pending>0||trip.receipts.some(r=>['queued','processing','review','failed'].includes(r.status))||trip.expenses.some(e=>e.status==='draft');
  const viewer=view?.role==='viewer';
@@ -333,9 +338,9 @@ export function App(){
   <Account key={String(naming)} user={user} view={view} back={selected?view?.trip.name??null:null} onBack={()=>{if(selected)setAccount(false);else void showTrips();}} onRename={(name,language)=>rename(name,language,()=>say(t.saved,true))} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} onLogout={()=>void logout()} onReconnect={reconnect}/></>
  :!selected?<><Invitations key={user?.id} reload={loadTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
  <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:t.tripTogether}</div><h1>{tab==='today'?t.hello(user?.name?.split(' ')[0]):t.headings[tab]}</h1><p>{tab==='today'?t.happening(trip.name):t.leads[tab]}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>{t.archived}{view?.role==='organizer'?` ${t.unarchive}`:''}</Notice>}{conflicts>0&&<Notice>{t.changesRefused}</Notice>}
- {tab==='balances'&&<p className="helper">{t.checkSynced}</p>}{viewer&&<Notice>{t.viewerOnly}</Notice>}{projected.invalid&&<Notice>{t.noBalances}</Notice>}{tab==='today'&&<Today incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={user} role={view?.role??'member'} save={save} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.invalid&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.invalid&&!incomplete&&<Statements key={trip.id} trip={trip}/>}{tab==='people'&&!view&&<p className="helper" role="status">{t.loadingTrip}</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} trip={trip} view={view} user={user} onAccount={()=>setAccount(true)} onLogout={logout} save={save} remove={remove} describeActivity={t.activity} onTripDeleted={()=>{setMessage(t.tripDeleted);void showTrips();}} onMessage={say} onInvite={()=>setModal('invite')} pending={pending} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
+ {tab==='balances'&&<p className="helper">{t.checkSynced}</p>}{viewer&&<Notice>{t.viewerOnly}</Notice>}{projected.invalid&&<Notice>{t.noBalances}</Notice>}{tab==='today'&&<Today incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={user} role={view?.role??'member'} save={save} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.invalid&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.invalid&&!incomplete&&<Statements key={trip.id} trip={trip}/>}{tab==='people'&&!view&&<p className="helper" role="status">{t.loadingTrip}</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} trip={trip} view={view} user={user} onAccount={()=>setAccount(true)} onLogout={logout} save={save} remove={remove} describeActivity={t.activity} onTripDeleted={()=>{if(!here())return;setMessage(t.tripDeleted);void showTrips();}} onMessage={say} onInvite={()=>setModal('invite')} pending={pending} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
  </TickProvider></main><LiveNotices notices={account?[]:notices} onDismiss={id=>setNotices(n=>n.filter(x=>x.id!==id))}/>{inTrip&&<nav className="mobile-nav" aria-label={t.sections}>{SECTIONS.map(([key,Icon])=><button key={key} className={onList(key)?'active':''} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{t.tabs[key]}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}</div>
- {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?t.dialogs.trip:modal==='invite'?t.dialogs.invite:modal==='scan'?t.dialogs.scan:t.dialogs.add}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label={common.close}><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>{t.newTrip.where}<input name="name" placeholder={t.newTrip.example} required autoFocus/></label><div className="form-row"><label>{t.newTrip.firstDay}<input type="date" name="start" defaultValue={today()} required/></label><label>{t.newTrip.lastDay}<input type="date" name="end" defaultValue={today()} required/></label></div><label>{t.newTrip.currency}<select name="currency" defaultValue="EUR"><option value="EUR">{t.newTrip.euro} (EUR)</option><option value="USD">{t.newTrip.dollar} (USD)</option></select></label><p className="helper">{t.newTrip.currencyFixed}</p><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>{t.newTrip.create} <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>{t.invite.lead}</p><label>{t.invite.access}<select name="role"><option value="member">{t.invite.member}</option><option value="viewer">{t.invite.viewer}</option></select></label><label>{t.invite.email}<input type="email" name="email" required placeholder={t.invite.example}/></label><Button type="submit" disabled={busy}>{t.invite.send} <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onDone={()=>{setModal(null);refresh(selected!);setTab('expenses');}} onMessage={say}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><Choice text={t.choices.expense}/></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><Choice text={t.choices.scan}/></button><button onClick={()=>openPlan('event')}><CalendarDays/><Choice text={t.choices.event}/></button><button onClick={()=>openPlan('leg')}><Plane/><Choice text={t.choices.leg}/></button><button onClick={()=>openPlan('stay')}><BedDouble/><Choice text={t.choices.stay}/></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><Choice text={t.choices.shopping}/></button></div>}</div></div>}
+ {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?t.dialogs.trip:modal==='invite'?t.dialogs.invite:modal==='scan'?t.dialogs.scan:t.dialogs.add}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label={common.close}><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>{t.newTrip.where}<input name="name" placeholder={t.newTrip.example} required autoFocus/></label><div className="form-row"><label>{t.newTrip.firstDay}<input type="date" name="start" defaultValue={today()} required/></label><label>{t.newTrip.lastDay}<input type="date" name="end" defaultValue={today()} required/></label></div><label>{t.newTrip.currency}<select name="currency" defaultValue="EUR"><option value="EUR">{t.newTrip.euro} (EUR)</option><option value="USD">{t.newTrip.dollar} (USD)</option></select></label><p className="helper">{t.newTrip.currencyFixed}</p><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>{t.newTrip.create} <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>{t.invite.lead}</p><label>{t.invite.access}<select name="role"><option value="member">{t.invite.member}</option><option value="viewer">{t.invite.viewer}</option></select></label><label>{t.invite.email}<input type="email" name="email" required placeholder={t.invite.example}/></label><Button type="submit" disabled={busy}>{t.invite.send} <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onDone={()=>{if(!here())return;setModal(null);refresh(selected!);setTab('expenses');}} onMessage={say}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><Choice text={t.choices.expense}/></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><Choice text={t.choices.scan}/></button><button onClick={()=>openPlan('event')}><CalendarDays/><Choice text={t.choices.event}/></button><button onClick={()=>openPlan('leg')}><Plane/><Choice text={t.choices.leg}/></button><button onClick={()=>openPlan('stay')}><BedDouble/><Choice text={t.choices.stay}/></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><Choice text={t.choices.shopping}/></button></div>}</div></div>}
  {naming&&user&&<NameSheet user={user} onClose={()=>setNaming(false)} onRename={(name,language)=>rename(name,language,u=>{setNaming(false);say(t.welcome(u.name.split(' ')[0]),true);})}/>}
  </div>;
 }
@@ -391,17 +396,18 @@ function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone
  // Several photos are either one long receipt (top to bottom) or separate receipts.
  const [together,setTogether]=useState(true);
  const one=together&&files.length>1;
- const upload=async()=>{if(!files.length)return;let queued=0,sent=0;const left:typeof files=[];
+ // The rest is not sent under the name of whoever is signed in by then.
+ const upload=async()=>{if(!files.length)return;const db=localDb;let queued=0,sent=0;const left:typeof files=[];
   if(one){
    setBusy(t.scan.uploadingPhotos(files.length));
-   try{const photos:File[]=[];for(const item of files)photos.push(await shrinkPhoto(item.file));const [first,...more]=photos;
+   try{const photos:File[]=[];for(const item of files)photos.push(await shrinkPhoto(item.file));if(db!==localDb)return;const [first,...more]=photos;
     if(trusted()){await queuePhoto(selected,first,more);setBusy('');onMessage(t.scan.savedOne);onDone();return;}
     await api.receipt(selected,first,files[0].id,more);setBusy('');onMessage(t.scan.uploadedOne(files.length),true);onDone();}
    catch(error){setBusy('');setFailed(files.length);onMessage(errorText(error,t.scan.couldNotUpload));}
    return;
   }
   for(const [i,item] of files.entries()){setBusy(t.scan.uploadingOf(i+1,files.length));
-   try{const photo=await shrinkPhoto(item.file);if(trusted()){await queuePhoto(selected,photo);queued++;}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
+   try{const photo=await shrinkPhoto(item.file);if(db!==localDb)return;if(trusted()){await queuePhoto(selected,photo);queued++;}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
   setBusy('');
   if(left.length){setFiles(left);setFailed(left.length);onMessage(t.scan.someFailed(sent+queued,left.length));return;}
   onMessage(queued?t.scan.saved(queued):t.scan.uploaded(sent));onDone();};

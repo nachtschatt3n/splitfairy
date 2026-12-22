@@ -228,7 +228,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  // Everybody may have the app open many times, but not take all the connections there are.
  const live=openRoom(person,{each:20,total:800,queue:0,limited:false});
  const streams=new Set<ServerResponse>();let ending=false;
- // They never end by themselves, so a stop would wait for every open app. The app connects again once a server is back.
+ // They never end by themselves, so a stop would wait for every open app. The app connects again if a server is back soon, and asks every 15 seconds in any case.
  app.addHook('preClose',async()=>{ending=true;for(const stream of streams)stream.end();});
  app.get('/api/v1/trips/:tripId/events',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),id=(request.params as any).tripId;config.store.role(user,id);

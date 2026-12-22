@@ -3,6 +3,7 @@ import {useState,type ChangeEvent} from 'react';
 import {FileText,Paperclip,Trash2} from 'lucide-react';
 import type {Stay,Trip} from '../../../packages/domain/src/model.js';
 import {api,fileUrl} from './api.js';
+import {localDb} from './offline.js';
 import {t} from './i18n/stayfiles.js';
 
 const size=(bytes:number)=>bytes<1024*1024?t.kilobytes(Math.max(1,Math.round(bytes/1024))):t.megabytes(bytes/1024/1024);
@@ -15,7 +16,9 @@ export function StayFiles({trip,stay,userId,organizer,onChanged}:{trip:Trip;stay
   if(!navigator.onLine){setError(t.offline);return;}
   const tooBig=chosen.find(f=>f.size>10_000_000);if(tooBig){setError(t.tooBig(tooBig.name));return;}
   setError('');setUploading(chosen.length);
-  try{for(const file of chosen)await api.file(trip.id,stay.id,file);await onChanged();}
+  const db=localDb;
+  // The rest is not sent under the name of whoever is signed in by then.
+  try{for(const file of chosen){if(db!==localDb)return;await api.file(trip.id,stay.id,file);}await onChanged();}
   catch(err){setError(errorText(err,t.couldNotAttach));}
   finally{setUploading(0);}
  };

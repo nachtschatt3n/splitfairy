@@ -1,6 +1,6 @@
 # Security review
 
-**Changes required** at pre-squash commit `7b59663`. All four findings are fixed. **The recheck is pending.**
+**Changes required** at pre-squash commit `7b59663`. All four findings are fixed. The recheck at pre-squash commit `b9c95b8` confirmed that and **required changes** for more cases of the same kind. They are fixed too. **The final check is pending.**
 
 | Finding | Severity | Fix |
 |---|---|---|
@@ -9,7 +9,15 @@
 | The acceptance criterion for v0.21.0 was wrong. | low | Reworded. |
 | The handover claimed more looked-at pictures than there were. | low | The rest was looked at. |
 
-The same pattern was then looked for elsewhere. Four more late answers are now dropped: a trip list that failed, which signed the next person out; a second sign-out; a trip list; and a newly created trip. Each has a test that was shown to fail without its guard.
+The same pattern was then looked for elsewhere, and four more late answers were dropped: a trip list that failed, which signed the next person out; a second sign-out; a trip list; and a newly created trip. That search was not complete. The recheck found, all older than this release:
+
+| Finding | Severity | Fix |
+|---|---|---|
+| After changing a member's role and signing out, a late answer showed the member's name or email to the next person. | medium | A message is dropped unless the person it is for is still signed in. This is decided in the one function that shows messages, not at each place. |
+| A message on screen while signing out stayed on the sign-in page. | medium | Signing out clears it. Only the notice that a session has ended remains. |
+| A late answer could ask the next person the first question about the name, or close their trip after a deletion. | low | Dropped in the same way. |
+
+While fixing these, one more was found: photos and documents still to be sent, when several were chosen, would have been sent by the next person. The rest is now left unsent. Each fix has a test that was shown to fail without it, except the same guard for place photos and for documents on a stay.
 
 The review found nothing in who may change rates, in malformed or oversized rates, in the checks for assistants, or in tokens left behind after signing out. An empty local database named after the account's ID stays on the device, as before. No dependency changed.
 
