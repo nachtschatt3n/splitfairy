@@ -1,4 +1,4 @@
-# v1.3.0 retrospective pending
+# v0.23.0 retrospective pending
 
 Review the code and tests for lanes N, Q and R.
 

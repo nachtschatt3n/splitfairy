@@ -88,6 +88,7 @@ export const t=messages({
   fees:'This statement lists fees as separate rows. Export it again without showing fees separately.',
  } as Record<StatementProblem,string>,
 },{
+ // A label has to contain the words on its button, for people who speak to their device.
  title:'Wise-Transaktionen',
  eyebrow:'Nur du siehst das',
  card:'Halte fest, mit welcher deiner Wise-Transaktionen welche Ausgabe bezahlt wurde. Das bleibt privat und ändert keine Beträge.',
@@ -98,7 +99,7 @@ export const t=messages({
  offline:'Für deine Verknüpfungen brauchst du eine Verbindung. Ausgaben und Salden der Reise sind nicht betroffen.',
  retry:'Noch einmal versuchen',
  unlink:'Verknüpfung lösen',
- unlinkLabel:(row,expense)=>`Verknüpfung von ${row} mit ${expense} lösen`,
+ unlinkLabel:(row,expense)=>`Verknüpfung lösen: ${row} und ${expense}`,
  confirmUnlink:expense=>`Verknüpfung mit ${expense} lösen? Die Ausgabe selbst ändert sich nicht.`,
  unlinked:expense=>`Die Verknüpfung mit ${expense} ist gelöst.`,
  expenseNow:amount=>`Ausgabe: ${amount}`,
@@ -124,7 +125,7 @@ export const t=messages({
  linkLabel:(row,expense)=>`${row} mit ${expense} verknüpfen`,
  pick:'Ausgabe auswählen',
  pickAnother:'Noch eine Ausgabe verknüpfen',
- pickLabel:row=>`Ausgabe für ${row} auswählen`,
+ pickLabel:row=>`Ausgabe auswählen für ${row}`,
  pickAnotherLabel:row=>`Noch eine Ausgabe verknüpfen: ${row}`,
  expense:'Ausgabe',
  noExpenses:'Es gibt keine andere Ausgabe zum Verknüpfen.',

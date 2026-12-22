@@ -1,6 +1,6 @@
-# 013. Links between expenses and Wise transactions
+# 014. Links between expenses and Wise transactions
 
-**Status** Accepted for v1.3.0 and built, not released. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
+**Status** Accepted for v0.23.0 and built, not released. It covers the link store (lane N), the matching screen (lane Q) and reading a statement file (lane R without a credential). Fetching from Wise needs a separate operator decision.
 
 A link says: my Wise transaction paid for this expense. It is a private note. It never changes an expense, total, rate or balance.
 
@@ -16,9 +16,9 @@ CREATE TABLE IF NOT EXISTS wise_links(
  FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);
 ```
 
-The foreign key ties a link to its owner's membership. Deleting a trip or removing a member already deletes memberships, so SQLite deletes the links in the same transaction and no deletion code has to remember this table. The rule is stored in the database file, so v0.19.0 follows it too after a rollback. `email` is how memberships identify an account, and one address belongs to one account.
+The foreign key ties a link to its owner's membership. Deleting a trip or removing a member already deletes memberships, so SQLite deletes the links in the same transaction and no deletion code has to remember this table. The rule is stored in the database file, so older versions follow it too after a rollback. `email` is how memberships identify an account, and one address belongs to one account.
 
-A trial with the v0.19.0 code on a database holding this table passed: it opened the database, removed a member, deleted a trip, and made and restored a backup. Exactly the right links were gone each time. [`tests/wise-links.test.ts`](../../../tests/wise-links.test.ts) repeats it with the code from the tag.
+A trial with the code of v0.19.0, v0.21.0 and the v0.22.0 candidate on a database holding this table passed: each opened the database, edited expenses, removed a member, deleted a trip, and made and restored a backup. Exactly the right links were gone each time. [`tests/wise-links.test.ts`](../../../tests/wise-links.test.ts) repeats it with the code from the tags. v0.22.0 has no tag yet, so the test names its approved commit until there is one.
 
 ### What a link keeps
 
@@ -46,7 +46,9 @@ All three routes are under `/api/v1/me`, because a link belongs to a person and 
 - They accept only the browser session. A personal access token gets a 401, so assistants and MCP cannot read or write links. MCP gets no tool for them.
 - Any current member may link, including a viewer and on an archived trip, because a link changes nothing the group owns. This is also why the routes are not under `/trips/:tripId`, where every write needs an editing role. A member who becomes a viewer can still remove their links.
 - A new link needs membership and a posted expense on that trip, checked in the same transaction as the insert.
-- The body is strict: one link, no other fields. `reference` is 1 to 64 letters, digits, `_` or `-`. `date` is a calendar day. `amount` is a nonzero whole number up to 10^12 either way. `currency` is three capital letters. An account can have 2,000 links per trip.
+- The body is strict: one link, no other fields. `reference` is 1 to 64 letters, digits, `_` or `-`. `date` is a calendar day. `amount` is a nonzero whole number up to 10^12 either way. `currency` is three capital letters. An account can have 2,000 links per trip and 20,000 in all.
+- A body is at most 2 KB, with the same limit on its parts as other uploads. Reading the list, and saving a link, which reads the trip, wait for a share of memory like the answers with a trip do.
+- A refusal has a code and a German text: `LINK_INVALID`, `LINK_EXPENSE`, `LINKS_LIMIT` and `LINKS_TOTAL`. The codes do not name Wise, so nothing in an answer or a log line of theirs does.
 - Saving or removing a link sends no change event and writes no trip version, activity, audit, usage count or log line. Each of those would tell someone else that a link exists.
 - The browser sends `X-Splitfairy-Account` with every call, so a request from an old tab cannot land on another account.
 
@@ -97,7 +99,7 @@ Assumed, not confirmed:
 The whole file is refused, with a reason and a line number but never the content of a cell, when:
 
 - it is over 5 MB or 20,000 rows, or is not UTF-8 text (PDF, XLSX and ZIP get their own message)
-- the column names are not exactly these 23, each once, in any order. The Transactions export and other languages get a message on how to export the right file: Statements, CSV, English, fees not shown separately.
+- the column names are not exactly these 23, each once, in any order. The message names the columns that are missing or repeated and counts the unknown ones, but does not repeat a name from the file. The Transactions export and other languages get a message on how to export the right file: Statements, CSV, English, fees not shown separately.
 - a row has a different number of cells, or a quote is never closed
 - a date is not a real `DD-MM-YYYY` day, or an amount is not plain digits with a dot and at most two decimals. A comma is refused, because it can mean two things. One exception: an `Exchange To Amount` with exactly three decimals, as a currency such as KWD could have, does not refuse the file. That row is read without a shop amount and gets no suggestion from it.
 - a currency or ID does not fit the rules of the route
@@ -108,13 +110,13 @@ Rows about the user's own money are counted but not listed: conversions, money a
 
 ## The matching screen
 
-The screen is one new file, `apps/web/src/wise.tsx`, with its text in one object at the top. A card on the Settle tab opens it as a sheet, so that tab changes by one import and one line and the router does not change. The card also shows while the trip is offline or has unsent changes.
+The screen is one new file, `apps/web/src/wise.tsx`, with its text in English and German in `i18n/wise.tsx`. Amounts and dates follow the language. A card on the Settle tab opens it as a sheet, so that tab changes by one import and one line and the router does not change. The card also shows while the trip is offline or has unsent changes.
 
 1. **Linked** lists the user's links in this trip, with **Unlink**. It needs no file, so a second device shows it after sign-in. A void or missing expense is marked.
 2. **Choose a file** explains the export and says that the file stays on the device.
 3. **To match** lists rows from 14 days before the trip to 14 days after, with a switch for all dates. A row offers a suggested expense or a list to pick from. Each link takes one click. There is no button that links several rows. Rows with a suggestion are listed. The others wait behind **Show other transactions**, so ignoring them takes no action and rent or salary is not on screen by default.
 
-A suggestion needs the same amount, currency and direction, and dates at most five days apart. The row's charged amount and shop-currency amount are compared with the expense total, the amount it was entered in, and the part the user's own family paid. If a participant has the user's email, only expenses that family paid are suggested. Expenses the user already linked are not suggested again. All other posted expenses can still be picked. Nothing is linked by choosing an expense, only by **Link**. Both amounts are shown when the file has them. No rate is calculated, offered or saved.
+A suggestion needs the same amount, currency and direction, and dates at most five days apart. The row's charged amount and shop-currency amount are compared with the expense total, the amount that was paid in any [currency](015-more-currencies.md), and the part the user's own family paid. Each is compared in the currency it is stated in. The rate of the trip plays no part. If a participant has the user's email, only expenses that family paid are suggested. Expenses the user already linked are not suggested again. All other posted expenses can still be picked. Nothing is linked by choosing an expense, only by **Link**. Both amounts are shown when the file has them. The amount paid stands in brackets after the ledger amount. No rate is calculated, offered or saved.
 
 An open expense shows its owner's links: "Linked to your Wise transaction", the amount and the date. It asks for the caller's own links when the expense opens, so nobody else's answer contains one. Nothing is shown when the links cannot be loaded.
 
@@ -146,26 +148,26 @@ Reference, date, amount and currency together identify a transaction.
 | Session ended | The screen closes and drops the file's rows. Signing out in one tab clears the other tabs of that browser at once, also when they are offline. |
 | Another account signs in | Both the screen and the note on an expense start over, and a late answer for the previous account is dropped. |
 | Ledger CSV, printed statement | Contain no links. |
-| Account export | There is none today. When the account screen adds one, it must include `GET /me/wise-links`. |
+| Account export | There is none today. The account page of v0.22.0 did not add one. When something does, it must include `GET /me/wise-links`. |
 | Account deletion | There is none today. Deleting the memberships deletes the links. |
 
 ### Backup and restore
 
 Links are in the database, so every backup has them and a restore brings them back with the memberships. A link removed after the backup returns too, and one made after it is lost.
 
-Someone who runs the server or holds a backup can read the links. The app cannot prevent that. The [privacy page](../../security/privacy.md) must say it when this ships. Other members see nothing, also not on a restored server.
+Someone who runs the server or holds a backup can read the links. The app cannot prevent that. The [privacy page](../../security/privacy.md) says so. Other members see nothing, also not on a restored server.
 
 SQLite leaves deleted rows in the file. Two measures deal with that:
 
 - **The live file:** the store sets `PRAGMA secure_delete=ON`, and so does the script that revokes old memberships. This is not complete. When SQLite moves rows between pages, a copy of a row can stay in unused space and is no longer found when the row is deleted. In a randomized trial, about one in twenty databases kept a few deleted references.
 - **The backup:** it is written with `VACUUM INTO`, which writes the current rows into a new file. Free space is not copied, so nothing deleted gets into a new backup, whatever the live file still holds. `VACUUM` on a finished copy would also work, but it needs a temporary file as large as the database outside the backup folder, which fails on a read-only root, and it can renumber row IDs, which the membership review compares.
 
-Someone with access to the live file, or to a volume snapshot of it, can still find such leftovers. Older backups keep deleted links until they expire. v0.19.0 has neither measure: what is deleted during a rollback can stay in the live file and in the backups v0.19.0 makes. The first backup by the new version is clean again.
+Someone with access to the live file, or to a volume snapshot of it, can still find such leftovers. Older backups keep deleted links until they expire. Versions before v0.23.0 have neither measure: what is deleted during a rollback can stay in the live file and in the backups they make. The first backup by the new version is clean again.
 
 ## Rejected
 
 - **A field on the expense, or the receipt inbox.** Every member would receive it.
 - **Links only in the browser.** They would be lost with the browser data. The operator decided that links are durable.
-- **Clean-up code in each deletion path.** v0.19.0 would not run it, and a later path could forget it.
+- **Clean-up code in each deletion path.** An older version would not run it, and a later path could forget it.
 - **Uploading the file for the server to read.** The server would receive rent and salary to keep a few rows.
 - **Guessing unknown columns.** A wrong guess looks like a correct match.

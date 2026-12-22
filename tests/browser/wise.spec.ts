@@ -324,3 +324,142 @@ test('nothing of one account reaches the next, not even in a late answer',async(
  await expect(sheet(page).getByText('Nothing linked in this trip yet.')).toBeVisible();
  await page.waitForTimeout(200);await expect(page.locator('body')).not.toContainText(/22\.22|CAROL/);
 });
+
+test('a refusal or an answer that comes late does nothing on the next person’s screen',async({page})=>{
+ test.setTimeout(60_000);
+ let answer=()=>{},asked=0,status=401;
+ await page.route('**/api/v1/**',route=>route.fulfill({json:null}));
+ await page.goto('/');await expect(page.getByLabel('Email address')).toBeVisible();
+ await page.route('**/api/v1/me/wise-links',async route=>{
+  if(route.request().method()==='GET')return route.fulfill({json:[]});
+  asked++;await new Promise<void>(done=>{answer=done;});
+  await route.fulfill(status===401?{status,json:{error:'Sign in required',code:'SIGN_IN_REQUIRED'}}:{status,json:{id:'late',...route.request().postDataJSON()}});
+ });
+ await page.evaluate(async trip=>{
+  const path='/tests/browser/support/wise-host.tsx';const {host,signedOut}=await import(path);
+  document.getElementById('root')!.remove();Object.assign(window,{show:host(trip),signedOut});
+ },trip());
+ const show=(account:string)=>page.evaluate(id=>(window as any).show(id),account);
+ const link=async()=>{await open(page);await choose(page);await sheet(page).getByRole('button',{name:'Link Harbour Grill to Dinner at the harbour'}).click();};
+ for(status of [401,201]){
+  await show('alice');await link();await expect.poll(()=>asked).toBe(status===401?1:2);
+  await show('bob');await open(page);await choose(page);await expect(rowOf(page,'Harbour Grill')).toBeVisible();
+  const late=page.waitForResponse(r=>r.request().method()==='POST');answer();await late;await page.waitForTimeout(200);
+  // Bob's screen and his file stay open, nobody checks his session, and Alice's link is not among his.
+  await expect(rowOf(page,'Harbour Grill')).toContainText('Possible match');await expect(sheet(page).getByText('Nothing linked in this trip yet.')).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).signedOut)).toEqual([]);
+ }
+ // The control: the same refusal for the person whose screen it is.
+ status=401;await sheet(page).getByRole('button',{name:'Link Harbour Grill to Dinner at the harbour'}).click();await expect.poll(()=>asked).toBe(3);answer();
+ await expect(sheet(page)).toHaveCount(0);expect(await page.evaluate(()=>(window as any).signedOut)).toEqual(['bob']);
+});
+
+test('an open file follows a change of language',async({page})=>{
+ test.setTimeout(60_000);
+ await mount(page);await open(page);await choose(page);
+ const first=rowOf(page,'Harbour Grill');await expect(first).toContainText('Possible match');
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ const german=page.getByRole('dialog',{name:'Wise-Transaktionen'}),row=german.getByRole('listitem').filter({hasText:'Harbour Grill'});
+ await expect(row).toContainText('Könnte passen');await expect(row).toContainText(',');
+ // A refusal shown before the change is said again in the new language, not left in the old one.
+ await german.getByLabel('Kontoauszug von Wise (CSV)').setInputFiles({name:'a.csv',mimeType:'text/csv',buffer:Buffer.from('a,b')});
+ await expect(german.getByRole('alert')).toContainText('In der ersten Zeile');
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('en');});
+ await expect(sheet(page).getByRole('alert')).toContainText('in its first line');
+});
+
+// Every state of the screen in both languages, with amounts in currencies beyond euros and dollars.
+const WORDS={
+ en:{title:'Wise transactions',open:'Match Wise transactions',none:'Nothing linked in this trip yet.',file:'Wise statement (CSV)',status:['Ferry Line is linked to Ferry.','Unlinked from Ferry.'],
+  link:(row:string,to:string)=>`Link ${row} to ${to}`,unlink:(row:string,to:string)=>`Unlink ${row} from ${to}`,confirm:'Unlink this transaction from Ferry? The expense itself does not change.',
+  others:'Show 2 other transactions',pick:'Choose an expense for Lake Hotel',expense:'Expense',view:'4 transactions in view. 1 between your own balances or with Wise itself is left out.',
+  ferry:['-£102.50','Tue 06.10.26','Possible matchFerry · €119.93 (£102.50) · Tue 06.10.26'],hotel:['-HUF 45,000.00','-JPY 18,000.00 at the shop'],now:'Expense: €119.93 (£102.50)',search:'Search',typed:'1234.56',big:'-€1,234.56',
+  gone:'an expense that is no longer in this trip',voided:'voided',offline:'need a connection',failed:'Check your connection',retry:'Try again',refused:'It may have been voided',mark:'Linked to your Wise transaction-£102.50 · Tue 06.10.26Only you can see this.',openFerry:'Open Ferry',
+  columns:['Statements (not the Transactions list)','Missing in its first line: “Amount”, “Merchant”.','Its first line has 1 column this app does not know.'],none23:'None of the 23 columns it should have is in its first line, such as “TransferWise ID”, “Date”.',
+  twice:'More than once in its first line: “Note”.',line:'An amount is not in the expected form. Export the statement in English. (line 3)',hide:'Hide Ferry Line',hidden:'Show 1 hidden again'},
+ de:{title:'Wise-Transaktionen',open:'Wise-Transaktionen zuordnen',none:'In dieser Reise ist noch nichts verknüpft.',file:'Kontoauszug von Wise (CSV)',status:['Ferry Line ist mit Ferry verknüpft.','Die Verknüpfung mit Ferry ist gelöst.'],
+  link:(row:string,to:string)=>`${row} mit ${to} verknüpfen`,unlink:(row:string,to:string)=>`Verknüpfung lösen: ${row} und ${to}`,confirm:'Verknüpfung mit Ferry lösen? Die Ausgabe selbst ändert sich nicht.',
+  others:'2 andere Transaktionen anzeigen',pick:'Ausgabe auswählen für Lake Hotel',expense:'Ausgabe',view:'4 Transaktionen zu sehen. 1 zwischen deinen eigenen Guthaben oder mit Wise selbst ist weggelassen.',
+  ferry:['-102,50 £','Di 06.10.26','Könnte passenFerry · 119,93 € (102,50 £) · Di 06.10.26'],hotel:['-45.000,00 HUF','-18.000,00 JPY im Geschäft'],now:'Ausgabe: 119,93 € (102,50 £)',search:'Suchen',typed:'1234,56',big:'-1.234,56 €',
+  gone:'Eine Ausgabe, die nicht mehr in dieser Reise ist',voided:'storniert',offline:'brauchst du eine Verbindung',failed:'Prüfe deine Verbindung',retry:'Noch einmal versuchen',refused:'Vielleicht wurde sie storniert',mark:'Mit deiner Wise-Transaktion verknüpft-102,50 £ · Di 06.10.26Nur du siehst das.',openFerry:'Ferry öffnen',
+  columns:['Kontoauszüge (Statements), nicht die Liste der Transaktionen','In der ersten Zeile fehlt: „Amount“ und „Merchant“.','In der ersten Zeile steht 1 Spalte, die diese App nicht kennt.'],none23:'In der ersten Zeile steht keine der 23 Spalten, die es sein sollten, zum Beispiel „TransferWise ID“ und „Date“.',
+  twice:'In der ersten Zeile steht mehr als einmal: „Note“.',line:'Ein Betrag hat nicht die erwartete Form. Exportiere den Kontoauszug auf Englisch. (Zeile 3)',hide:'Ferry Line ausblenden',hidden:'1 ausgeblendete wieder anzeigen'},
+};
+const PAID=statement(
+ {'TransferWise ID':'CARD-2001','Date':'06-10-2026','Amount':'-102.50','Currency':'GBP','Merchant':'Ferry Line'},
+ {'TransferWise ID':'CARD-2002','Date':'04-10-2026','Amount':'-98.10','Merchant':'Mountain Railway','Exchange To':'CHF','Exchange To Amount':'92.40'},
+ {'TransferWise ID':'CARD-2003','Date':'05-10-2026','Amount':'-45000.00','Currency':'HUF','Merchant':'Lake Hotel','Exchange To':'JPY','Exchange To Amount':'18000.00'},
+ {'TransferWise ID':'CARD-2004','Date':'02-10-2026','Amount':'-1234.56','Merchant':'Long Name Of A Shop At The Station'},
+ {'TransferWise ID':'BALANCE-1','Transaction Details Type':'CONVERSION'},
+);
+const paidTrip=()=>{const base=trip();return {...base,rates:{GBP:1.17,CHF:1.0725},expenses:[...base.expenses,
+ expense('ferry','Ferry',11993,'2026-10-06',{paid:{currency:'GBP',total:10250,rate:1.17}}),expense('rail','Railway',9910,'2026-10-04',{paid:{currency:'CHF',total:9240,rate:1.0725}})]};};
+for(const [language,locale] of [['en','en-GB'],['de','de-DE']] as const)for(const [size,viewport] of [['phone',{width:375,height:667}],['desktop',{width:1366,height:900}]] as const)test.describe(`${language}, ${size}`,()=>{
+ test.use({viewport,locale});test.setTimeout(90_000);
+ const w=WORDS[language],text=(value:string|null)=>(value??'').replace(/[\u00a0\u202f]/g,' ');
+ const dialog=(page:Page)=>page.getByRole('dialog',{name:w.title});
+ const row=(page:Page,name:string)=>dialog(page).getByRole('listitem').filter({hasText:name});
+ const pickFile=(page:Page,file:string)=>dialog(page).getByLabel(w.file).setInputFiles({name:'statement.csv',mimeType:'text/csv',buffer:Buffer.from(file)});
+ const start=async(page:Page)=>{await page.getByRole('button',{name:w.open}).click();await expect(dialog(page)).toBeVisible();};
+ /** Nothing is cut off or too small to tap, and every control has a name. */
+ const fits=async(page:Page,name:string)=>{
+  await shot(page,`${language}-${size}-${name}`);
+  expect(await page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('[role=dialog] *,.wise-card *')].filter(el=>{const box=el.getBoundingClientRect();return box.width>0&&(box.right>innerWidth+1||box.left<-1||el.matches('button')&&(el.scrollWidth>el.clientWidth+1||box.height<44));}).map(el=>el.textContent?.slice(0,60))),name).toEqual([]);
+  expect((await new AxeBuilder({page}).include('.wise-card').include('[role=dialog]').analyze()).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]),name).toEqual([]);
+ };
+ test('matches what was paid in other currencies',async({page})=>{
+  const state=await mount(page,{trip:paidTrip()});
+  await page.getByRole('region',{name:w.title}).scrollIntoViewIfNeeded();await shot(page,`${language}-${size}-1-card`);
+  await start(page);await expect(dialog(page).getByText(w.none)).toBeVisible();await fits(page,'2-empty');
+  await pickFile(page,PAID);
+  await expect(dialog(page)).toContainText(w.view);
+  for(const part of w.ferry)expect(text(await row(page,'Ferry Line').textContent())).toContain(part);
+  await expect(dialog(page).getByRole('button',{name:w.link('Mountain Railway','Railway')})).toBeVisible();
+  expect(writes(state)).toEqual([]);
+  await row(page,'Ferry Line').scrollIntoViewIfNeeded();await fits(page,'3-suggested');
+  await dialog(page).getByRole('button',{name:w.link('Ferry Line','Ferry')}).click();
+  await expect(dialog(page).getByRole('status')).toHaveText(w.status[0]);
+  expect(writes(state)).toEqual([['POST',{tripId:'trip',expenseId:'ferry',reference:'CARD-2001',date:'2026-10-06',amount:-10250,currency:'GBP'}]]);
+  await fits(page,'4-linked');
+  await dialog(page).getByRole('button',{name:w.others}).click();
+  for(const part of w.hotel)expect(text(await row(page,'Lake Hotel').textContent())).toContain(part);
+  await dialog(page).getByRole('button',{name:w.pick}).click();
+  expect((await row(page,'Lake Hotel').getByLabel(w.expense).locator('option').allTextContents()).map(text)).toContain(w.ferry[2].replace(/^.*?Ferry/,'Ferry'));
+  await row(page,'Lake Hotel').scrollIntoViewIfNeeded();await fits(page,'5-pick');
+  await dialog(page).getByLabel(w.search).fill(w.typed);
+  expect(text(await row(page,'Long Name').textContent())).toContain(w.big);await expect(row(page,'Lake Hotel')).toHaveCount(0);await fits(page,'6-search');
+  await dialog(page).getByLabel(w.search).fill('');
+  await dialog(page).getByRole('button',{name:w.hide}).click();await dialog(page).getByRole('button',{name:w.hidden}).click();
+  const own=dialog(page).getByRole('listitem').filter({hasText:'CARD-2001'});
+  expect(text(await own.textContent())).toContain(w.now);
+  await dialog(page).evaluate(el=>el.scrollTo(0,0));await fits(page,'7-list');
+  let asked='';page.once('dialog',d=>{asked=d.message();void d.accept();});
+  await dialog(page).getByRole('button',{name:w.unlink('CARD-2001','Ferry')}).click();
+  await expect(dialog(page).getByRole('status')).toHaveText(w.status[1]);expect(asked).toBe(w.confirm);
+ });
+ test('says what a refused file lacks',async({page})=>{
+  await mount(page);await start(page);
+  const alert=dialog(page).getByRole('alert'),header=FILE.slice(0,FILE.indexOf('\n'));
+  await pickFile(page,FILE.replace(header,header.replace(',Amount,',',PRIVATE-COLUMN,').replace(',Merchant,',',')));
+  for(const part of w.columns)await expect(alert).toContainText(part);
+  await expect(dialog(page)).not.toContainText('PRIVATE');await alert.scrollIntoViewIfNeeded();await fits(page,'8-columns');
+  await pickFile(page,'PRIVATE;file\n1;2');await expect(alert).toContainText(w.none23);await expect(dialog(page)).not.toContainText('PRIVATE');
+  await pickFile(page,FILE.replace(header,header+',Note'));await expect(alert).toContainText(w.twice);
+  await pickFile(page,statement({},{'Amount':'-84,00'}));await expect(alert).toHaveText(w.line);await alert.scrollIntoViewIfNeeded();await fits(page,'9-line');
+ });
+ test('shows lost expenses, a missing connection and refusals',async({page})=>{
+  const link=(id:string,over:Partial<WiseLink>):WiseLink=>({id,tripId:'trip',expenseId:'old',reference:`CARD-${id}`,date:'2026-10-05',amount:-9900,currency:'EUR',...over});
+  const state=await mount(page,{status:0,trip:paidTrip(),links:[link('1',{}),link('2',{expenseId:'missing',amount:-123_456_789,currency:'KWD'}),link('3',{expenseId:'ferry',date:'2026-10-06',amount:-10250,currency:'GBP'})]});
+  await start(page);await expect(dialog(page).getByRole('alert')).toContainText(w.offline);await fits(page,'10-offline');
+  state.status=200;await dialog(page).getByRole('button',{name:w.retry}).click();
+  await expect(dialog(page).getByRole('listitem').filter({hasText:'Cancelled tour'})).toContainText(w.voided);await expect(dialog(page)).toContainText(w.gone);await fits(page,'11-lost');
+  await pickFile(page,PAID);
+  const again=dialog(page).getByRole('button',{name:w.link('Mountain Railway','Railway')});
+  state.status=0;await again.click();await expect(row(page,'Mountain Railway').getByRole('alert')).toContainText(w.failed);
+  state.status=400;await again.click();await expect(row(page,'Mountain Railway').getByRole('alert')).toContainText(w.refused);
+  await row(page,'Mountain Railway').scrollIntoViewIfNeeded();await fits(page,'12-refused');
+  state.status=200;await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);
+  await page.goto('/trips/trip/spend');await page.getByRole('button',{name:w.openFerry}).click();
+  const mark=page.locator('.wise-mark');await expect(mark).toBeVisible();expect(text(await mark.textContent())).toBe(w.mark);await mark.scrollIntoViewIfNeeded();await shot(page,`${language}-${size}-13-expense`);
+ });
+});

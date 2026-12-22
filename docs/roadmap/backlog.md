@@ -24,8 +24,8 @@ More currencies (B24) and the account page (M02–03), below.
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
 | M02–03 | An [account page](../releases/v0.22.0/plan.md): what belongs to the person and the device, at `/account`. Built. | v0.22.0 |
-| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Built. The Wise suggestions (v0.23.0) do not compare these amounts yet. | v0.22.0 |
-| N01–05, Q01–04, R01–03 | [Link an expense to a Wise transaction](../releases/v1.3.0/plan.md) from a statement file. Waits for one fact from the operator. | v0.23.0 |
+| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Built. | v0.22.0 |
+| N01–05, Q01–04, R01–03 | [Link an expense to a Wise transaction](../releases/v0.23.0/plan.md) from a statement file. Built. **Needs the operator:** compare the first line of a real English statement with the [accepted columns](../releases/v0.23.0/acceptance.md#what-the-parser-accepts). | v0.23.0 |
 | R04 | Fetch from Wise directly. **Needs an operator decision:** whether the server or the browser may keep a Wise credential at all. | Needs a decision |
 | M04 | A light or dark choice of one's own. Today the app follows the device; the look of a trip belongs to the trip. Not asked for yet. | Unscheduled |
 | M05 | Show the release number next to the build on the account page. An image is built before its version is chosen, so the server would have to be told. | Unscheduled |

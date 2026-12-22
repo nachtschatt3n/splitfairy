@@ -30,7 +30,7 @@ also named: the link lives in one browser profile with no sync and no server cop
 
 So: the workbench's containment and its many-to-many links, made durable server-side, with the
 credential question isolated in lane R. The detailed design is
-[decision 013](../../architecture/decisions/013-bank-links.md).
+[decision 014](../../architecture/decisions/014-bank-links.md).
 
 ## What the reviewer should attack
 

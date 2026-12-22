@@ -10,8 +10,11 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {afterEach,beforeEach,describe,expect,it} from 'vitest';
 import {createApp} from '../apps/server/src/app.js';
 import {Store} from '../apps/server/src/store.js';
-import {MAX_LINKS_PER_TRIP,listLinks,removeLink,saveLink} from '../apps/server/src/wise.js';
+import {MAX_LINKS,MAX_LINKS_PER_TRIP,listLinks,listSize,removeLink,saveLink} from '../apps/server/src/wise.js';
 import {buildStatements,statementCsv} from '../apps/web/src/statements.js';
+import {ApiError} from '../apps/web/src/api.js';
+import {setLanguage} from '../apps/web/src/language.js';
+import {errorText} from '../apps/web/src/i18n/errors.js';
 import {settleStatus} from '../packages/domain/src/settle-status.js';
 import {createBackup,databaseName} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
@@ -215,6 +218,49 @@ describe('the routes',()=>{
   expect((await post(alice,link({reference:'T-5',amount:-1,currency:'EUR'}))).json().id).toBe('l5');
   expect((await post(carol,link())).statusCode).toBe(201);
  });
+ it('stop at the limit per person, over all trips',async()=>{
+  db.exec('BEGIN');
+  const add=db.prepare('INSERT INTO wise_links VALUES(?,?,?,?,?,?,?,?)'),join=db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)');
+  for(let t=0;t<MAX_LINKS/MAX_LINKS_PER_TRIP;t++){
+   const {id}=store.createTrip(bob,`Trip ${t}`,'2026-10-01','2026-10-02');join.run(id,alice.email,'member');
+   for(let i=0;i<MAX_LINKS_PER_TRIP;i++)add.run(`l${t}-${i}`,id,alice.email,'x'.repeat(36),'T'.repeat(64),secret.date,-(i+1),'EUR');
+  }
+  db.exec('COMMIT');
+  expect((await post(alice,link())).json().code).toBe('LINKS_TOTAL');
+  expect((await post(bob,link())).statusCode).toBe(201);
+  // The share of memory that is set aside covers the longest answer.
+  const all=await call(alice,'GET','/me/wise-links');
+  expect(all.json()).toHaveLength(MAX_LINKS);expect(all.body.length).toBeLessThan(listSize(store,alice));
+ },30_000);
+ it('refuse with a code and in both languages',async()=>{
+  const read=async(body:unknown)=>{const {error,code,params}=(await post(alice,body)).json();return [code,...(['en','de'] as const).map(language=>{setLanguage(language);return errorText(new ApiError(error,400,false,code,params));})];};
+  try{
+   expect(await read(link({amount:0}))).toEqual(['LINK_INVALID','Invalid link','Diese Verknüpfung ist ungültig.']);
+   expect(await read(link({expenseId:'none'}))).toEqual(['LINK_EXPENSE','This expense cannot be linked. It may have been voided, or not been sent yet.','Diese Ausgabe kann nicht verknüpft werden. Vielleicht wurde sie storniert oder noch nicht gesendet.']);
+   const add=db.prepare('INSERT INTO wise_links VALUES(?,?,?,?,?,?,?,?)');
+   for(let i=0;i<MAX_LINKS_PER_TRIP;i++)add.run(`l${i}`,trip,alice.email,'dinner',`T-${i}`,secret.date,-1,'EUR');
+   expect(await read(link())).toEqual(['LINKS_LIMIT','You can have up to 2000 links in one trip. Remove one first','Du kannst höchstens 2000 Verknüpfungen in einer Reise haben. Löse zuerst eine.']);
+  }finally{setLanguage('en');}
+ });
+ it('take a small body with few parts',async()=>{
+  const big=await post(alice,link({note:'x'.repeat(3000)})),many=await post(alice,link({note:Array(300).fill(1)}));
+  expect([big.statusCode,big.json().code,many.statusCode,many.json().code]).toEqual([413,'TOO_LARGE',413,'TOO_MANY_PARTS']);
+ });
+ it('wait for their share of memory, like an answer with the trip',async()=>{
+  // Checking the expense reads the whole trip. One that fills a person's share keeps the next request waiting until it is done.
+  const large=JSON.parse(document());large.name='n'.repeat(20_000_000);db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(large),trip);
+  const base=await app.listen({port:0,host:'127.0.0.1'}),stop=new AbortController();
+  try{
+   // An answer nobody reads yet keeps its seat.
+   const held=await fetch(`${base}/api/v1/trips/${trip}`,{headers:session(store,alice),signal:stop.signal});expect(held.status).toBe(200);
+   let done=false;const waiting=post(alice,link()).then(r=>{done=true;return r;});
+   await setTimeout(500);expect(done).toBe(false);
+   // Somebody else is not kept waiting by it beyond what all share, and the list is small enough to go ahead.
+   expect((await call(alice,'GET','/me/wise-links')).statusCode).toBe(200);
+   await held.arrayBuffer();
+   expect((await waiting).statusCode).toBe(201);
+  }finally{stop.abort();}
+ },30_000);
 });
 
 describe('linking moves nothing',()=>{
@@ -339,12 +385,16 @@ describe('backup, restore and rollback',()=>{
    expect(await seenBy(bob,restored)).toEqual(before);
   }finally{await restored.app.close();restored.db.close();}
  });
- // The release a rollback would go back to, run from its tag. CI checks out every tag; a clone without it skips.
- const OLD='v0.19.0';
- const tag=(()=>{try{return execFileSync('git',['rev-parse','--verify','--quiet',`${OLD}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}})();
- if(!tag&&process.env.CI)throw new Error(`CI must provide the ${OLD} tag`);
- it.skipIf(noFlock||missing(tag,`the ${OLD} tag`))('survives v0.19.0 opening, editing, deleting, backing up and restoring',async()=>{
-  const other=seed(store,'Mountains');
+ // The releases a rollback would go back to, run from their tags. CI checks out every tag; a clone without one skips.
+ // v0.22.0 is not tagged yet, so its approved candidate stands in until then.
+ const OLD=([['v0.19.0'],['v0.21.0'],['v0.22.0','87cf367']] as const).map(([name,...candidate])=>{
+  const commit=[`refs/tags/${name}`,...candidate].map(ref=>{try{return execFileSync('git',['rev-parse','--verify','--quiet',`${ref}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return null;}}).find(Boolean)??null;
+  if(!commit&&process.env.CI)throw new Error(`CI must provide the ${name} tag`);
+  return [name,commit] as const;
+ });
+ describe.each(OLD)('%s',(name,tag)=>it.skipIf(noFlock||missing(tag,`the ${name} tag`))('leaves links right when it opens, edits, deletes, backs up and restores',async()=>{
+  const other=seed(store,'Mountains'),pounds={paid:{currency:'GBP',total:8400,rate:1}};
+  command(store,other,'trip',{rates:{GBP:1}},store.getTrip(bob,other).version);command(store,other,'expense',expense('taxi',8400,pounds),1);
   for(const user of [alice,bob,carol])for(const tripId of [trip,other])await post(user,link({tripId}));
   db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(document()),expenses:[],payments:[]}),trip);
   await app.close();db.close();
@@ -363,6 +413,7 @@ describe('backup, restore and rollback',()=>{
    const previous=new old.Store(oldDb);
    expect(previous.getTrip(bob,other).expenses).toHaveLength(3);
    command(previous,other,'expense',expense('dinner',9000),1);
+   command(previous,other,'expense',expense('taxi',8400,{title:'Water taxi'}),2);
    previous.setRole(bob,other,carol.email,'member');
    check(oldDb,['coast alice','coast bob','coast carol','mountains alice',...mountains]);
    previous.removeMember(bob,other,alice.email);
@@ -377,5 +428,9 @@ describe('backup, restore and rollback',()=>{
   expect((await links(bob)).map((l:any)=>l.tripId)).toEqual([other]);
   expect(await links(alice)).toEqual([]);
   expect((await post(bob,link({tripId:other,expenseId:'taxi'}))).statusCode).toBe(201);
- },30_000);
+  // What the old version changed is there, and what was paid in pounds: versions before v0.22.0 drop that note.
+  const {expenses}=store.getTrip(bob,other),taxi=expenses.find(e=>e.id==='taxi')!;
+  expect(expenses.find(e=>e.id==='dinner')!.total).toBe(9000);
+  expect(taxi).toMatchObject({title:'Water taxi',total:8400});expect(taxi.paid).toEqual(name==='v0.22.0'?pounds.paid:undefined);
+ },60_000));
 });

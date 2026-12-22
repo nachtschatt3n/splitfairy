@@ -1,11 +1,23 @@
 # N, Q and R handover
 
-Built to [decision 013](../../architecture/decisions/013-bank-links.md). There is no candidate. Two reviews of the first build found no leak and no way to move a balance; all their findings are fixed, each with a regression test. The reviews bound to the candidate are still open.
+Built to [decision 014](../../architecture/decisions/014-bank-links.md). Pre-squash commit `9f3b072` was merged onto the approved v0.22.0 candidate, pre-squash commit `87cf367`. Two reviews of the first build found no leak and no way to move a balance; all their findings are fixed, each with a regression test. The reviews bound to the candidate are still open, and so is a review of the merge.
+
+What the merge added:
+
+- Refusals have codes and German texts, and the screen has a catalogue in both languages.
+- Suggestions compare what was paid in all currencies of v0.22.0, without converting. That was an open point of v0.22.0.
+- A refused header names the missing and repeated columns.
+- The routes follow the limits of v0.20.0, with a new limit of 20,000 links per account.
+- A late answer for the previous account does nothing, as in v0.22.0.
+- v0.21.0 and v0.22.0 are run against a database with links, beside v0.19.0.
+
 R04, fetching from Wise, waits for the operator.
+
+Locally, type check, unit tests and build pass, and so do the mocked browser suite and the real-server suite at phone and desktop size, with one cached Chromium. Every state of the screen was looked at in both languages at 375 px and on a desktop, in light mode only. No real phone and no real statement was used.
 
 Open before release:
 
-- Compare the first line of a real English CSV statement with the column list in the decision.
+- Compare the first line of a real English CSV statement with the [accepted columns](acceptance.md#what-the-parser-accepts).
 - The names of the types that are left out, such as cashback and card orders, were not checked against Wise's list. A wrong name means such a row is listed without a suggestion.
 - One importer strips commas from amounts. If real statements use them as thousands separators, files with amounts from 1,000 are refused.
 - Run the browser tests in WebKit and Firefox. In Safari, also check that going back to a page after signing out does not show an old screen.

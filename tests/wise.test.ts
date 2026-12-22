@@ -1,7 +1,8 @@
+import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {MAX_STATEMENT_BYTES,MAX_STATEMENT_ROWS,STATEMENT_COLUMNS,StatementError,nearTrip,parseStatement,rowKey,suggester,type WiseLink} from '../packages/domain/src/wise.js';
 import {freshTrip} from '../apps/server/src/store.js';
-import type {Expense,Trip} from '../packages/domain/src/model.js';
+import {convertCents,EXTRA_CURRENCIES,type Expense,type Trip} from '../packages/domain/src/model.js';
 import {csv,statement,statementRow} from './support/wise-statement.js';
 
 const read=(input:string|Uint8Array)=>parseStatement(typeof input==='string'?new TextEncoder().encode(input):input);
@@ -110,6 +111,26 @@ describe('files that are refused',()=>{
   ['an older fee row',statement({'Description':'Wise Charges for: SECRET','Merchant':''}),'fees:2'],
   ['a NUL byte',statement({'Merchant':'a\u0000b'}),'text'],
  ])('%s',(_name,file,reason)=>{expect(refusal(file)).toBe(reason);});
+ it('accepts exactly the columns the release record lists',()=>{
+  const list=/## What the parser accepts[\s\S]*?```text\n([\s\S]*?)\n```/.exec(readFileSync('docs/releases/v0.23.0/acceptance.md','utf8'))![1];
+  expect(list.split('\n')).toEqual([...STATEMENT_COLUMNS]);
+ });
+ it('says what is wrong with the header, in our own words only',()=>{
+  const header=(names:readonly string[])=>{try{read(csv([statementRow()],names));}catch(error){const {reason,header:wrong}=error as StatementError;expect(reason).toBe('columns');return wrong;}return 'accepted';};
+  const renamed=(from:string,to:string)=>STATEMENT_COLUMNS.map(name=>name===from?to:name);
+  expect(header(STATEMENT_COLUMNS)).toBe('accepted');
+  // Every single column is needed, also one that is not read: without it the others may mean something else.
+  for(const name of STATEMENT_COLUMNS)expect(header(renamed(name,'SECRET'))).toEqual({missing:[name],repeated:[],unknown:1});
+  for(const near of ['amount','Amount ',' Amount','Amounts','Amount (EUR)','Betrag'])expect(header(renamed('Amount',near))).toEqual({missing:['Amount'],repeated:[],unknown:1});
+  expect(header(without('Note'))).toEqual({missing:['Note'],repeated:[],unknown:0});
+  expect(header([...STATEMENT_COLUMNS,'SECRET','SECRET'])).toEqual({missing:[],repeated:[],unknown:2});
+  expect(header([...without('Note'),'Merchant'])).toEqual({missing:['Note'],repeated:['Merchant'],unknown:0});
+  expect(header([...STATEMENT_COLUMNS,'Amount'])).toEqual({missing:[],repeated:['Amount'],unknown:0});
+  expect(header(german)).toEqual({missing:STATEMENT_COLUMNS.slice(1,8),repeated:[],unknown:7});
+  expect(header(['SECRET'])).toEqual({missing:[...STATEMENT_COLUMNS],repeated:[],unknown:1});
+  // Far too wide to be a statement: nothing is said about columns that were not looked at.
+  expect(header([...Array(100).fill('SECRET'),...STATEMENT_COLUMNS])).toBeUndefined();
+ });
  it.each(['1e3','NaN','Infinity','0x10','+84.00','-84.001','--84','-','.5',' -84.00','-٨٤','99999999999.99'])('the amount %s',amount=>{
   expect(refusal(statement({'Amount':amount}))).toBe('amount:2');
  });
@@ -181,6 +202,23 @@ describe('suggesting an expense',()=>{
   const typed=shared();typed.people[0].email='Alex@Example.invalid';
   expect(suggester(typed,'alex@example.invalid',[])(row()).map(e=>e.id)).toEqual(['shared']);
   expect(suggester(shared(),'ALEX@example.invalid',[])(row()).map(e=>e.id)).toEqual(['shared']);
+ });
+ it.each(EXTRA_CURRENCIES)('finds what was paid in %s, and converts nothing itself',currency=>{
+  const total=convertCents(10250,.8),dinner=expense('dinner',{total,payers:[{familyId:'cedar',amount:total}],paid:{currency,total:10250,rate:.8}});
+  expect(suggested([dinner],{'Amount':'-102.50','Currency':currency})).toEqual(['dinner']);
+  // Charged in euros, with the amount in the shop's currency beside it.
+  expect(suggested([dinner],{'Amount':'-83.11','Exchange To':currency,'Exchange To Amount':'102.50'})).toEqual(['dinner']);
+  // The ledger total still counts, and nothing near it or in another currency does.
+  expect(suggested([dinner],{'Amount':'-82.00'})).toEqual(['dinner']);
+  for(const cells of [{'Amount':'-102.50'},{'Amount':'-102.51','Currency':currency},{'Amount':'-82.00','Currency':currency},{'Amount':'-102.50','Currency':'USD'},{'Amount':'102.50','Currency':currency,'Transaction Type':'CREDIT'}])expect(suggested([dinner],cells)).toEqual([]);
+ });
+ it('tells the worked pounds from euros and francs',()=>{
+  const dinner=expense('dinner',{total:11993,payers:[{familyId:'cedar',amount:11993}],paid:{currency:'GBP',total:10250,rate:1.17}});
+  expect(['GBP','EUR','CHF'].map(c=>suggested([dinner],{'Amount':'-102.50','Currency':c}))).toEqual([['dinner'],[],[]]);
+  expect(suggested([dinner],{'Amount':'-119.93'})).toEqual(['dinner']);
+  // A rate the trip has or changes plays no part.
+  const priced:Trip={...trip([dinner]),rates:{GBP:1.2}};
+  expect(suggester(priced,'alex@example.invalid',[])(row({'Amount':'-123.00'}))).toEqual([]);
  });
  it('compares in the currency of the trip',()=>{
   const usd:Trip={...trip([expense('dinner')]),currency:'USD'},find=suggester(usd,'alex@example.invalid',[]);

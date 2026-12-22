@@ -30,7 +30,7 @@ Work that can be finished without the operator comes first. Real devices, the re
 | Version | Features | Scope |
 |---|---|---|
 | [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | **Next.** Currencies beyond EUR and USD ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. |
-| v0.23.0 | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. The design is in the [Wise plan](../releases/v1.3.0/plan.md), which was planned as v1.3.0. Waits for one fact from the operator. |
+| [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file. Designed in [decision 014](../architecture/decisions/014-bank-links.md), and planned as v1.3.0 at first. Built. Waits for one fact from the operator: the first line of a real statement. |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11, H18 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, the open v0.16.9 record, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
