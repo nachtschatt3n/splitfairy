@@ -10,14 +10,13 @@ Directed specifically at:
 - **Containment.** A trip is one JSON document returned whole to every member, and `visibleTrip` redacts
   exactly one field of one entity. Verify that no Wise-derived value is stored on the trip, and that a
   careless future query would have to be written against a `wise_*` table *on purpose* to leak one.
-- **The ignore fingerprint.** It exists so the app can remember "I decided this row is not a trip
-  expense" without retaining the row. Verify it carries no amount, date or merchant, and that it cannot
-  be brute-forced back into one given that a transaction id space is small and an attacker may know the
-  profile id.
-- **The credential.** Lane R owns whether a Wise token is stored at all. Verify whatever it chose against
-  [data classification](../../security/data-classification.md), and specifically that no token reaches
-  `localStorage`, a log line, an error message, a backup or the trip document.
+- **Ignored rows.** An earlier design stored a fingerprint for each. It could be brute-forced, so
+  [decision 013](../../architecture/decisions/013-bank-links.md) stores nothing. Verify that only linked
+  rows leave the browser, and that no part of the file stays on the device.
+- **Deleted links.** Verify that `secure_delete` is on, so that a removed link is not in later backups.
+- **The credential.** This release has none. Verify that nothing asks for a Wise token and nothing calls
+  Wise. R04 needs its own decision and review.
 - **Lifecycle.** Trip delete must clear rows for every user, not only the caller. Membership revocation
   must clear that user's rows. A link must not outlive the expense or the trip it refers to.
-- **Degradation.** An unreachable Wise, an expired token and a revoked token must each fail closed and
-  without disclosing which of the three happened to anyone but the owner.
+- **The parser.** It reads an untrusted file in the browser. Verify its limits, and that no message, log or
+  crash report contains a cell value.

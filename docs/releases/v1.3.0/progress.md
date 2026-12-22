@@ -1,6 +1,7 @@
 # N, Q and R handover
 
-Planned only. No code and no candidate.
+Designed in [decision 013](../../architecture/decisions/013-bank-links.md). No code and no candidate.
+R04, fetching from Wise, waits for the operator.
 
 The design came from four independent proposals judged on privacy, money invariants and
 maintainability. The ranking is recorded in [review summary](review-summary.md); what matters for

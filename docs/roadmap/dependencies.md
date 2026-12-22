@@ -17,8 +17,8 @@ D13, E10 and F10 are independent and can run in parallel. F10 comes before the m
 
 | Lane | Owns | Waits for |
 |---|---|---|
-| N bank links | The per-user link and ignore tables and their clean-up | Nothing |
+| N bank links | The per-user link table, its routes and its clean-up | Nothing |
 | Q reconciliation | The screen where transactions are matched | The shape of a link from N |
-| R Wise connection | Fetching, and whether a credential is stored at all | Nothing |
+| R Wise connection | Reading a statement file (R01–03). Fetching, and whether a credential is stored at all (R04) | R04: the operator's decision |
 
-A link holds no secret, so N and Q do not depend on R's credential decision. N and R both add server routes; coordinate those edits. Q and the account screen (M) both change the web router; do not run them together.
+A link holds no secret, so N and Q do not depend on R's credential decision. Only N adds server routes. Q adds one line to the Settle tab and does not touch the router. See [decision 013](../architecture/decisions/013-bank-links.md).

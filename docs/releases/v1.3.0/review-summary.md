@@ -29,11 +29,12 @@ hand during the trip.
 also named: the link lives in one browser profile with no sync and no server copy.
 
 So: the workbench's containment and its many-to-many links, made durable server-side, with the
-credential question isolated in lane R.
+credential question isolated in lane R. The detailed design is
+[decision 013](../../architecture/decisions/013-bank-links.md).
 
 ## What the reviewer should attack
 
 Containment first and hardest, because it cannot be retrofitted: whether any Wise-derived byte can reach
 a second trip member through the trip document, the SSE stream, an export, a backup, an error message or
-the MCP surface. Then whether linking can move a settled balance under any ordering. Then whether the
-ignore fingerprint can be reversed into an amount, a date or a merchant.
+the MCP surface. Then whether linking can move a settled balance under any ordering. Then whether a
+row that was not linked can leave the browser.

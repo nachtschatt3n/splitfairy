@@ -1,26 +1,46 @@
 # Open acceptance criteria
 
-Lane N, Q and R ship together when a person can connect an expense to the Wise transaction that paid
-for it, that connection survives a reinstall, and no other trip member can tell that the Wise account
-exists.
+Lanes N and Q and items R01–R03 ship together when a person can connect an expense to the Wise
+transaction that paid for it, that connection survives a reinstall, and no other trip member can tell
+that the Wise account exists. The design is
+[decision 013](../../architecture/decisions/013-bank-links.md). Nothing below has been run on product code.
 
 Gates:
 
-- **Containment, proved not asserted.** A test with two families in one trip: family A links an expense
-  to a Wise transaction; family B fetches the trip, the SSE stream, every export and a restored backup,
-  and none of them contains the transaction id, the amounts, the merchant or the fact that a link
-  exists. This gate blocks the others, because it is the one that cannot be retrofitted.
+- **Containment, proved not asserted.** Two families in one trip: family A links an expense. Family B, as
+  organizer, fetches the trip, revisions, settlement, trip list, ledger CSV and every MCP tool, before and
+  after. All answers are byte-identical and none contains the reference, date, amount or the fact that a
+  link exists. B's event stream stays silent. B gets nothing from A's link ID. The same holds on a server
+  restored from a backup. The backup file itself contains the links. This gate blocks the others, because
+  it is the one that cannot be retrofitted.
+- **Session only.** A personal access token and MCP get a 401 on all three routes. A request with another
+  account in `X-Splitfairy-Account` gets a 401.
 - **Durability.** A link made in one browser is present in another after sign-in, and survives
   `clear site data`, a restore from backup and a trip-document rewrite.
-- **Nothing moves.** A property test: linking or unlinking any expense leaves `total`, `payers`,
-  `lines`, `allocations` and every family balance byte-identical. Linking is an annotation.
-- **The normal outcome is nothing.** Ignoring a row stores no amount, no date and no merchant — only a
-  one-way fingerprint — and a re-fetch does not re-nag about it.
-- **Many to many.** One transfer covering three expenses, and three transfers covering one expense, are
-  the same mechanism and both work.
-- **Lifecycle.** Deleting a trip clears link rows for **every** user, not just the caller. Revoking a
-  membership clears that user's rows for that trip. Both verified against the real delete path.
-- **Degrades.** With Wise unreachable, an expired token or no credential at all, every existing link
-  still renders and the ledger is unaffected; only new matching is unavailable, and it says so.
+- **Nothing moves.** A property test: linking or unlinking any expense leaves the stored trip document
+  byte-identical, and with it `total`, `payers`, `lines`, `allocations` and every family balance.
+- **Only linked rows leave the browser.** With a file open, a browser test records every request while rows
+  are hidden, searched and linked. Only linked rows appear, with exactly the four transaction fields.
+  Nothing from the file is in IndexedDB, `localStorage` or `sessionStorage`. This replaces the earlier gate
+  for a stored fingerprint of ignored rows.
+- **Many to many.** One transfer covering three expenses, and three transfers covering one expense, both
+  work.
+- **Duplicates.** Overlapping exports show linked rows as linked. Linking a pair twice, or two requests at
+  once, leaves one link. Two bookings under one reference stay separate. Two rows with all four values
+  equal say so.
+- **Lifecycle.** Deleting a trip clears link rows for **every** user, not just the caller. Removing a
+  member clears that user's rows for that trip and no others, and a new invitation does not bring them
+  back. Both verified against the real delete path. A void expense keeps its link and frees the row.
+- **Rollback.** With links present, v0.19.0 opens the database, deletes a trip, removes a member, and makes
+  and restores a backup. The right links are gone and the rest are intact when the new version returns.
+- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup.
+- **The parser refuses.** Synthetic files for every refusal in the decision, including the Transactions
+  export, a German header, a missing, extra or repeated column, a comma amount, 31 February, a sign that
+  contradicts the direction, fee rows, a PDF and an XLSX. No message contains a cell value.
+- **Degrades.** Offline, after an error and after sign-out, the ledger is unaffected and the screen says
+  what is unavailable. Existing links need no file. A failed link can be tried again.
+- **A real header.** Someone with a Wise account confirms that the first line of a current English CSV
+  statement matches the list in the decision. Only that line is compared, and no file enters the
+  repository, a log or a review.
 
 Use the [test gates](../../testing/strategy.md) and [shared evidence](../integration.md).

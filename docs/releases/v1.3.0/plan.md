@@ -1,14 +1,25 @@
 # v1.3.0 candidate — connect an expense to a Wise transaction
 
-Three lanes, deliberately separate so they can be worked at the same time and so one decision cannot
-hold the other two hostage.
+The design is [decision 013](../../architecture/decisions/013-bank-links.md). Gates and evidence are in
+[acceptance](acceptance.md). Nothing is built yet.
 
-**N01–05 the link store.** A durable, per-user record that expense X corresponds to Wise transaction Y.
-**Q01–04 the reconciliation workbench.** The screen where one person, one trip and one statement window
-decide what matches. **R01–04 the Wise connection.** Fetching, the credential question, and deriving a
-rate from two amounts.
+| ID | Item |
+|---|---|
+| N01 | The `wise_links` table, tied to the membership so that SQLite removes links with it. `secure_delete` on. |
+| N02 | Read, save and remove one's own links. Browser session only, no change event. |
+| N03 | Tests with v0.19.0: open, delete, back up and restore a database with links. |
+| N04 | The two-family containment test. |
+| N05 | Privacy, permissions and API pages. |
+| Q01 | The sheet and its card on the Settle tab, with the links already made. |
+| Q02 | Suggestions: exact amounts, close dates, never applied by themselves. |
+| Q03 | Link and unlink one at a time, many to many. Hide a row until the screen closes. |
+| Q04 | Offline, failed and signed-out states. Keyboard, screen reader and phone checks. |
+| R01 | Read a Wise statement CSV in the browser. |
+| R02 | Refuse any other file, with a reason that helps and no cell content. |
+| R03 | Show the charged amount beside the amount in the shop's currency. No rate is calculated. |
+| R04 | Fetch from Wise. **Not in this plan: it needs the operator's decision on a credential.** |
 
-Gates and evidence in [acceptance](acceptance.md).
+Order: N01–N04, then R01–R03 and Q02, which are pure functions, then the screen. N05 goes with the code.
 
 ## The requirement that shapes everything
 
@@ -49,5 +60,11 @@ rejected by all three for the same reason: `sameExpenseSplit` compares `a.total 
 (`packages/domain/src/model.ts`), so rewriting a posted total re-runs `allocateExpense` against
 today's families and moves a settled balance. See [decision 011](../../architecture/decisions/011-foreign-currency-entry.md).
 
-**No automatic linking.** Bulk actions may only ever *reduce* what gets written — ignoring many rows at
-once is fine, because ignoring stores almost nothing. A link is always one row, one person, one click.
+**No automatic linking.** A link is always one row, one person, one click. No action links several rows.
+
+**No memory of ignored rows.** An earlier version of this plan stored a one-way fingerprint for each. A
+hash of a transaction number can be reversed by trying them all, and a key stored in the same database
+does not prevent that. Only linked rows leave the browser. The cost is that a hidden row shows again when
+the file is picked again.
+
+**No Wise token, login or call.** The person exports a file and picks it.
