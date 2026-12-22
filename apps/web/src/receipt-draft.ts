@@ -1,6 +1,7 @@
 import {convertAmounts,convertCents,CURRENCIES,isoDate,money as validCents,rate as rateSchema,type Currency,type Expense,type ExpenseInput,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {parseCents} from './amount.js';
-import {formatCurrency,money,number} from './format.js';
+import {formatCurrency,list,money,number} from './format.js';
+import {t} from './i18n/receipts.js';
 export {parseCents};
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
@@ -31,7 +32,7 @@ export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,
  const currency=receipt.currency??tripCurrency;
  const sameDay=trip.events.filter(e=>date&&e.date===date&&e.kind!=='activity'&&e.participants.some(p=>p.weight>0));
  const target=sameDay.length===1?sameDay[0].id:'';
- return {title:receipt.merchant||'Receipt',date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
+ return {title:receipt.merchant||t.receipt,date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(receipt.total),
   currency,rate:currency===tripCurrency?'':tripRate(trip),
   items:receipt.items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
 }
@@ -49,11 +50,11 @@ function sharers(trip:Trip,target:string){
  return trip.events.find(e=>e.id===target)?.participants??[];
 }
 export function targetName(trip:Trip,target:string){
- if(!target)return 'General · everyone';
- if(target===CUSTOM)return 'Custom split';
- if(target.startsWith(FAMILY))return `Only ${familyOf(trip,target)?.name??'a removed family'}`;
- if(target.startsWith(PERSON))return `Only ${personOf(trip,target)?.name??'a removed person'}`;
- return trip.events.find(e=>e.id===target)?.title??'Removed event';
+ if(!target)return t.general;
+ if(target===CUSTOM)return t.custom;
+ if(target.startsWith(FAMILY)){const family=familyOf(trip,target);return family?t.only(family.name):t.onlyRemovedFamily;}
+ if(target.startsWith(PERSON)){const person=personOf(trip,target);return person?t.only(person.name):t.onlyRemovedPerson;}
+ return trip.events.find(e=>e.id===target)?.title??t.removedEvent;
 }
 /** A draft saved before the receipt's own currency was recorded carries neither currency nor rate.
  *  Restored as it stands, its missing currency would read as "not the trip's" and the review would
@@ -92,43 +93,45 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // Each custom split is its own row, named after its item.
   const custom=item.target===CUSTOM,id=custom?`${CUSTOM}:${item.key}`:item.target;
   const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).filter(share=>share.weight>0).length;
-  const group=groups.get(id)??{target:id,name:custom?`${item.label.trim()||'Item'} · custom split`:targetName(trip,item.target),people,amount:0,items:0};
+  const group=groups.get(id)??{target:id,name:custom?t.customItem(item.label.trim()):targetName(trip,item.target),people,amount:0,items:0};
   group.amount+=amount;group.items++;groups.set(id,group);
  }
  const unfinished=draft.items.filter(i=>i.target===CUSTOM&&(!i.custom||'error' in i.custom));
  const emptyTargets=[...groups.values()].filter(g=>g.people===0);
  const difference=total===null?null:total-reviewed;
  const problems:string[]=[];
- if(!draft.items.length)problems.push('Add at least one item.');
- if(draft.items.some(i=>i.needsTarget))problems.push('Choose who shares each unassigned item or apply a choice to all.');
- if(invalid.length)problems.push('Every item needs a name and an amount like 4.99.');
- if(total===null)problems.push('Enter the receipt total.');
- else if(draft.items.every(i=>(parseCents(i.amount)??0)===0))problems.push('A receipt with nothing on it cannot be posted.');
- else if(difference!==0)problems.push(`Items are ${formatCurrency(Math.abs(difference!),draft.currency)} ${difference!>0?'below':'above'} the receipt total.`);
- for(const item of unfinished)problems.push(`${item.label.trim()||'An item'}: ${item.custom&&'error' in item.custom?item.custom.error:'finish its split.'}`);
+ // Where the missing rate is in the list: a trip that takes no foreign amounts does not ask for one.
+ let missingRate=-1;
+ if(!draft.items.length)problems.push(t.addItemFirst);
+ if(draft.items.some(i=>i.needsTarget))problems.push(t.assignAll);
+ if(invalid.length)problems.push(t.invalidItems(money(499)));
+ if(total===null)problems.push(t.enterTotal);
+ else if(draft.items.every(i=>(parseCents(i.amount)??0)===0))problems.push(t.nothingOnIt);
+ else if(difference!==0)problems.push((difference!>0?t.below:t.above)(formatCurrency(Math.abs(difference!),draft.currency)));
+ for(const item of unfinished)problems.push(t.itemProblem(item.label.trim(),item.custom&&'error' in item.custom?item.custom.error:t.finishSplit));
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
- if(empty.length)problems.push(`${empty.map(g=>g.name).join(', ')} has nobody to share the cost.`);
- if(!trip.families.some(f=>f.id===draft.payer))problems.push('Choose who paid.');
- if(!receiptDate(draft.date))problems.push('Choose a date.');
- if(!draft.title.trim())problems.push('Give the expense a name.');
+ if(empty.length)problems.push(t.nobodyShares(list(empty.map(g=>g.name))));
+ if(!trip.families.some(f=>f.id===draft.payer))problems.push(t.choosePayer);
+ if(!receiptDate(draft.date))problems.push(t.chooseDate);
+ if(!draft.title.trim())problems.push(t.enterName);
  if(foreign){
-  if(rate===null)problems.push(`Enter the rate used to turn ${draft.currency} into ${tripCurrency}.`);
+  if(rate===null)missingRate=problems.push(t.enterRate(draft.currency,tripCurrency))-1;
   // The server checks the converted amount against the same bounds. Checking here too means the
   // screen says what is wrong instead of the confirm failing after it is sent.
   else if(total!==null&&total!==0){
    const converted=convertCents(total,rate);
    const lines=draft.items.map(i=>convertCents(parseCents(i.amount)??0,rate));
    if(!validCents.safeParse(converted).success||lines.some(v=>!validCents.safeParse(v).success))
-    problems.push(`${formatCurrency(total,draft.currency)} at ${rate} is too large to record.`);
-   else if(converted===0)problems.push(`${formatCurrency(total,draft.currency)} at ${rate} rounds to nothing in ${tripCurrency}.`);
+    problems.push(t.tooLarge(formatCurrency(total,draft.currency),number(rate)));
+   else if(converted===0)problems.push(t.roundsToNothing(formatCurrency(total,draft.currency),number(rate),tripCurrency));
   }
   // An exact amount inside a custom split is typed in the receipt's currency and is only part of
   // its item, so it is not covered by the one conversion that makes the items add up. Rather than
   // convert it on its own and let the rounding land somewhere nobody can see, say so plainly.
   if(draft.items.some(i=>i.target===CUSTOM&&i.custom&&!('error' in i.custom)&&(i.custom.fixed.length>0||i.custom.personFixed.length>0)))
-   problems.push(`A receipt paid in ${draft.currency} cannot use a custom split that fixes an amount per family or per person — that includes "By family", "Exact amounts" and "Adjustments". Share those items equally, by percent or by shares instead.`);
+   problems.push(t.foreignCustom(draft.currency));
  }
- return {reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,ready:problems.length===0};
+ return {reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,missingRate,ready:problems.length===0};
 }
 /** Turns a reviewed draft into an expense with one line per item: split by its meal/activity, one family or person, everyone, or its custom split. */
 export function expenseFromDraft(draft:ReceiptDraft,trip:Trip,receiptId:string,makeId:()=>string):ExpenseInput{

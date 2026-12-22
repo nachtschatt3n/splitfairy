@@ -1,0 +1,106 @@
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,beforeEach,describe,expect,it} from 'vitest';
+import {setLanguage} from '../apps/web/src/language.js';
+import {describeItem,propose} from '../apps/web/src/compare.js';
+import {RefusedChange} from '../apps/web/src/conflicts.js';
+import {Expenses} from '../apps/web/src/expenses.js';
+import {RepaymentList} from '../apps/web/src/money.js';
+import {CUSTOM,draftFromReceipt,expenseFromDraft,reviewSummary,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {compileSplit,describeSplit,initialSplit,splitWho,SplitEditor} from '../apps/web/src/split.js';
+import type {Command,Expense,Trip} from '../packages/domain/src/model.js';
+
+beforeEach(()=>setLanguage('de'));
+afterEach(()=>setLanguage('en'));
+const plain=(text:string)=>text.replace(/[\u00a0\u202f]/g,' ');
+const shown=(html:string)=>plain(html.replace(/<[^>]*>/g,'|').replace(/\|+/g,'|'));
+const trip={id:'t',name:'Herbst',start:'2026-10-01',end:'2026-10-09',version:1,archived:false,currency:'EUR',
+ families:[{id:'U',name:'Ulme',version:1},{id:'W',name:'Weide',version:1}],
+ people:[{id:'m',name:'Mika',familyId:'U',weight:1,version:1},{id:'a',name:'Ada',familyId:'U',weight:.5,version:1},{id:'r',name:'Rui',familyId:'W',weight:1,version:1}],
+ events:[{id:'e',title:'Pasta',date:'2026-10-05',kind:'dinner',owner:'',notes:'',participants:[{id:'m',weight:1}],version:1}],
+ shopping:[],receipts:[],activity:[],expenses:[],payments:[]} as unknown as Trip;
+const split=(over:object)=>({amount:1000,eventId:null,weights:[],fixed:[],personFixed:[],...over}) as any;
+const expense=(splits:any[],over:object={})=>({id:'x',title:'Taxi',date:'2026-10-05',category:'transport',total:1000,payers:[{familyId:'U',amount:1000}],allocations:[{familyId:'U',personId:'m',amount:1000}],
+ lines:splits.map((s,i)=>({id:`l${i}`,label:`L${i}`,amount:1000,splits:[s]})),notes:'',receiptIds:[],status:'posted',version:1,authorId:'u',...over}) as unknown as Expense;
+const each=(...ids:string[])=>ids.map(id=>({id,weight:1}));
+
+describe('describing a split in German',()=>{
+ it('says who shares it, inside a line and at its start',()=>{
+  const all=(start?:boolean)=>[{eventId:'e'},{eventId:'weg'},{weights:each('m','a','r')},{weights:each('m','a')},{weights:each('a')},{weights:each('m','r')}].map(s=>splitWho(trip,split(s),start));
+  expect(all()).toEqual(['für Pasta','für einen entfernten Programmpunkt','alle','nur Ulme','nur Ada','2 Personen']);
+  expect(all(true)).toEqual(['Für Pasta','Für einen entfernten Programmpunkt','Alle','Nur Ulme','Nur Ada','2 Personen']);
+ });
+ it('says how it is split and counts correctly',()=>{
+  expect(describeSplit(trip,expense([split({mode:'equal',weights:each('m')})]))).toBe('gleichmäßig · 1 Person');
+  expect(describeSplit(trip,expense([split({mode:'equal',weights:each('m','r')})]),true)).toBe('Gleichmäßig · 2 Personen');
+  expect(plain(describeSplit(trip,expense([split({eventId:'e'}),split({weights:each('m','a','r')}),split({weights:each('a')})])))).toBe('3 Positionen · für Pasta 10,00 €, alle 10,00 € +1 weitere');
+ });
+ it('explains what is missing with German amounts, and reads them',()=>{
+  const state=(over:object)=>compileSplit({...initialSplit(trip,trip.people,null,'exact'),...over},trip.people,123456,trip);
+  expect(plain((state({exact:{m:'1.000,00'}}) as {error:string}).error)).toBe('Die Beträge ergeben 1.000,00 €, nicht 1.234,56 €.');
+  expect(state({exact:{m:'x'}})).toEqual({error:'Gib Beträge wie 12,50 ein.'});
+  expect(state({exact:{m:'1.234,56'}})).toMatchObject({personFixed:[{personId:'m',amount:123456}]});
+  expect(state({mode:'percent',percent:{m:'33,5'}})).toEqual({error:'Die Prozentsätze ergeben 33,5 %, nicht 100 %.'});
+  const html=shown(renderToStaticMarkup(createElement(SplitEditor,{trip,people:trip.people,total:1000,value:initialSplit(trip,trip.people,null,'exact'),onChange:()=>{}})));
+  expect(html).toContain('|1,23|Genaue Beträge|');expect(html).toContain('0,00 € von 10,00 € · 10,00 € übrig');
+ });
+});
+
+const receipt={id:'r1',status:'review',merchant:'',date:'2026-10-05',total:1000,items:[{label:'Brot',amount:1100},{label:'',amount:-100}],error:null,version:1,authorId:'u'} as any;
+describe('checking a receipt in German',()=>{
+ let keys=0;
+ const draft=(over:Partial<ReceiptDraft>={},target='')=>{const d=draftFromReceipt(receipt,trip,'',()=>`k${keys++}`);return {...d,items:d.items.map(i=>({...i,label:i.label||'Rabatt',target,needsTarget:false})),...over};};
+ it('proposes a title in the language of the person and stores the typed cents',()=>{
+  const d=draft();expect([d.title,d.total,d.items[1].amount]).toEqual(['Beleg','10,00','-1,00']);
+  expect(expenseFromDraft(d,trip,'r1',()=>'id')).toMatchObject({title:'Beleg',total:1000,lines:[{label:'Brot',amount:1100},{label:'Rabatt',amount:-100}]});
+  setLanguage('en');expect(draft().title).toBe('Receipt');
+ });
+ it('names every problem in German',()=>{
+  const d=draft({total:'12,00',payer:'',date:'',title:''},'weg');
+  expect(reviewSummary(d,trip).problems.map(plain)).toEqual(['Die Positionen liegen 2,00 € unter der Summe des Belegs.','Hier fehlt jemand, der die Kosten teilt: Entfernter Programmpunkt.','Wähle, wer bezahlt hat.','Wähle ein Datum.','Gib der Ausgabe einen Namen.']);
+  expect(reviewSummary(draft({},CUSTOM),trip).problems[0]).toBe('Brot: Die Aufteilung ist noch nicht fertig.');
+ });
+ it('finds the missing rate by its place, not by its words',()=>{
+  for(const language of ['en','de'] as const){
+   setLanguage(language);
+   const without=reviewSummary(draft({currency:'USD',rate:'',date:''}),trip),given=reviewSummary(draft({currency:'USD',rate:'0,5',date:''}),trip);
+   expect(without.problems).toHaveLength(2);expect(without.problems[without.missingRate]).toMatch(/USD (into|in) EUR/);
+   expect([given.missingRate,given.rate,given.problems.length]).toEqual([-1,.5,1]);
+  }
+ });
+});
+
+it('shows spending, repayments and unknown payers as sentences',()=>{
+ const full={...trip,foreignRate:undefined,expenses:[expense([split({mode:'equal',weights:each('m')})]),expense([split({eventId:'e'})],{id:'y',title:'Kino',payers:[{familyId:'U',amount:500},{familyId:'W',amount:500}]}),expense([split({eventId:'e'})],{id:'z',title:'Eis',payers:[{familyId:'weg',amount:1000}],status:'void'})],
+  payments:[{id:'p',from:'U',to:'weg',amount:50,date:'2026-10-03',authorId:'u',version:1}],receipts:[{...receipt,status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'},{...receipt,id:'r2',items:[{label:'Brot',amount:1000}]}]} as Trip;
+ const none=()=>{},html=shown(renderToStaticMarkup(createElement(Expenses,{trip:full,user:{id:'u'} as any,role:'organizer',save:none as any,onScan:none,onReceiptAction:none,busy:false})));
+ expect(html).toContain('20,00 €|2 Ausgaben · etwa 6,67 € pro Person · 10,00 € in Belegen zum Prüfen|');
+ expect(html).toContain('Ulme hat bezahlt · gleichmäßig · 1 Person');expect(html).toContain('2 Familien haben bezahlt · für Pasta');
+ expect(html).toMatch(/Nicht lesbar \(Der Beleg konnte nicht gelesen werden/);expect(html).toContain('1 Position · 10,00 € · bereit zum Prüfen');
+ expect(shown(renderToStaticMarkup(createElement(RepaymentList,{trip:full,user:{id:'u'} as any,role:'organizer',onOpen:none})))).toContain('Ulme hat an Entfernte Familie gezahlt');
+});
+
+describe('comparing refused changes in German',()=>{
+ const entities=['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip'] as const;
+ const value={id:'weg',name:'N',title:'T',text:'X',kind:'car',theme:'coast',status:'posted',date:'2026-10-02',start:'2026-10-02',end:'2026-10-03',from:'U',to:'W',amount:5,total:5,weight:1,foreignRate:.9,archived:true,reminders:true,
+  bookingExpense:{id:'c',title:'Hütte',date:'2026-10-02',status:'posted',total:5,payers:[],lines:[],allocations:[]}};
+ // differences() pairs the rows of two versions by their label, so two equal labels would hide a change.
+ it.each(entities)('gives every field of a %s its own label',entity=>{
+  const labels=describeItem(entity,value,trip).map(([label])=>label);
+  expect(labels.length).toBeGreaterThan(1);expect(new Set(labels).size).toBe(labels.length);
+ });
+ it('uses words for stored values, and shows an unknown one as it is',()=>{
+  const row=(entity:Command['entity'],v:object,label:string)=>describeItem(entity,{...value,...v},trip).find(([l])=>l===label)?.[1];
+  expect([row('event',{kind:'dinner'},'Art'),row('transport',{kind:'train'},'Art'),row('transport',{kind:'boat'},'Art'),row('trip',{},'Aussehen'),row('trip',{},'Wechselkurs'),row('expense',{status:'void'},'Status')])
+   .toEqual(['Abendessen','Zug','Boat','Küste','0,9','Storniert']);
+ });
+ const refused=(entity:Command['entity'],v:object,action:Command['action']='save',state='conflict')=>shown(renderToStaticMarkup(createElement(RefusedChange,{
+  entry:{id:'m',tripId:'t',seq:1,state,error:'Trip is archived',command:{mutationId:'m',entity,action,expectedVersion:1,value:v}} as any,server:{trip,role:'organizer',members:[]} as any,shown:trip,refresh:()=>{}})));
+ it('puts each noun in the right case',()=>{
+  expect(refused('event',{...value,kind:'dinner',participants:[]})).toContain('Dieser Programmpunkt ist nicht auf dem Server');
+  expect(refused('event',{id:'e'},'delete')).toContain('Du hast diesen Programmpunkt entfernt');
+  expect(refused('transport',{id:'weg'},'delete')).toContain('Dieses Auto oder dieser Flug wurde schon entfernt.');
+  expect(refused('family',{id:'weg'},'delete','rejected')).toMatch(/Familie: Deine Änderung wurde nicht angenommen\|Die Reise ist archiviert\.\|.*Ich will diese Familie entfernen.*Unverändert noch einmal senden/);
+ });
+ it('says why a change cannot be sent',()=>expect(propose({mutationId:'m',entity:'payment',action:'save',expectedVersion:0,value:{id:'p',from:'weg',to:'U',amount:5,date:'2026-10-02'}},trip,'neu')?.blocked).toBe('Eine Familie dieser Rückzahlung ist nicht mehr auf dieser Reise.'));
+});

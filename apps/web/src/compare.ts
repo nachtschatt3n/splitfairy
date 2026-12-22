@@ -1,23 +1,24 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {sameExpenseSplit,type Command,type Expense,type Trip} from '../../../packages/domain/src/model.js';
-import {fmt,fmtTime,weightLabel} from './common.js';
+import {fmt,fmtTime,number,weightLabel} from './common.js';
 import {formatCurrency} from './currency.js';
+import {t as common} from './i18n/common.js';
+import {t} from './i18n/conflicts.js';
 import {restoredId,sameOrigin} from './restored.js';
 
 /** One field of an item as people read it. Every field that can be edited has a row, so no difference goes unseen. */
 export type Row=[label:string,text:string];
 type Named={id:string;name?:string;title?:string};
 const LISTS:Record<string,keyof Trip>={family:'families',person:'people',event:'events',shopping:'shopping',gear:'gear',transport:'transport',stay:'stays',leg:'legs',expense:'expenses',payment:'payments'};
-const NOUNS:Record<Command['entity'],string>={family:'family',person:'person',event:'plan',shopping:'shopping item',gear:'packing item',transport:'car or flight',stay:'stay',leg:'travel leg',expense:'expense',payment:'repayment',trip:'trip settings'};
-export const noun=(entity:Command['entity'])=>NOUNS[entity];
 const has=(list:{id:string}[]|undefined,id:string|null|undefined)=>!!id&&!!list?.some(row=>row.id===id);
 const name=(list:Named[]|undefined,id:string|null|undefined,none='')=>{
  if(!id)return none;
  const row=list?.find(item=>item.id===id);
- return row?.name??row?.title??'No longer on this trip';
+ return row?.name??row?.title??t.gone;
 };
-const cap=(text:string|undefined)=>(text??'').replace(/^./,c=>c.toUpperCase());
-const yes=(value:unknown)=>value?'Yes':'No';
+/** The word for a stored value. One this version does not know is shown as it is. */
+const word=(words:Record<string,string>,value:string|undefined)=>words[value??'']??(value??'').replace(/^./,c=>c.toUpperCase());
+const yes=(value:unknown)=>value?t.yes:t.no;
 const when=(date?:string,time?:string)=>[date?fmt(date):'',fmtTime(time)].filter(Boolean).join(' ');
 const lines=(rows:string[])=>rows.join('\n');
 const routeOf=(gear:any):string[]=>gear.route?.length?gear.route:gear.transportId?[gear.transportId]:[];
@@ -31,36 +32,36 @@ function costShares(cost:any,trip:Trip):Expense['allocations']{
 }
 function costRows(stay:any,trip:Trip):Row[]{
  const cost=stay.bookingExpense?(stay.bookingExpense.status==='posted'?stay.bookingExpense:undefined):linkedCost(stay,trip);
- if(!cost)return [['Booking cost','None']];
+ if(!cost)return [[t.booking.cost,t.nothing]];
  let shares:string;
  try{shares=lines(costShares(cost,trip).map(a=>`${a.personId?name(trip.people,a.personId):name(trip.families,a.familyId)} ${formatCurrency(a.amount,trip.currency)}`));}
- catch{shares='Cannot be worked out';}
+ catch{shares=t.unknownShares;}
  return [
-  ['Booking cost',formatCurrency(cost.total,trip.currency)+(cost.entryCurrency?` (${formatCurrency(cost.entryTotal,cost.entryCurrency)} at ${cost.entryRate})`:'')],
-  ['Booking paid by',lines(cost.payers.map((p:any)=>`${name(trip.families,p.familyId)} ${formatCurrency(p.amount,trip.currency)}`))],
-  ['Booking shared by',shares],['Booking recorded as',cost.title],['Booking date',fmt(cost.date)],['Booking notes',cost.notes??''],
+  [t.booking.cost,cost.entryCurrency?t.convertedFrom(formatCurrency(cost.total,trip.currency),formatCurrency(cost.entryTotal,cost.entryCurrency),number(cost.entryRate)):formatCurrency(cost.total,trip.currency)],
+  [t.booking.paidBy,lines(cost.payers.map((p:any)=>`${name(trip.families,p.familyId)} ${formatCurrency(p.amount,trip.currency)}`))],
+  [t.booking.sharedBy,shares],[t.booking.title,cost.title],[t.booking.date,fmt(cost.date)],[t.booking.notes,cost.notes??''],
  ];
 }
 
 export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
  const people=(rows:{id:string;weight:number}[]|undefined)=>lines((rows??[]).map(p=>`${name(trip.people,p.id)} (${weightLabel(p.weight)})`));
  switch(entity){
-  case 'family':return [['Name',v.name],['Kind',v.solo?'On their own':'Family']];
-  case 'person':return [['Name',v.name],['Belongs to',name(trip.families,v.familyId)],['Share of costs',weightLabel(v.weight)],['Email',v.email??'']];
-  case 'event':return [['Title',v.title],['Type',cap(v.kind)],['Day',fmt(v.date)],['Time',fmtTime(v.time)],['Address',v.address??''],['Recipe link',v.recipeUrl??''],['Organized by',v.owner??''],['Notes',v.notes??''],['Who is joining',people(v.participants)]];
-  case 'shopping':return [['Item',v.text],['For',name(trip.events,v.eventId,'General shopping')],['Who buys it',name(trip.families,v.buyerId,'Anyone')],['Bought',yes(v.done)],['Bought by',name(trip.families,v.boughtBy)]];
-  case 'gear':return [['Item',v.text],['How many',String(v.quantity??1)],['Who brings it',name(trip.families,v.familyId,'Undecided')],['Travels in',routeOf(v).map(t=>name(trip.transport,t)).join(' → ')],['Note',v.note??''],['Packed',yes(v.packed)],['Who can see it',v.visibility==='family'?'Only that family':'Everyone on the trip']];
-  case 'transport':return [['Name',v.name],['Type',cap(v.kind)],['Whose',name(trip.families,v.familyId,'Shared')],['Note',v.note??'']];
-  case 'stay':return [['Name',v.name],['Address',v.address??''],['First night',fmt(v.from)],['Check-out day',fmt(v.to)],['Check-in time',fmtTime(v.checkIn)],['Check-out time',fmtTime(v.checkOut)],['Booking link',v.url??''],['Notes',v.note??''],
-   ['Arrivals and departures',lines((v.schedule??[]).map((s:any)=>`${s.personId?name(trip.people,s.personId):name(trip.families,s.familyId)}: ${when(s.arriveDate,s.arriveTime)||'start'} to ${when(s.departDate,s.departTime)||'end'}`))],
-   ['Who is staying',people(v.guests)],...costRows(v,trip)];
-  case 'leg':return [['Car or flight',name(trip.transport,v.transportId)],['From',v.from],['To',v.to],['Leaves',when(v.departDate,v.departTime)],['Arrives',when(v.arriveDate,v.arriveTime)],['On board',lines((v.people??[]).map((p:string)=>name(trip.people,p)))],['Flight number',v.flightNo??''],['Note',v.note??'']];
-  case 'expense':return [['Title',v.title],['Day',fmt(v.date)],['Total',formatCurrency(v.total,trip.currency)],['Status',v.status==='void'?'Voided':cap(v.status)]];
-  case 'payment':return [['From',name(trip.families,v.from)],['To',name(trip.families,v.to)],['Amount',formatCurrency(v.amount,trip.currency)],['Day',fmt(v.date)]];
+  case 'family':return [[common.name,v.name],[t.kind,v.solo?t.onTheirOwn:t.family]];
+  case 'person':return [[common.name,v.name],[t.belongsTo,name(trip.families,v.familyId)],[t.shareOfCosts,weightLabel(v.weight)],[t.email,v.email??'']];
+  case 'event':return [[t.title,v.title],[t.type,word(t.eventKinds,v.kind)],[t.day,fmt(v.date)],[t.time,fmtTime(v.time)],[t.address,v.address??''],[t.recipe,v.recipeUrl??''],[t.organizedBy,v.owner??''],[t.notes,v.notes??''],[t.joining,people(v.participants)]];
+  case 'shopping':return [[t.item,v.text],[t.for,name(trip.events,v.eventId,t.generalShopping)],[t.buyer,name(trip.families,v.buyerId,t.anyone)],[t.bought,yes(v.done)],[t.boughtBy,name(trip.families,v.boughtBy)]];
+  case 'gear':return [[t.item,v.text],[t.quantity,String(v.quantity??1)],[t.bringer,name(trip.families,v.familyId,t.undecided)],[t.travelsIn,routeOf(v).map(id=>name(trip.transport,id)).join(' → ')],[t.note,v.note??''],[t.packed,yes(v.packed)],[t.visibleTo,v.visibility==='family'?t.onlyFamily:t.everyoneOnTrip]];
+  case 'transport':return [[common.name,v.name],[t.type,word(t.transportKinds,v.kind)],[t.whose,name(trip.families,v.familyId,t.shared)],[t.note,v.note??'']];
+  case 'stay':return [[common.name,v.name],[t.address,v.address??''],[t.firstNight,fmt(v.from)],[t.checkOutDay,fmt(v.to)],[t.checkIn,fmtTime(v.checkIn)],[t.checkOut,fmtTime(v.checkOut)],[t.bookingLink,v.url??''],[t.notes,v.note??''],
+   [t.schedule,lines((v.schedule??[]).map((s:any)=>t.stays(s.personId?name(trip.people,s.personId):name(trip.families,s.familyId),when(s.arriveDate,s.arriveTime),when(s.departDate,s.departTime))))],
+   [t.staying,people(v.guests)],...costRows(v,trip)];
+  case 'leg':return [[t.carOrFlight,name(trip.transport,v.transportId)],[t.from,v.from],[t.to,v.to],[t.leaves,when(v.departDate,v.departTime)],[t.arrives,when(v.arriveDate,v.arriveTime)],[t.onBoard,lines((v.people??[]).map((p:string)=>name(trip.people,p)))],[t.flightNumber,v.flightNo??''],[t.note,v.note??'']];
+  case 'expense':return [[t.title,v.title],[t.day,fmt(v.date)],[t.total,formatCurrency(v.total,trip.currency)],[t.status,word(t.statuses,v.status)]];
+  case 'payment':return [[t.payer,name(trip.families,v.from)],[t.payee,name(trip.families,v.to)],[t.amount,formatCurrency(v.amount,trip.currency)],[t.day,fmt(v.date)]];
   // A trip edit carries only the settings it changes.
   case 'trip':return ([
-   ['name','Name',v.name],['start','First day',fmt(v.start??'')],['end','Last day',fmt(v.end??'')],['theme','Look',cap(v.theme??'classic')],
-   ['foreignRate','Exchange rate',v.foreignRate?String(v.foreignRate):'Not set'],['archived','Archived',yes(v.archived)],['reminders','Weekly settle-up reminders',yes(v.reminders)],
+   ['name',common.name,v.name],['start',t.firstDay,fmt(v.start??'')],['end',t.lastDay,fmt(v.end??'')],['theme',t.look,word(Object.fromEntries(Object.entries(common.themes).map(([id,[label]])=>[id,label])),v.theme??'classic')],
+   ['foreignRate',t.exchangeRate,v.foreignRate?number(v.foreignRate):t.notSet],['archived',t.archive,yes(v.archived)],['reminders',t.reminders,yes(v.reminders)],
   ] as [string,string,string][]).filter(([key])=>key in v).map(([,label,text])=>[label,text]);
  }
 }
@@ -70,7 +71,7 @@ function withoutRemoved(entity:Command['entity'],value:any,trip:Trip):any{
  const v=structuredClone(value),family=(id:string|null|undefined)=>has(trip.families,id)?id:null,person=(p:{id:string})=>has(trip.people,p.id);
  if(entity==='shopping')Object.assign(v,{eventId:has(trip.events,v.eventId)?v.eventId:null,buyerId:family(v.buyerId),boughtBy:family(v.boughtBy)});
  if(entity==='transport')v.familyId=family(v.familyId);
- if(entity==='gear'){const route=routeOf(v).filter(t=>has(trip.transport,t));Object.assign(v,{familyId:family(v.familyId),route,transportId:route[0]??null});}
+ if(entity==='gear'){const route=routeOf(v).filter(id=>has(trip.transport,id));Object.assign(v,{familyId:family(v.familyId),route,transportId:route[0]??null});}
  if(entity==='event')v.participants=(v.participants??[]).filter(person);
  if(entity==='leg')v.people=(v.people??[]).filter((id:string)=>person({id}));
  if(entity==='stay')Object.assign(v,{guests:(v.guests??[]).filter(person),schedule:(v.schedule??[]).filter((s:any)=>s.personId?person({id:s.personId}):has(trip.families,s.familyId))});
@@ -88,7 +89,7 @@ function rebaseCost(v:any,current:any,trip:Trip,newId:string):string|undefined{
   v.expenseId=current?current.expenseId??null:trip.expenses.some(e=>e.id===v.expenseId&&e.status==='posted')?v.expenseId:null;
   return;
  }
- if(linked?.receiptIds.length)return 'The booking cost now comes from a receipt. Change it under Expenses, then enter the other details again.';
+ if(linked?.receiptIds.length)return t.costFromReceipt;
  if(cost.status==='void'){
   v.expenseId=null;
   if(linked){const {allocations:_a,authorId:_b,...rest}=linked;v.bookingExpense={...rest,status:'void'};}
@@ -96,11 +97,11 @@ function rebaseCost(v:any,current:any,trip:Trip,newId:string):string|undefined{
   return;
  }
  const prior=trip.expenses.find(e=>e.id===cost.id);
- if(!linked&&prior?.status==='posted')return 'The booking cost is now a separate expense. Change it under Expenses, then enter the other details again.';
+ if(!linked&&prior?.status==='posted')return t.costSeparate;
  v.bookingExpense={...cost,id:linked?.id??(prior?newId:cost.id),version:linked?.version??0,receiptIds:[]};
  v.expenseId=v.bookingExpense.id;
- if(v.bookingExpense.payers.some((p:any)=>!has(trip.families,p.familyId)))return 'The family that paid the booking is no longer on this trip.';
- try{costShares(v.bookingExpense,trip);}catch{return 'Someone sharing the booking cost is no longer on this trip.';}
+ if(v.bookingExpense.payers.some((p:any)=>!has(trip.families,p.familyId)))return t.costPayerGone;
+ try{costShares(v.bookingExpense,trip);}catch{return t.costSharerGone;}
 }
 
 export type Proposal={
@@ -135,9 +136,9 @@ export function propose(command:Command,trip:Trip,newId:string):Proposal|null{
  }
  const next=withoutRemoved(entity,value,trip);
  let blocked=entity==='stay'?rebaseCost(next,current,trip,newId):undefined;
- if(entity==='person'&&!has(trip.families,next.familyId)||entity==='gear'&&next.visibility==='family'&&!next.familyId)blocked='The family it belongs to is no longer on this trip.';
- if(entity==='payment'&&!(has(trip.families,next.from)&&has(trip.families,next.to)))blocked='A family in this repayment is no longer on this trip.';
- if(entity==='leg'&&!has(trip.transport,next.transportId))blocked='The car or flight is no longer on this trip.';
+ if(entity==='person'&&!has(trip.families,next.familyId)||entity==='gear'&&next.visibility==='family'&&!next.familyId)blocked=t.familyGone;
+ if(entity==='payment'&&!(has(trip.families,next.from)&&has(trip.families,next.to)))blocked=t.repaymentFamilyGone;
+ if(entity==='leg'&&!has(trip.transport,next.transportId))blocked=t.transportGone;
  // Never the old ID again: there its versions would restart, and match changes made to the removed item.
  next.id=current?.id??restoredId(id,newId);next.version=expectedVersion;
  const links=(v:any)=>JSON.stringify([v.eventId??null,v.buyerId??null,v.boughtBy??null,v.familyId??null,entity==='gear'?routeOf(v):null,v.participants??[],v.people??[],v.guests??[],v.schedule??[]]);

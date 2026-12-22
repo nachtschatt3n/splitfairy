@@ -4,16 +4,7 @@
  */
 export const PENDING:Record<string,string>={
  'access.tsx':'access.tsx',
- 'compare.ts':'conflicts.tsx',
- 'conflicts.tsx':'conflicts.tsx',
- 'expenses.tsx':'expenses.tsx',
- 'money.tsx':'money.tsx',
  'people.tsx':'people.tsx',
- 'receipt-draft.ts':'receipts.tsx',
- 'receipt-review.tsx':'receipts.tsx',
- 'split.tsx':'split.tsx',
- 'statements.tsx':'statements.tsx',
  'tokens.tsx':'tokens.tsx',
  'ui.tsx':'app.tsx',
- 'use-expense-save.ts':'expenses.tsx',
 };

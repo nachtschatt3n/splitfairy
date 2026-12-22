@@ -1,4 +1,7 @@
 import {errorText,foreignClosed} from './i18n/errors.js';
+import {t as common} from './i18n/common.js';
+import {t as spend} from './i18n/expenses.js';
+import {t} from './i18n/money.js';
 import {api,type ExpenseRevision} from './api.js';
 import {Fragment,useEffect,useRef,useState,type FormEvent} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
@@ -8,10 +11,10 @@ import {formatCurrency} from './currency.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
 import {convertCents,entryCurrencies,foreignEntryOpen,money as validCents,rate,type Currency,type Expense,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
-import {Button,Sheet,cents,fmt,money,today,uid,type Remove,type Save} from './common.js';
+import {Button,Sheet,cents,fmt,list,money,today,uid,type Remove,type Save} from './common.js';
 
-const CATEGORIES:[Expense['category'],string][]=[['food','Food'],['activity','Activity'],['transport','Transport'],['stay','Stay'],['other','Other']];
-const familyName=(trip:Trip,id:string)=>trip.families.find(f=>f.id===id)?.name??'Removed family';
+const CATEGORIES:Expense['category'][]=['food','activity','transport','stay','other'];
+const familyName=(trip:Trip,id:string)=>trip.families.find(f=>f.id===id)?.name??common.removedFamily;
 /** What currency an edit form is currently stating an amount in: null for the trip's own currency,
  *  'invalid' when a foreign currency is chosen but its rate cannot be used. Never guess a rate — a
  *  foreign amount read as trip currency would silently move the ledger total. */
@@ -79,13 +82,13 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  // Use the same candidate for the inline preview and for the submitted command.
  const changes=()=>{
   if(foreign&&!open&&!recorded)return {error:foreignClosed(entryCurrency)};
-  if(reading==='invalid')return {error:`Enter how many ${currency} one ${entryCurrency} is worth.`};
+  if(reading==='invalid')return {error:spend.enterRate(currency,entryCurrency)};
   const parsedAmount=expenseCents(amount);
   const typedTotal=split&&parsedAmount!==null?sign*parsedAmount:(expense.entryTotal??expense.total);
   const total=split&&parsedAmount!==null?(entry?convertCents(sign*parsedAmount,entry.rate):sign*parsedAmount):expense.total;
   const splitChanged=editSplit||eventId!==(split?.eventId??'')||(!eventId&&JSON.stringify(splitState)!==JSON.stringify(originalSplit));
   const recalculate=!!split&&(splitChanged||total!==expense.total);
-  if(split&&(parsedAmount===null||parsedAmount<0||(recalculate&&!parsedAmount)||!validCents.safeParse(total).success))return {error:'Enter a valid amount with at most two decimal places.'};
+  if(split&&(parsedAmount===null||parsedAmount<0||(recalculate&&!parsedAmount)||!validCents.safeParse(total).success))return {error:t.enterAmount};
   let payersChanged=false;
   let payers=expense.payers;
   if(editPayers){
@@ -93,7 +96,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
    for(const family of trip.families){
     const field=contributions[family.id]?.trim();
     const value=field?expenseCents(field):0;
-    if(value===null||!validCents.safeParse(value).success)return {error:'Enter each contribution with at most two decimal places.'};
+    if(value===null||!validCents.safeParse(value).success)return {error:t.enterContributions};
     const paid=sign*value;
     if(paid)entered.push({familyId:family.id,amount:paid});
     if(paid!==paidBy(expense,family.id))payersChanged=true;
@@ -103,10 +106,10 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
    payersChanged=true;
    payers=[{familyId:payer,amount:total}];
   }
-  if((payersChanged||total!==expense.total)&&(!payers.length||payers.reduce((n,row)=>n+row.amount,0)!==total))return {error:`Payer contributions must add up to ${formatCurrency(Math.abs(total),currency)}.`};
+  if((payersChanged||total!==expense.total)&&(!payers.length||payers.reduce((n,row)=>n+row.amount,0)!==total))return {error:t.contributionsMustBe(formatCurrency(Math.abs(total),currency))};
   if(!recalculate)return {total,entryTotal:typedTotal,payers,lines:expense.lines,allocations:expense.allocations,changed:payersChanged};
   const event=trip.events.find(item=>item.id===eventId);
-  if(eventId&&!event?.participants.length)return {error:'Choose a plan that has participants.'};
+  if(eventId&&!event?.participants.length)return {error:t.choosePlan};
   const compiled=event?{weights:event.participants,fixed:[],personFixed:[]}:compileSplit(splitState,trip.people,total,trip);
   if('error' in compiled)return {error:compiled.error};
   const nextSplit={...compiled,amount:total,eventId:event?.id??null,eventVersion:event?.version};
@@ -118,7 +121,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
   try{
    const allocations=allocateExpense({total,payers,splits:[nextSplit]},trip.people);
    return {total,entryTotal:typedTotal,payers,allocations,lines:[{...expense.lines[0],amount:total,splits:[nextSplit]}],changed:true};
-  }catch(error){return {error:errorText(error,'Could not recalculate the split.')};}
+  }catch(error){return {error:errorText(error,t.couldNotRecalculate)};}
  };
  const candidate=editing?changes():null;
  // Who in each family owes what (family-level amounts, e.g. "by family", have no person).
@@ -136,51 +139,53 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
   if(!editable)return;
   setFailure('');
   try{await save('expense',value,expense,{requireSuccess:true});onClose();}
-  catch(error){setFailure(errorText(error,'Could not save this expense.'));}
+  catch(error){setFailure(errorText(error,t.couldNotSave));}
  };
  const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await persist({...value,status});};
- return <Sheet title={expense.title} eyebrow={expense.status==='void'?'Voided expense':'Expense'} onClose={onClose}>
+ return <Sheet title={expense.title} eyebrow={expense.status==='void'?t.voidedExpense:t.expense} onClose={onClose}>
   {failure&&<p role="alert">{failure}</p>}
-  {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">Missing historical shares. Ask an organizer to check the previous version before editing.</p>}
+  {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">{t.missingShares}</p>}
   {!editing||!editable?<div className="detail">
-   <dl className="facts"><div><dt>Amount</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{expense.entryCurrency&&expense.entryRate&&expense.entryTotal!==undefined&&<div><dt>Paid in {expense.entryCurrency}</dt><dd>{formatCurrency(expense.entryTotal,expense.entryCurrency)} <small>at {expense.entryRate}</small></dd></div>}<div><dt>Date</dt><dd>{fmt(expense.date)}</dd></div><div><dt>Paid by</dt><dd>{expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`).join(', ')}</dd></div><div><dt>Category</dt><dd>{CATEGORIES.find(([c])=>c===expense.category)?.[1]}</dd></div><div className="wide"><dt>Split</dt><dd>{describeSplit(trip,expense).replace(/^./,c=>c.toUpperCase())}</dd></div></dl>
+   <dl className="facts"><div><dt>{t.amount}</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{expense.entryCurrency&&expense.entryRate&&expense.entryTotal!==undefined&&<div><dt>{t.paidIn(expense.entryCurrency)}</dt><dd>{formatCurrency(expense.entryTotal,expense.entryCurrency)} <small>{t.atRate(number(expense.entryRate))}</small></dd></div>}<div><dt>{common.date}</dt><dd>{fmt(expense.date)}</dd></div><div><dt>{spend.paidBy}</dt><dd>{list(expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`))}</dd></div><div><dt>{spend.category}</dt><dd>{spend.categories[expense.category]}</dd></div><div className="wide"><dt>{t.split}</dt><dd>{describeSplit(trip,expense,true)}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
-   {expense.lines.length>1&&<div className="detail-block"><h3>Items</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s).replace(/^./,c=>c.toUpperCase())).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
-   {expense.status!=='void'&&<div className="detail-block"><h3>Who pays what</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
+   {expense.lines.length>1&&<div className="detail-block"><h3>{t.items}</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s,true)).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
+   {expense.status!=='void'&&<div className="detail-block"><h3>{t.whoPays}</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
    {expense.version>1&&<RevisionHistory key={JSON.stringify([trip.id,expense.id,expense.version])} trip={trip} expenseId={expense.id}/>}
    {editable?<div className="sheet-actions">
-    {expense.status!=='void'&&<Button onClick={startEdit}><Pencil size={16}/> Edit</Button>}
-    {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(`Void ${expense.title}? It leaves the balances but stays in the history, and you can restore it.`))void setStatus('void');}}>Void expense</Button>
-     :<Button disabled={busy} onClick={()=>void setStatus('posted')}><RotateCcw size={16}/> Restore expense</Button>}
-   </div>:<p className="helper">Only the person who added it or an organizer can change it.</p>}
+    {expense.status!=='void'&&<Button onClick={startEdit}><Pencil size={16}/> {common.edit}</Button>}
+    {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmVoid(expense.title)))void setStatus('void');}}>{t.void}</Button>
+     :<Button disabled={busy} onClick={()=>void setStatus('posted')}><RotateCcw size={16}/> {t.restore}</Button>}
+   </div>:<p className="helper">{t.onlyAuthor}</p>}
   </div>:<form className="form-stack" onSubmit={submit}>
-   <label>What was it?<input value={title} onChange={e=>setTitle(e.target.value)} required/></label>
-   <div className="form-row"><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Category<select value={category} onChange={e=>setCategory(e.target.value as Expense['category'])}>{CATEGORIES.map(([c,l])=><option key={c} value={c}>{l}</option>)}</select></label></div>
-   <label>Notes (optional)<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Tip included, paid by card"/></label>
-   {split&&<><label>Amount in {entryCurrency}{expense.total<0?' (refund)':''}<input inputMode="decimal" value={amount} readOnly={!open&&recorded} onChange={e=>setAmount(e.target.value)} required/></label>
+   <label>{spend.whatWasIt}<input value={title} onChange={e=>setTitle(e.target.value)} required/></label>
+   <div className="form-row"><label>{common.date}<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>{spend.category}<select value={category} onChange={e=>setCategory(e.target.value as Expense['category'])}>{CATEGORIES.map(c=><option key={c} value={c}>{spend.categories[c]}</option>)}</select></label></div>
+   <label>{common.notesOptional}<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder={spend.notesExample}/></label>
+   {split&&<><label>{expense.total<0?t.refundIn(entryCurrency):spend.amountIn(entryCurrency)}<input inputMode="decimal" value={amount} readOnly={!open&&recorded} onChange={e=>setAmount(e.target.value)} required/></label>
     <AmountRead value={amount} currency={entryCurrency} read={expenseCents}/>
-    {choices.length>1&&<label>Paid in<select value={entryCurrency} onChange={e=>chooseCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===currency?`${c} · the trip currency`:c}</option>)}</select></label>}
-    {foreign&&<><label>One {entryCurrency} is worth, in {currency}<input inputMode="decimal" value={rateText} readOnly={!open&&recorded} onChange={e=>setRateText(e.target.value)} placeholder="0.92" required/></label>
-     <p className="helper">{entry?<>Counts as <strong>{formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency)}</strong> in the trip's balances, converted once at {entry.rate}. Contributions below are in {currency}.</>:<>Enter how many {currency} one {entryCurrency} is worth, for example 0.92.</>}</p>
-     {!open&&recorded&&<p className="helper">This trip has no exchange rate set, so the {entryCurrency} amount stays as it was recorded. Everything else can be edited.</p>}</>}</>}
-   {editPayers?<fieldset className="split-editor"><legend>Payer contributions</legend>
-    {trip.families.map(f=><Fragment key={f.id}><label>{f.name} paid in {currency}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder={money(0)}/></label><AmountRead value={contributions[f.id]??''} currency={currency} read={expenseCents}/></Fragment>)}
-   </fieldset>:<><label>Paid by<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-    {trip.families.length>1&&<Button kind="ghost" onClick={()=>{const seed=editedTotal();setContributions({...initialContributions(),[expense.payers[0].familyId]:'',[payer]:seed===null?'':money(Math.abs(seed))});setEditPayers(true);}}>Edit payer contributions</Button>}</>}
-   {split&&<><label>For<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">General expense</option>{trip.events.map(x=><option key={x.id} value={x.id} disabled={!x.participants.length}>{x.title} · {fmt(x.date)}</option>)}</select></label>
-    {eventId?<Button kind="ghost" onClick={()=>setEditSplit(true)}>Use current plan participants</Button>:<>
+    {choices.length>1&&<label>{spend.paidIn}<select value={entryCurrency} onChange={e=>chooseCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===currency?spend.tripCurrency(c):c}</option>)}</select></label>}
+    {foreign&&<><label>{spend.oneIsWorth(entryCurrency,currency)}<input inputMode="decimal" value={rateText} readOnly={!open&&recorded} onChange={e=>setRateText(e.target.value)} placeholder={number(.92)} required/></label>
+     <p className="helper">{entry?t.countsAs(formatCurrency(convertCents(sign*(expenseCents(amount)??0),entry.rate),currency),number(entry.rate),currency):spend.enterRateExample(currency,entryCurrency,number(.92))}</p>
+     {!open&&recorded&&<p className="helper">{t.noRate(entryCurrency)}</p>}</>}</>}
+   {editPayers?<fieldset className="split-editor"><legend>{t.contributions}</legend>
+    {trip.families.map(f=><Fragment key={f.id}><label>{spend.familyPaidIn(f.name,currency)}<input inputMode="decimal" value={contributions[f.id]??''} onChange={e=>setContributions({...contributions,[f.id]:e.target.value})} placeholder={money(0)}/></label><AmountRead value={contributions[f.id]??''} currency={currency} read={expenseCents}/></Fragment>)}
+   </fieldset>:<><label>{spend.paidBy}<select value={payer} onChange={e=>setPayer(e.target.value)}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+    {trip.families.length>1&&<Button kind="ghost" onClick={()=>{const seed=editedTotal();setContributions({...initialContributions(),[expense.payers[0].familyId]:'',[payer]:seed===null?'':money(Math.abs(seed))});setEditPayers(true);}}>{t.editContributions}</Button>}</>}
+   {split&&<><label>{spend.for}<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">{spend.generalExpense}</option>{trip.events.map(x=><option key={x.id} value={x.id} disabled={!x.participants.length}>{x.title} · {fmt(x.date)}</option>)}</select></label>
+    {eventId?<Button kind="ghost" onClick={()=>setEditSplit(true)}>{t.useParticipants}</Button>:<>
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
-     <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>Use current trip shares</Button>
+     <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>{t.useShares}</Button>
     </>}</>}
-   {!split&&<p className="helper">{expense.receiptIds.length?(expense.entryCurrency&&!open?`Items from a scanned receipt keep their split. This trip has no exchange rate, so the ${expense.entryCurrency} receipt could not be confirmed again after voiding. To change the items, ask an organizer to set an exchange rate in trip settings first.`:'Items from a scanned receipt keep their split. To change them, void this expense and review the receipt again.'):'This expense has several items. To change their split, void it and add it again.'}</p>}
+   {!split&&<p className="helper">{expense.receiptIds.length?(expense.entryCurrency&&!open?t.receiptNoRate(expense.entryCurrency):t.receiptItems):t.severalItems}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
-   <Button type="submit" disabled={busy||!candidate||'error' in candidate}>Save changes <ArrowRight size={17}/></Button>
-   <Button kind="ghost" onClick={()=>setEditing(false)}>Cancel</Button>
+   <Button type="submit" disabled={busy||!candidate||'error' in candidate}>{common.saveChanges} <ArrowRight size={17}/></Button>
+   <Button kind="ghost" onClick={()=>setEditing(false)}>{common.cancel}</Button>
   </form>}
  </Sheet>;
 }
 
+/** What the server calls someone who left the trip. */
+const FORMER='Former member';// i18n-ignore: compared with the server's text, shown as t.formerMember
 function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
  const [open,setOpen]=useState(false);
  const [rows,setRows]=useState<ExpenseRevision[]|null>(null);
@@ -194,17 +199,17 @@ function RevisionHistory({trip,expenseId}:{trip:Trip;expenseId:string}){
   return()=>{live=false;};
  },[open,trip.id,expenseId]);
  return <section className="detail-block">
-  <Button kind="ghost" onClick={()=>{setOpen(!open);setRows(null);setFailed(false);}}>{open?'Hide history':'View history'}</Button>
-  {open&&(failed?<p role="alert">History unavailable. Check your connection and trip access.</p>:
-   !rows?<p role="status">Loading history…</p>:!rows.length?<p>No earlier versions saved.</p>:
+  <Button kind="ghost" onClick={()=>{setOpen(!open);setRows(null);setFailed(false);}}>{open?t.hideHistory:t.viewHistory}</Button>
+  {open&&(failed?<p role="alert">{t.historyUnavailable}</p>:
+   !rows?<p role="status">{t.loadingHistory}</p>:!rows.length?<p>{t.noHistory}</p>:
    rows.map(({expense:e,changedAt,changedBy})=><details key={e.version}>
-    <summary>Version {e.version} · {e.status} · {formatCurrency(e.total,trip.currency)}{e.entryCurrency?` · paid in ${e.entryCurrency}`:''}</summary>
-    <p>{e.title} · {fmt(e.date)} · {e.category}</p>
-    {e.entryCurrency&&e.entryRate&&e.entryTotal!==undefined&&<p>Paid in {e.entryCurrency} · {formatCurrency(e.entryTotal,e.entryCurrency)} <small>at {e.entryRate}</small></p>}
+    <summary>{t.version(e.version)} · {t.status[e.status]} · {formatCurrency(e.total,trip.currency)}{e.entryCurrency?` · ${t.wasPaidIn(e.entryCurrency)}`:''}</summary>
+    <p>{e.title} · {fmt(e.date)} · {t.categories[e.category]}</p>
+    {e.entryCurrency&&e.entryRate&&e.entryTotal!==undefined&&<p>{t.paidIn(e.entryCurrency)} · {formatCurrency(e.entryTotal,e.entryCurrency)} <small>{t.atRate(number(e.entryRate))}</small></p>}
     {e.notes&&<p>{e.notes}</p>}
-    <p className="helper">Replaced by {changedBy} on {deviceDateTime(changedAt)}</p>
-    {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{familyName(trip,p.familyId)} paid</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}
-    {Array.from(new Set((e.allocations??[]).map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{familyName(trip,id)} share</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
+    <p className="helper">{t.replaced(changedBy===FORMER?t.formerMember:changedBy,deviceDateTime(changedAt))}</p>
+    {e.payers.map((p,i)=><div className="detail-row" key={i}><span>{t.paid(familyName(trip,p.familyId))}</span><b>{formatCurrency(p.amount,trip.currency)}</b></div>)}
+    {Array.from(new Set((e.allocations??[]).map(a=>a.familyId))).map(id=><div className="detail-row" key={id}><span>{t.share(familyName(trip,id))}</span><b>{formatCurrency(shareOf(e,id),trip.currency)}</b></div>)}
    </details>))}
  </section>;
 }
@@ -220,13 +225,13 @@ function ExpenseChangePreview({trip,before,after}:{trip:Trip;before:Expense;afte
  const families=trip.families.map(f=>({family:f,paid:paidBy(before,f.id),newPaid:paidBy(after,f.id),share:shareOf(before,f.id),newShare:shareOf(after,f.id)}))
   .filter(row=>row.paid!==row.newPaid||row.share!==row.newShare);
  const people=trip.people.map(person=>({person,share:personShare(before,person.id),newShare:personShare(after,person.id)})).filter(row=>row.share!==row.newShare);
- return <section className="detail-block" aria-label="Preview changes" aria-live="polite">
-  <h3>Preview changes</h3>
-  {before.total!==after.total&&<p>Total {format(before.total)} → {format(after.total)}</p>}
+ return <section className="detail-block" aria-label={t.preview} aria-live="polite">
+  <h3>{t.preview}</h3>
+  {before.total!==after.total&&<p>{t.totalChange(format(before.total),format(after.total))}</p>}
   {families.map(({family,paid,newPaid,share,newShare})=><div className="detail-row" key={family.id}><span>{family.name}
-   {paid!==newPaid&&<small>Paid {format(paid)} → {format(newPaid)}</small>}{share!==newShare&&<small>Share {format(share)} → {format(newShare)}</small>}</span></div>)}
-  {people.map(({person,share,newShare})=><div className="detail-row" key={person.id}><span>{person.name}<small>Share {format(share)} → {format(newShare)}</small></span></div>)}
-  {!families.length&&!people.length&&<p>No amounts change with this split.</p>}
+   {paid!==newPaid&&<small>{t.paidChange(format(paid),format(newPaid))}</small>}{share!==newShare&&<small>{t.shareChange(format(share),format(newShare))}</small>}</span></div>)}
+  {people.map(({person,share,newShare})=><div className="detail-row" key={person.id}><span>{person.name}<small>{t.shareChange(format(share),format(newShare))}</small></span></div>)}
+  {!families.length&&!people.length&&<p>{t.noChange}</p>}
  </section>;
 }
 
@@ -241,8 +246,8 @@ export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{t
   e.preventDefault();
   if(saving.current||busy)return;
   const value=cents(amount);
-  if(!from||!to||from===to){setError('Choose two different families.');return;}
-  if(!Number.isSafeInteger(value)||value<=0){setError('Enter an amount above zero.');return;}
+  if(!from||!to||from===to){setError(t.differentFamilies);return;}
+  if(!Number.isSafeInteger(value)||value<=0){setError(t.aboveZero);return;}
   const repayment={id:paymentId,from,to,amount:value,date,version:payment?.version??0};
   const body=JSON.stringify(repayment);
   if(attempt.current?.body!==body)attempt.current={body,mutationId:uid()};
@@ -251,24 +256,24 @@ export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{t
   try{await save('payment',repayment,payment,options);onClose();}
   catch(error){
    saving.current=false;setPending(false);
-   setError(errorText(error,'Could not save repayment. Try again.'));
+   setError(errorText(error,t.couldNotSaveRepayment));
   }
  };
- return <Sheet title={payment?'Edit repayment':'Record a repayment'} eyebrow="Settle up" onClose={()=>{if(!saving.current)onClose();}}>
+ return <Sheet title={payment?t.editRepayment:t.recordRepayment} eyebrow={t.settleUp} onClose={()=>{if(!saving.current)onClose();}}>
   <form className="form-stack" onSubmit={submit}>
-   <div className="form-row"><label>From<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-    <label>To<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">Choose family</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
-   <div className="form-row"><label>Amount in {trip.currency??'EUR'}<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(2500)} required/></label><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label></div>
+   <div className="form-row"><label>{t.from}<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+    <label>{t.to}<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
+   <div className="form-row"><label>{spend.amountIn(trip.currency??'EUR')}<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(2500)} required/></label><label>{common.date}<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label></div>
    <AmountRead value={amount} currency={trip.currency}/>
    {error&&<p className="form-error" role="alert">{error}</p>}
-   <Button type="submit" disabled={busy||pending}>{pending?'Saving…':payment?'Save changes':'Record payment'} <ArrowRight size={17}/></Button>
-   {payment&&<Button kind="delete" disabled={busy||pending} onClick={async()=>{if(!window.confirm('Delete this repayment? The balances go back to before it was paid.'))return;if(!await remove('payment',payment))return;onClose();}}>Delete repayment</Button>}
+   <Button type="submit" disabled={busy||pending}>{pending?common.saving:payment?common.saveChanges:t.record} <ArrowRight size={17}/></Button>
+   {payment&&<Button kind="delete" disabled={busy||pending} onClick={async()=>{if(!window.confirm(t.confirmDelete))return;if(!await remove('payment',payment))return;onClose();}}>{t.deleteRepayment}</Button>}
   </form>
  </Sheet>;
 }
 
 export function RepaymentList({trip,user,role,onOpen}:{trip:Trip;user:User|null|undefined;role:string;onOpen:(p:Payment)=>void}){
- if(!trip.payments.length)return <p className="helper">No repayments recorded yet.</p>;
- return <>{[...trip.payments].sort((a,b)=>b.date.localeCompare(a.date)).map(p=>{const editable=canChange(trip,user,role,p);const body=<><div><strong>{familyName(trip,p.from)} paid {familyName(trip,p.to)}</strong><small>{fmt(p.date)}</small></div><b className="row-amount">{formatCurrency(p.amount,trip.currency)}</b>{editable&&<Pencil size={16} aria-hidden="true"/>}</>;
-  return editable?<button type="button" className="list-row row-button" key={p.id} onClick={()=>onOpen(p)} aria-label={`Edit repayment from ${familyName(trip,p.from)} to ${familyName(trip,p.to)}`}>{body}</button>:<div className="list-row" key={p.id}>{body}</div>;})}</>;
+ if(!trip.payments.length)return <p className="helper">{t.noRepayments}</p>;
+ return <>{[...trip.payments].sort((a,b)=>b.date.localeCompare(a.date)).map(p=>{const editable=canChange(trip,user,role,p);const body=<><div><strong>{t.repaid(familyName(trip,p.from),familyName(trip,p.to))}</strong><small>{fmt(p.date)}</small></div><b className="row-amount">{formatCurrency(p.amount,trip.currency)}</b>{editable&&<Pencil size={16} aria-hidden="true"/>}</>;
+  return editable?<button type="button" className="list-row row-button" key={p.id} onClick={()=>onOpen(p)} aria-label={t.editRepaymentOf(familyName(trip,p.from),familyName(trip,p.to))}>{body}</button>:<div className="list-row" key={p.id}>{body}</div>;})}</>;
 }
