@@ -313,3 +313,40 @@ describe('get_trip survives a client that truncates',()=>{
   }finally{await client.close();}
  });
 });
+
+describe('an expense that may be entered twice',()=>{
+ const start=async()=>{
+  const client=await connect(),{id}=await call(client,'create_trip',{name:'Twice',start:'2026-07-01',end:'2026-07-20'});
+  for(const name of ['Alpha','Beta'])await call(client,'save_item',{trip_id:id,entity:'family',item:{name}});
+  const add=(title:string,over={})=>call(client,'add_expense',{trip_id:id,title,amount_eur:40,paid_by:'Alpha',date:'2026-07-02',...over});
+  return {client,id,add,edit:(item:object,over={})=>call(client,'save_item',{trip_id:id,entity:'expense',item,...over}),stored:async()=>(await app.inject({method:'GET',url:`/api/v1/trips/${id}`,headers:{cookie}})).json().trip};
+ };
+ it('is saved, and names the others for the user to decide',async()=>{
+  const {client,id,add,edit,stored}=await start();
+  await call(client,'update_trip',{trip_id:id,rates:{GBP:1.17}});
+  const first=await add('Dinner');
+  // As before v0.24.0 when there is nothing to ask.
+  expect(Object.keys(first)).toEqual(['id','title','currency','total_eur','paid_by','owes_eur','url']);
+  const second=await add('Pizzeria',{paid_by:'Beta'});
+  expect(second.possible_duplicates).toEqual([{id:first.id,title:'Dinner',date:'2026-07-02',total_eur:40,paid_by:'Alpha'}]);
+  expect(second.possible_duplicates_note).toMatch(/Ask the user/);
+  expect(await edit({id:first.id,title:'Supper'})).toMatchObject({title:'Supper',version:2,total:4000,possible_duplicates:[{id:second.id,title:'Pizzeria',paid_by:'Beta'}]});
+  expect(Object.keys(await edit({id:first.id,date:'2026-07-09'})).filter(k=>k.startsWith('possible'))).toEqual([]);
+  const pounds=await add('Ferry',{amount_eur:undefined,amount_gbp:10,category:'transport'});
+  expect((await add('Boat',{amount_eur:undefined,amount_gbp:10,category:'transport'})).possible_duplicates).toEqual([{id:pounds.id,title:'Ferry',date:'2026-07-02',total_eur:11.7,paid_gbp:10,paid_by:'Alpha'}]);
+  for(let i=0;i<6;i++)await add(`Dinner ${i}`,{amount_eur:7});
+  expect((await add('Dinner',{amount_eur:7})).possible_duplicates).toHaveLength(5);
+  expect((await stored()).expenses.every((e:any)=>e.status==='posted')).toBe(true);await client.close();
+ });
+ it('is remembered as another payment when the user says so',async()=>{
+  const {client,id,add,edit,stored}=await start(),first=await add('Coffee');
+  const before=JSON.parse(await raw(client,'get_trip',{trip_id:id}));
+  const second=await add('Coffee',{not_duplicate_of:[first.id,'unknown']});expect(second.possible_duplicates).toBeUndefined();
+  const third=await add('Coffee',{not_duplicate_of:['unknown']});expect(third.possible_duplicates).toHaveLength(2);
+  expect((await edit({id:third.id},{not_duplicate_of:[first.id]})).possible_duplicates).toMatchObject([{id:second.id}]);
+  expect((await stored()).notDuplicates).toHaveLength(2);
+  const after=await raw(client,'get_trip',{trip_id:id});expect(after).not.toMatch(/notDuplicates|2026-07-02 4000/);expect(Object.keys(JSON.parse(after).trip)).toEqual(Object.keys(before.trip));
+  await expect(call(client,'save_item',{trip_id:id,entity:'event',item:{title:'Walk',date:'2026-07-03',kind:'activity',participants:[]},not_duplicate_of:[first.id]})).rejects.toThrow(/expenses only/);
+  await client.close();
+ });
+});

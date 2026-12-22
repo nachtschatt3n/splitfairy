@@ -68,7 +68,10 @@ test('a stay in German keeps the booking title someone else saved in English',as
  const sheet=page.getByRole('dialog',{name:'Casa bearbeiten'});
  await expect(sheet).toContainText('1,5 MB · hinzugefügt von Ben');await expect(sheet.getByLabel('Buchungskosten (optional) · EUR')).toHaveValue('180,00');await fits(page);
  const cost=async()=>{const before=sent.length;await sheet.getByRole('button',{name:'Änderungen speichern'}).click();await expect.poll(()=>sent.length).toBe(before+1);return sent.at(-1).value.bookingExpense;};
- expect(await cost()).toMatchObject({title:'Stay: Casa',total:18000});
+ // Saved without a change, the stay leaves its cost alone. With another amount, the cost keeps its title.
+ expect(await cost()).toBeUndefined();
+ await page.getByRole('button',{name:'Casa bearbeiten'}).first().click();await sheet.getByLabel('Buchungskosten (optional) · EUR').fill('190');
+ expect(await cost()).toMatchObject({title:'Stay: Casa',total:19000});
  await page.getByRole('button',{name:'Casa bearbeiten'}).first().click();await sheet.getByLabel('Name',{exact:true}).fill('Casa Azul');
  expect((await cost()).title).toBe('Unterkunft: Casa Azul');
 });

@@ -23,6 +23,15 @@ export const t=messages({
  retry:'Retry unchanged',
  confirmDiscard:'Discard this change permanently?',
  discard:'Discard my local change',
+ // An answer about two expenses that may be one payment.
+ answer:{
+  refused:'Your answer about two similar expenses was not saved',
+  said:{both:'You said: two payments, keep both.',one:'You said: one payment, keep only one.',merge:'You said: one payment, merge them.'},
+  about:'The two expenses',keep:'To keep',voided:'To void',
+  named:(title:string,date:string,amount:string)=>`${title} · ${date} · ${amount}`,gone:'An expense that is not in this trip',
+  again:'Nothing was changed. If it is still unclear, the question is under Spend again.',
+  confirmDiscard:'Discard this answer?',discard:'Discard my answer',
+ },
  // Comparing with the server.
  lost:{
   stay:'Its photos and files do not come back with it.',
@@ -163,6 +172,14 @@ export const t=messages({
  retry:'Unverändert noch einmal senden',
  confirmDiscard:'Diese Änderung endgültig verwerfen?',
  discard:'Meine Änderung verwerfen',
+ answer:{
+  refused:'Deine Antwort zu zwei ähnlichen Ausgaben wurde nicht gespeichert',
+  said:{both:'Du hast geantwortet: zwei Zahlungen, beide behalten.',one:'Du hast geantwortet: eine Zahlung, nur eine behalten.',merge:'Du hast geantwortet: eine Zahlung, zusammenführen.'},
+  about:'Die beiden Ausgaben',keep:'Soll bleiben',voided:'Soll storniert werden',
+  named:(title,date,amount)=>`${title} · ${date} · ${amount}`,gone:'Eine Ausgabe, die es in dieser Reise nicht gibt',
+  again:'Es wurde nichts geändert. Wenn es noch offen ist, steht die Frage wieder unter „Ausgaben“.',
+  confirmDiscard:'Diese Antwort verwerfen?',discard:'Meine Antwort verwerfen',
+ },
  lost:{
   stay:'Fotos und Dateien kommen nicht mit zurück.',
   event:'Fotos kommen nicht zurück, und Artikel auf der Einkaufsliste werden nicht wieder verknüpft.',

@@ -6,6 +6,9 @@ const DID:Record<string,(what:string)=>string>={add:x=>`hat ${x} hinzugefügt`,s
 const NOUNS:Record<string,string>={family:'a family',person:'a person',event:'a plan',shopping:'a shopping item',gear:'a packing item',transport:'a car or flight',photo:'a photo',stay:'a stay',leg:'a travel leg',expense:'an expense',payment:'a repayment',trip:'the trip',receipt:'a receipt'};
 const VERBS:Record<string,string>={add:'added',save:'updated',delete:'removed',retry:'retried',manual:'opened for manual review',dismiss:'discarded'};
 
+/** An answer about two expenses that looked like one payment. It has words of its own in both languages. */
+const ANSWERED:Record<string,[en:string,de:string]>={'keep expense':['said that two similar expenses are two payments','hat gesagt, dass zwei ähnliche Ausgaben zwei Zahlungen sind'],'void expense':['voided an expense that was entered twice','hat eine zweimal eingetragene Ausgabe storniert'],'merge expense':['merged two expenses that were one payment','hat zwei Ausgaben zusammengeführt, die eine Zahlung waren']};
+
 /** The texts of ui.tsx: start-up, navigation, Today, Balances, scanning and the notes at the top. */
 export const t=messages({
  gathering:'Gathering your trip…',
@@ -15,7 +18,7 @@ export const t=messages({
  signOutUnsynced:(n:number)=>`${n} unsynced ${plural.en(n,'change','changes')} on this device will be lost. Sign out anyway?`,
  signOutOffline:'Reconnect to sign out safely.',
  /** What someone did, after their name. */
- activity:(description:string)=>{const [action,entity]=description.split(' ');return `${VERBS[action]??action} ${NOUNS[entity]??entity}`;},
+ activity:(description:string)=>{if(Object.hasOwn(ANSWERED,description))return ANSWERED[description][0];const [action,entity]=description.split(' ');return `${VERBS[action]??action} ${NOUNS[entity]??entity}`;},
  receiptNeedsAttention:'A receipt needs attention. Open People to review or retry it.',
  noAccess:'You no longer have access to this trip.',
  lastTripUnavailable:'Your last trip is unavailable.',
@@ -174,6 +177,7 @@ export const t=messages({
  signOutUnsynced:n=>`${n} nicht synchronisierte ${plural.de(n,'Änderung','Änderungen')} auf diesem Gerät ${plural.de(n,'geht','gehen')} verloren. Trotzdem abmelden?`,
  signOutOffline:'Zum sicheren Abmelden brauchst du eine Verbindung.',
  activity:description=>{
+  if(Object.hasOwn(ANSWERED,description))return ANSWERED[description][1];
   const photos=/^combined (\d+) receipt photos into one receipt$/.exec(description);if(photos)return `hat ${photos[1]} Fotos zu einem Beleg zusammengefügt`;
   const [action,entity,...more]=description.split(' ');return !more.length&&Object.hasOwn(DID,action)&&Object.hasOwn(WHAT,entity)?DID[action](WHAT[entity]):description;
  },

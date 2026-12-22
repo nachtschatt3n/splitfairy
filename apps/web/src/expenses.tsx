@@ -1,15 +1,16 @@
 import {errorText} from './i18n/errors.js';
-import {Fragment,useEffect,useState,type FormEvent} from 'react';
+import {Fragment,useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,Camera,Car,ChevronDown,Coins,Plus,ReceiptText,Sun,UtensilsCrossed} from 'lucide-react';
-import {convertParts,entryFields,entryOf,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertParts,entryFields,entryOf,type Expense,type ExpenseInput,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {readingOf,receiptDate} from './receipt-draft.js';
 import {ReceiptReview} from './receipt-review.js';
 import {PaidIn,usePaidIn} from './paid-in.js';
-import {AmountRead,Button,Empty,Sheet,type Save,cents,fmt,money,today,uid} from './common.js';
+import {AmountRead,Button,Empty,Sheet,type Resolve,type Save,cents,fmt,money,today,uid} from './common.js';
 import {ExpenseSheet,canChange} from './money.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,type SplitState} from './split.js';
 
+import {PairSheet,Question,SettledNote,TwiceCard,beside,useQuestion,type Leads,type Pair} from './twice.js';
 import {useExpenseSave} from './use-expense-save.js';
 import {t as common} from './i18n/common.js';
 import {t} from './i18n/expenses.js';
@@ -29,9 +30,9 @@ export function readContributions(fields:Record<string,string>,families:{id:stri
  return rows;
 }
 
-function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;forEvent?:string}){
+function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{trip:Trip;user:Pick<User,'id'>|null|undefined;save:Save;busy:boolean;onClose:()=>void;forEvent?:string}&Leads){
  // Started from a plan (e.g. a restaurant's bill): linked to it, named and dated after it.
- const {submit,saving,failure}=useExpenseSave(save,onClose);
+ const {id,stored,submit,saving,failure}=useExpenseSave(save,onClose,trip.expenses),form=useRef<HTMLFormElement>(null);
  const preset=trip.events.find(e=>e.id===forEvent);
  const [title,setTitle]=useState(preset?.title??''),[date,setDate]=useState(preset?.date??today()),[amount,setAmount]=useState(''),[payer,setPayer]=useState(trip.families[0]?.id??''),[eventId,setEventId]=useState(preset?.id??''),[category,setCategory]=useState<Expense['category']>('food');
  // Starts as an equal split between all families, shown as one line; the full options open on request.
@@ -40,8 +41,12 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  // The amounts typed here are in this currency; the expense itself is stored in trip cents.
  const paidIn=usePaidIn(trip),{currency:entryCurrency,foreign}=paidIn;
  const typed=(refund?-1:1)*(amount.trim()?cents(amount):0),total=paidIn.convert(typed);
- const create=async(e:FormEvent)=>{
-  e.preventDefault();setError('');
+ // What decides whether an expense like it is there already. Changing any of it closes the question.
+ const question=useQuestion(trip,user,[amount,refund,entryCurrency,paidIn.rate,date,category,eventId,multiPay?payAmounts:payer]);
+ /** The expense as typed, or nothing when something is missing, which the form then says. */
+ const read=():ExpenseInput|undefined=>{
+  setError('');
+  if(!title.trim()){setError(t.enterTitle);return;}
   const problem=paidIn.problem();
   if(problem){setError(problem);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError(t.enterAmountAndPayer);return;}
@@ -60,11 +65,14 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
   const converted=foreign?convertParts(contributions.map(p=>p.amount),paidIn.rate,total):contributions.map(p=>p.amount);
   const payers=contributions.map((p,i)=>({familyId:p.familyId,amount:converted[i]}));
   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError(t.paidMustBeTotal);return;}
-  await submit({id:uid(),title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
-   ...entryFields(paidIn.entry(typed))});
+  return {id,title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
+   ...entryFields(paidIn.entry(typed))};
  };
+ const create=(e:FormEvent)=>{e.preventDefault();const expense=read();if(expense&&(stored||!question.ask(expense)))void submit(expense);};
+ // These buttons do not submit the form, so they check it as submitting does.
+ const answer=(how:Parameters<typeof submit>[1])=>{const expense=form.current?.reportValidity()?read():undefined;if(expense)void submit(expense,how);};
  return <Sheet title={t.addTitle} eyebrow={t.spend} onClose={onClose}>
-  <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
+  <form className="form-stack expense-form" id="quick-expense" ref={form} onSubmit={create}>
    <label className="amount-field">{t.amountIn(entryCurrency)}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(0)} autoFocus required/></span></label>
    <AmountRead value={amount} currency={entryCurrency}/>
    <PaidIn value={paidIn} typed={typed}/>
@@ -84,13 +92,14 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
     {multiPay&&trip.families.map(f=><Fragment key={f.id}><label>{t.familyPaidIn(f.name,entryCurrency)}<input inputMode="decimal" value={payAmounts[f.id]??''} onChange={e=>setPayAmounts({...payAmounts,[f.id]:e.target.value})} placeholder={money(0)}/></label><AmountRead value={payAmounts[f.id]??''} currency={entryCurrency}/></Fragment>)}
    </details>
    {(error||failure)&&<p className="form-error" role="alert">{error||failure}</p>}
-   <Button type="submit" disabled={saving||busy||!trip.families.length||!trip.people.length}><Plus size={17}/> {t.saveExpense}</Button>
+   {question.matches.length?<Question trip={trip} question={question} kind="expense" busy={saving||busy} onTwo={shown=>answer({notDuplicateOf:beside(shown)})} onOne={first=>answer({then:id=>onCompare([first.id,id])})} onShow={first=>{onClose();onOpen(first.id);}}/>
+    :<Button type="submit" disabled={saving||busy||!trip.families.length||!trip.people.length}><Plus size={17}/> {t.saveExpense}</Button>}
   </form>
  </Sheet>;
 }
 
 /** Spend: a summary, receipts waiting for a look, and every expense by day. Adding opens a sheet. */
-export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,busy,addRequested=null,onAddHandled}:{trip:Trip;user:User|null|undefined;role:string;save:Save;onScan:()=>void;onReceiptAction:(id:string,action:'retry'|'manual'|'dismiss')=>void;onCombine?:(ids:string[])=>Promise<boolean>;busy:boolean;addRequested?:{eventId?:string}|null;onAddHandled?:()=>void}){
+export function Expenses({trip,user,role,save,resolve,onScan,onReceiptAction,onCombine,busy,addRequested=null,onAddHandled}:{trip:Trip;user:Pick<User,'id'>|null|undefined;role:string;save:Save;resolve:Resolve;onScan:()=>void;onReceiptAction:(id:string,action:'retry'|'manual'|'dismiss')=>void;onCombine?:(ids:string[])=>Promise<boolean>;busy:boolean;addRequested?:{eventId?:string}|null;onAddHandled?:()=>void}){
  // Photos of one long receipt that were uploaded as separate receipts can be combined, in the order they are picked.
  const [combining,setCombining]=useState<string[]|null>(null);
  const [openExpense,setOpenExpense]=useState<string|null>(null),[showVoid,setShowVoid]=useState(false),[adding,setAdding]=useState<false|{eventId?:string}>(false),[filter,setFilter]=useState<Expense['category']|'all'>('all');
@@ -98,7 +107,14 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
  // "Add new → Add an expense" opens the form once.
  useEffect(()=>{if(addRequested){setAdding(addRequested);onAddHandled?.();}},[addRequested]);
  const writable=(role==='organizer'||role==='member')&&!trip.archived;
- useEffect(()=>{if(!writable){setAdding(false);setReview(null);setCombining(null);}},[writable]);
+ // Two expenses that are being compared, and whether that ended because there was nothing left to answer.
+ const [pair,setPair]=useState<Pair|null>(null),[settled,setSettled]=useState(false),list=useRef<HTMLHeadingElement>(null);
+ const compare=(next:Pair)=>{setSettled(false);setPair(next);};
+ const leads:Leads={onCompare:compare,onOpen:setOpenExpense};
+ useEffect(()=>{if(!writable){setAdding(false);setReview(null);setCombining(null);setPair(null);}},[writable]);
+ // The row that opened the comparison is gone once it is answered: the keyboard goes on at the list.
+ const compared=useRef(false);
+ useEffect(()=>{if(compared.current&&!pair&&(!document.activeElement||document.activeElement===document.body))list.current?.focus({preventScroll:true});compared.current=!!pair;},[pair]);
 
  const receipt=trip.receipts.find(r=>r.id===review);
  const posted=trip.expenses.filter(e=>e.status==='posted');
@@ -132,12 +148,14 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
    </div>}
    {(!trip.families.length||!trip.people.length)&&<p className="helper">{t.addPeopleFirst}</p>}
   </section>
+  <div role="status" className="twice-settled">{settled&&<SettledNote onDismiss={()=>setSettled(false)}/>}</div>
+  <TwiceCard trip={trip} me={user} role={role} onOpen={compare}/>
   {waiting.length>0&&<section className="card review-section inbox-first" aria-label={t.inbox}><div className="card-head"><div><span className="eyebrow">{t.inboxEyebrow}</span><h2>{t.inbox}</h2></div>{writable&&onCombine&&waiting.filter(r=>r.status!=='processing').length>1&&(combining?<button type="button" className="text-button" onClick={()=>setCombining(null)}>{common.cancel}</button>:<button type="button" className="text-button" onClick={()=>setCombining([])}>{t.combinePhotos}</button>)}</div>
   {writable&&combining&&<p className="helper">{t.combineHow}</p>}
   {waiting.map(r=><div className={`receipt-row${combining?.includes(r.id)?' picked':''}`} key={r.id}>{writable&&combining&&r.status!=='processing'?<label className="combine-pick"><input type="checkbox" aria-label={t.combineOne(r.merchant)} checked={combining.includes(r.id)} onChange={()=>setCombining(c=>c!.includes(r.id)?c!.filter(x=>x!==r.id):[...c!,r.id])}/>{combining.includes(r.id)&&<b>{combining.indexOf(r.id)+1}</b>}</label>:null}<img className="receipt-thumb" src={`/api/v1/trips/${trip.id}/receipts/${r.id}/image`} alt="" loading="lazy"/><span className="receipt-text"><strong>{r.merchant||t.receiptPhoto}</strong><small>{(r.pages??1)>1?`${t.photos(r.pages!)} · `:''}{r.status==='review'?`${t.items(r.items.length)} · ${r.total===null?t.totalMissing:formatCurrency(r.total,r.currency)}${r.currency?'':` (${t.currencyUnclear})`} · ${t.ready}`:r.status==='failed'?t.couldNotRead(r.error?errorText(r.error):''):r.status==='processing'?t.reading:t.waiting}</small></span><span className="receipt-actions-row" hidden={!!combining}>{writable&&r.status==='review'&&<Button kind="secondary" onClick={()=>setReview(r.id)}>{t.review}</Button>}{writable&&r.status==='failed'&&<><Button kind="secondary" disabled={busy} onClick={()=>{setReview(r.id);onReceiptAction(r.id,'manual');}}>{t.editManually}</Button><Button kind="ghost" disabled={busy} onClick={()=>onReceiptAction(r.id,'retry')}>{t.retry}</Button><Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmDiscard))onReceiptAction(r.id,'dismiss');}}>{t.discard}</Button></>}{(r.status==='queued'||r.status==='processing')&&<span className={`pill ${r.status}`}>{t.status[r.status]}</span>}</span></div>)}
   {writable&&combining&&<Button disabled={busy||combining.length<2} onClick={async()=>{if(await onCombine!(combining))setCombining(null);}}>{combining.length<2?t.combinePick:t.combine(combining.length)}</Button>}</section>}
   <section className="card expense-list">
-   <div className="card-head"><div><span className="eyebrow">{t.listEyebrow}</span><h2>{t.list}</h2></div></div>
+   <div className="card-head"><div><span className="eyebrow">{t.listEyebrow}</span><h2 ref={list} tabIndex={-1}>{t.list}</h2></div></div>
    {trip.expenses.length>0&&<div className="filter-chips" role="group" aria-label={t.showCategory}>{(['all',...CATEGORIES.map(([c])=>c)] as const).map(c=><button key={c} type="button" className={filter===c?'on':''} aria-pressed={filter===c} onClick={()=>setFilter(c)}>{c==='all'?t.all:t.categories[c]}</button>)}</div>}
    {days.map(d=>{const list=shown.filter(e=>e.date===d),sum=list.filter(e=>e.status==='posted').reduce((n,e)=>n+e.total,0);
     return <div className="expense-day" key={d}><h3 className="day-head"><span>{d?fmt(d):t.dateMissing}</span><span>{formatCurrency(sum,trip.currency)}</span></h3>
@@ -154,8 +172,9 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
    {!shown.length&&(trip.expenses.length?<p className="helper">{t.noneInCategory}</p>:<Empty icon={<ReceiptText/>} heading={t.emptyTitle} body={t.empty} action={writable&&<Button kind="secondary" onClick={()=>setAdding({})} disabled={!trip.people.length}><Plus size={17}/> {t.add}</Button>}/>)}
    {voided.length>0&&<button type="button" className="text-button" onClick={()=>setShowVoid(v=>!v)}>{showVoid?t.hideVoided:t.showVoided(voided.length)}</button>}
   </section>
-  {writable&&adding&&<ExpenseForm trip={trip} save={save} busy={busy} forEvent={adding.eventId} onClose={()=>setAdding(false)}/>}
-  {(()=>{const e=trip.expenses.find(x=>x.id===openExpense);return e?<ExpenseSheet key={e.id} trip={trip} expense={e} editable={writable&&canChange(trip,user,role,e)} save={save} busy={busy} onClose={()=>setOpenExpense(null)}/>:null;})()}
-  {writable&&receipt&&receipt.status==='review'&&<ReceiptReview key={receipt.id} trip={trip} receipt={receipt} today={today()} busy={busy} onClose={()=>setReview(null)} onDismiss={()=>{setReview(null);onReceiptAction(receipt.id,'dismiss');}} save={save}/>}
+  {writable&&adding&&<ExpenseForm trip={trip} user={user} {...leads} save={save} busy={busy} forEvent={adding.eventId} onClose={()=>setAdding(false)}/>}
+  {(()=>{const e=trip.expenses.find(x=>x.id===openExpense);return e?<ExpenseSheet key={e.id} trip={trip} user={user} {...leads} expense={e} editable={writable&&canChange(trip,user,role,e)} save={save} busy={busy} onClose={()=>setOpenExpense(null)}/>:null;})()}
+  {writable&&receipt&&receipt.status==='review'&&<ReceiptReview key={receipt.id} trip={trip} user={user} {...leads} receipt={receipt} today={today()} busy={busy} onClose={()=>setReview(null)} onDismiss={()=>{setReview(null);onReceiptAction(receipt.id,'dismiss');}} save={save}/>}
+  {writable&&pair&&<PairSheet key={pair.join(' ')} trip={trip} pair={pair} me={user} role={role} busy={busy} resolve={resolve} onClose={()=>setPair(null)} onSettled={()=>{setPair(null);setSettled(true);}}/>}
  </>;
 }

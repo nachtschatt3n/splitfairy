@@ -15,11 +15,12 @@ async function owes(page:Page,title:string,expected:Record<string,string>){
  for(const [family,amount] of Object.entries(expected))await expect(sheet(page).locator('.detail-row',{hasText:family})).toContainText(amount);
  await sheet(page).getByRole('button',{name:'Close'}).click();await closed(page);
 }
-async function add(page:Page,title:string,amount:string,choose:(f:ReturnType<Page['locator']>)=>Promise<void>){
+async function add(page:Page,title:string,amount:string,choose:(f:ReturnType<Page['locator']>)=>Promise<void>,like?:string){
  await openExpenseForm(page);
  await form(page).getByLabel('What was it?').fill(title);await form(page).getByLabel('Amount in EUR').fill(amount);
  await choose(form(page));
  await form(page).getByRole('button',{name:'Save expense'}).click();
+ if(like){const question=page.getByRole('region',{name:'One payment or two?'});await expect(question.getByRole('listitem')).toContainText(like);await question.getByRole('button',{name:'Two payments: save'}).click();}
  await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(page.getByRole('button',{name:`Open ${title}`})).toBeVisible();
 }
@@ -77,7 +78,8 @@ test('every split option records the right amounts and can be edited in the same
   await mode(f,'Adjustments');
   await row(f,'Theo').getByRole('textbox').fill('4');
   await expect(row(f,'Theo')).toContainText('€6.00');await expect(row(f,'Clara')).toContainText('€2.00');
- });
+ // As much as the ice cream, on the same day and from the same family.
+ },'Ice cream');
  await owes(page,'Wine',{Linden:'€4.00',Rowan:'€6.00'});
 
  await add(page,'Parking',"9",async f=>{await expect(f.locator('.split-summary')).toContainText('2 families · €4.50 each');});

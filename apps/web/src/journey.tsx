@@ -15,7 +15,7 @@ import {t} from './i18n/journey.js';
 import {bothOf} from './i18n/messages.js';
 import {t as common} from './i18n/common.js';
 import {t as packing} from './i18n/packing.js';
-import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
+import {SplitEditor,compileSplit,initialSplit,restates,type SplitState} from './split.js';
 
 export const tripDays=(trip:Trip)=>!trip.start||!trip.end?[]:Array.from({length:Math.min(366,Math.max(1,Math.round((new Date(`${trip.end}T12:00:00`).getTime()-new Date(`${trip.start}T12:00:00`).getTime())/86400000)+1))},(_,i)=>{const d=new Date(`${trip.start}T12:00:00`);d.setDate(d.getDate()+i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
 const nightsBetween=(from:string,to:string)=>Math.max(0,Math.round((new Date(`${to}T12:00:00`).getTime()-new Date(`${from}T12:00:00`).getTime())/86400000));
@@ -61,8 +61,12 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  // So is one paid in another currency: a rate can be typed here for a new amount, but the recorded one
- // belongs to the expense, and rebuilding it here would lose what was paid.
- const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!entryOf(linked));
+ // belongs to the expense, and rebuilding it here would lose what was paid. Nor is one with a receipt,
+ // whose items keep their split, or one that was entered as something else before it became the cost.
+ // Nor one that is shared by others than the people staying: it was typed under Spend, and rebuilding it from the
+ // guests would move balances.
+ const [simple]=useState(()=>!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!entryOf(linked)&&!linked.receiptIds.length&&linked.category==='stay'
+  &&restates(trip,trip.people.filter(p=>staying.includes(p.id)),linked.lines[0].splits[0])));
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
  const [cost,setCost]=useState(linked?money(linked.total):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
@@ -70,6 +74,8 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const paid=linked&&entryOf(linked);
  // The booking is split among the people staying; by their trip shares unless changed.
  const [split,setSplit]=useState<SplitState>(()=>initialSplit(trip,guestPeople,simple?linked?.lines[0]?.splits[0]:null,'shares'));
+ // The cost is only sent if something it depends on was changed here, and keeps what was not.
+ const shared=JSON.stringify([cost,staying,split,paidIn.currency,paidIn.rateText]),[opened]=useState(shared);
  const toggle=(id:string)=>{
   const adding=!staying.includes(id),person=trip.people.find(p=>p.id===id);
   setStaying(list=>adding?[...list,id]:list.filter(x=>x!==id));
@@ -85,7 +91,8 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   if(schedule.some(r=>r.arriveDate&&r.departDate&&r.departDate<r.arriveDate)){setError(t.departsTooEarly);return;}
   let expenseId=linked?.id??null;
   let bookingExpense:ExpenseInput|undefined;
-  if(simple&&mayEdit){
+  const renamed=name.trim()!==originalStay?.name,moved=from!==originalStay?.from,sameShares=!!linked&&shared===opened;
+  if(simple&&mayEdit&&!(sameShares&&payer===linked.payers[0].familyId&&!renamed&&!moved)){
    if(cost.trim()){
     const problem=paidIn.problem();if(problem){setError(problem);return;}
     if(!Number.isSafeInteger(total)||total<=0){setError(t.badCost);return;}
@@ -94,7 +101,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     const compiled=compileSplit(split,guestPeople,total,trip);if('error' in compiled){setError(compiled.error);return;}
     // The booking is a normal Stay expense, split among the people staying.
     const id=ids.cost;
-    bookingExpense={id,title:stayTitle(name.trim(),linked?.title),date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0,...entryFields(paidIn.entry(typed))};
+    bookingExpense={id,title:linked&&!renamed?linked.title:stayTitle(name.trim(),linked?.title),date:linked&&!moved?linked.date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:linked&&!renamed?linked.lines[0].label:name.trim(),amount:total,splits:sameShares?linked.lines[0].splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0,...entryFields(paidIn.entry(typed))};
     builtLike(bookingExpense,linked);
     expenseId=id;
    }else if(linked){

@@ -73,7 +73,7 @@ describe('checking a receipt in German',()=>{
 it('shows spending, repayments and unknown payers as sentences',()=>{
  const full={...trip,foreignRate:undefined,expenses:[expense([split({mode:'equal',weights:each('m')})]),expense([split({eventId:'e'})],{id:'y',title:'Kino',payers:[{familyId:'U',amount:500},{familyId:'W',amount:500}]}),expense([split({eventId:'e'})],{id:'z',title:'Eis',payers:[{familyId:'weg',amount:1000}],status:'void'})],
   payments:[{id:'p',from:'U',to:'weg',amount:50,date:'2026-10-03',authorId:'u',version:1}],receipts:[{...receipt,status:'failed',error:'Extraction failed. Retry or enter the receipt manually.'},{...receipt,id:'r2',items:[{label:'Brot',amount:1000}]}]} as Trip;
- const none=()=>{},html=shown(renderToStaticMarkup(createElement(Expenses,{trip:full,user:{id:'u'} as any,role:'organizer',save:none as any,onScan:none,onReceiptAction:none,busy:false})));
+ const none=()=>{},html=shown(renderToStaticMarkup(createElement(Expenses,{trip:full,user:{id:'u'} as any,role:'organizer',save:none as any,resolve:none as any,onScan:none,onReceiptAction:none,busy:false})));
  expect(html).toContain('20,00 €|2 Ausgaben · etwa 6,67 € pro Person · 10,00 € in Belegen zum Prüfen|');
  expect(html).toContain('Ulme hat bezahlt · gleichmäßig · 1 Person');expect(html).toContain('2 Familien haben bezahlt · für Pasta');
  expect(html).toMatch(/Nicht lesbar \(Der Beleg konnte nicht gelesen werden/);expect(html).toContain('1 Position · 10,00 € · bereit zum Prüfen');

@@ -11,9 +11,10 @@ import {formatCurrency} from './currency.js';
 import {rateExample,rateField} from './paid-in.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
-import {convertCents,entryCurrencies,entryFields,entryOf,money as validCents,rate,tripRate,type Currency,type Expense,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,entryFields,entryOf,money as validCents,rate,tripRate,type Currency,type Expense,type ExpenseInput,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {WiseMark} from './wise.js';
-import {Button,Sheet,cents,fmt,list,money,today,uid,type Remove,type Save} from './common.js';
+import {Button,Sheet,cents,fmt,list,money,today,uid,type Remove,type Save,type SaveOptions} from './common.js';
 
 const CATEGORIES:Expense['category'][]=['food','activity','transport','stay','other'];
 const familyName=(trip:Trip,id:string)=>trip.families.find(f=>f.id===id)?.name??common.removedFamily;
@@ -25,12 +26,13 @@ export function readEntry(tripCurrency:Currency,entryCurrency:PaidCurrency,rateT
  const value=Number(rateText.replace(',','.'));
  return Number.isFinite(value)&&value>0&&rate.safeParse(value).success?{currency:entryCurrency,rate:value}:'invalid';
 }
-export const canChange=(trip:Trip,user:User|null|undefined,role:string,item:{authorId:string})=>!trip.archived&&role!=='viewer'&&(role==='organizer'||(!!user&&item.authorId===user.id));
+/** Whoever added it or an organizer. What is only queued on this device has no author yet: it is the user's own. */
+export const canChange=(trip:Trip,user:Pick<User,'id'>|null|undefined,role:string,item:{authorId?:string})=>!trip.archived&&role!=='viewer'&&(role==='organizer'||(!!user&&(item.authorId??user.id)===user.id));
 
 /** A single-line, single-split expense (not from a receipt) can be edited completely, split options included; anything richer keeps its split. */
 function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].splits.length===1?e.lines[0].splits[0]:null;return split&&!e.receiptIds.length?split:null;}
 
-export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{trip:Trip;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}){
+export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClose,onCompare,onOpen}:{trip:Trip;user:Pick<User,'id'>|null|undefined;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}&Leads){
  const [editing,setEditing]=useState(false),[opened,setOpened]=useState(latest);
  // An edit is checked against the expense as it was opened, not against a newer one this form never showed.
  const expense=editing?opened:latest;
@@ -132,22 +134,30 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
  // Who in each family owes what (family-level amounts, e.g. "by family", have no person).
  const perPerson=trip.people.map(p=>({name:p.name,familyId:p.familyId,amount:(expense.allocations??[]).filter(a=>a.personId===p.id).reduce((n,a)=>n+a.amount,0)})).filter(p=>p.amount);
  const shares=trip.families.map(f=>({id:f.id,amount:shareOf(expense,f.id)})).filter(s=>s.amount);
- const submit=async(e:FormEvent)=>{
-  e.preventDefault();
+ /** The expense as edited, or nothing while the form says what is wrong. */
+ const read=():ExpenseInput|undefined=>{
   if(!editable||!candidate||'error' in candidate)return;
   const {allocations:_a,authorId:_b,entryCurrency:_c,entryRate:_d,entryTotal:_e,paid,...value}=expense,fields=entryFields(entry?{...entry,total:candidate.entryTotal}:undefined);
-  await persist({...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
+  return {...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
    total:candidate.total,payers:candidate.payers,lines:candidate.lines,
    // Left out, the server would take the recorded one as still true. Null says it no longer is.
-   ...(paid?{paid:null}:{}),...fields});
+   ...(paid?{paid:null}:{}),...fields};
  };
- const persist=async(value:unknown)=>{
+ const question=useQuestion(trip,user,editing?[amount,entryCurrency,rateText,date,category,eventId,editPayers?contributions:payer]:[expense.version]);
+ const submit=(e:FormEvent)=>{e.preventDefault();const value=read();if(value&&!question.ask(value,expense))void persist(value);};
+ const persist=async(value:unknown,{then,...options}:Pick<SaveOptions,'notDuplicateOf'>&{then?:()=>void}={})=>{
   if(!editable)return;
   setFailure('');
-  try{await save('expense',value,expense,{requireSuccess:true});onClose();}
+  try{const saved=await save('expense',value,expense,{requireSuccess:true,...options});onClose();if(saved)then?.();}
   catch(error){setFailure(errorText(error,t.couldNotSave));}
  };
- const setStatus=async(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;await persist({...value,status});};
+ const withStatus=(status:Expense['status'])=>{const {allocations:_a,authorId:_b,...value}=expense;return {...value,status};};
+ const restore=()=>{const value=withStatus('posted');if(!question.ask(value))void persist(value);};
+ /** The question, in the edit form and when a voided expense is restored. */
+ const asking=(value:()=>ExpenseInput|undefined,kind:'expense'|'restore')=>{
+  const answer=(how:Parameters<typeof persist>[1])=>{const now=value();if(now)void persist(now,how);};
+  return <Question trip={trip} question={question} kind={kind} busy={busy} onTwo={shown=>answer({notDuplicateOf:beside(shown)})} onOne={first=>answer({then:()=>onCompare([first.id,expense.id])})} onShow={first=>{onClose();onOpen(first.id);}}/>;
+ };
  return <Sheet title={expense.title} eyebrow={expense.status==='void'?t.voidedExpense:t.expense} onClose={onClose}>
   {failure&&<p role="alert">{failure}</p>}
   {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">{t.missingShares}</p>}
@@ -158,10 +168,11 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
    {expense.lines.length>1&&<div className="detail-block"><h3>{t.items}</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s,true)).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>{t.whoPays}</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
    {expense.version>1&&<RevisionHistory key={JSON.stringify([trip.id,expense.id,expense.version])} trip={trip} expenseId={expense.id}/>}
+   {expense.status==='void'&&asking(()=>withStatus('posted'),'restore')}
    {editable?<div className="sheet-actions">
     {expense.status!=='void'&&<Button onClick={startEdit}><Pencil size={16}/> {common.edit}</Button>}
-    {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmVoid(expense.title)))void setStatus('void');}}>{t.void}</Button>
-     :<Button disabled={busy} onClick={()=>void setStatus('posted')}><RotateCcw size={16}/> {t.restore}</Button>}
+    {expense.status!=='void'?<Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmVoid(expense.title)))void persist(withStatus('void'));}}>{t.void}</Button>
+     :!question.matches.length&&<Button disabled={busy} onClick={restore}><RotateCcw size={16}/> {t.restore}</Button>}
    </div>:<p className="helper">{t.onlyAuthor}</p>}
   </div>:<form className="form-stack" onSubmit={submit}>
    <label>{spend.whatWasIt}<input value={title} onChange={e=>setTitle(e.target.value)} required/></label>
@@ -185,7 +196,7 @@ export function ExpenseSheet({trip,expense:latest,editable,save,busy,onClose}:{t
    {!split&&<p className="helper">{expense.receiptIds.length?(stated&&!takes(stated.currency)?t.receiptNoRate(stated.currency):t.receiptItems):t.severalItems}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
-   <Button type="submit" disabled={busy||!candidate||'error' in candidate}>{common.saveChanges} <ArrowRight size={17}/></Button>
+   {question.matches.length?asking(read,'expense'):<Button type="submit" disabled={busy||!candidate||'error' in candidate}>{common.saveChanges} <ArrowRight size={17}/></Button>}
    <Button kind="ghost" onClick={()=>setEditing(false)}>{common.cancel}</Button>
   </form>}
  </Sheet>;

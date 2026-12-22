@@ -108,6 +108,14 @@ export function compileSplit(state:SplitState,people:Person[],total:number,trip:
  }
 }
 
+/** Whether the editor, opened on this split for these people and left alone, gives the same split again. */
+export function restates(trip:Trip,people:Person[],split:Split):boolean{
+ const again=compileSplit(initialSplit(trip,people,split,'shares'),people,split.amount,trip);
+ const parts=({weights,fixed,personFixed}:Pick<Split,'weights'|'fixed'|'personFixed'>)=>JSON.stringify([
+  weights.filter(w=>w.weight).map(w=>`${w.id} ${w.weight}`).sort(),fixed.filter(f=>f.amount).map(f=>`${f.familyId} ${f.amount}`).sort(),(personFixed??[]).filter(f=>f.amount).map(f=>`${f.personId} ${f.amount}`).sort()]);
+ return !('error' in again)&&parts(again)===parts(split);
+}
+
 /** What each person (or family) ends up owing, for the preview; empty while the input is incomplete. */
 function preview(trip:Trip,compiled:CompiledSplit|{error:string},total:number){
  if('error' in compiled||!total)return {people:{} as Record<string,number>,families:{} as Record<string,number>};

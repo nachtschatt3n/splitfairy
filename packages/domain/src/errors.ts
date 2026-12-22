@@ -106,6 +106,8 @@ export const ERRORS={
  LINES_MISMATCH:'Receipt lines do not match total',
  ITEM_SPLIT_MISMATCH:'Item split does not match item',
  RECEIPT_LINK_FIXED:'Receipts cannot be moved between expenses',
+ EXPENSE_RECEIPTS_LIMIT:({max}:{max:number})=>`An expense can have at most ${max} receipts`,
+ DUPLICATE_CHANGED:'One of the two expenses changed, or someone has already answered. Look at them again.',
  RECEIPT_NOT_READY:'Receipt is not ready for review',
  HISTORY_SPLIT:'Historical split cannot be verified',
  HISTORY_ALLOCATIONS:'Invalid historical allocations',

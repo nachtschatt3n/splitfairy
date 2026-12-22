@@ -3,11 +3,12 @@ import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
+import {answered,rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 import {CodedError,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {isLanguage,type Language} from '../../../packages/domain/src/language.js';
-import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRate,ROLES,CURRENCIES,rate as rateSchema,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRate,ROLES,CURRENCIES,rate as rateSchema,MAX_EXPENSE_RECEIPTS,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=409;}
 export class AccessError extends CodedError<'ACCESS_DENIED'>{statusCode=403;constructor(){super('ACCESS_DENIED');}}
@@ -160,6 +161,9 @@ export class Store{
     WHERE trip_id=? AND expense_id=?) r LEFT JOIN users u ON u.id=r.changed_by
    WHERE r.size<=? ORDER BY r.version DESC`).all(tripId,expenseId,TRIP_LIMIT);
   return revisions.map(row=>({expense:JSON.parse(String(row.data)) as Expense,changedAt:row.changed_at,changedBy:row.name??'Former member'}));
+ }
+ private recordMutation(id:string,tripId:string,actor:User){
+  this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(id,tripId,actor.id,Date.now());
  }
  private recordRevision(tripId:string,expense:Expense,actor:User){
   this.db.prepare('INSERT INTO expense_revisions(trip_id,expense_id,version,data,changed_at,changed_by) VALUES(?,?,?,?,?,?)')
@@ -419,7 +423,8 @@ export class Store{
   this.db.prepare('DELETE FROM auth_throttle WHERE window_start<?').run(now-3600_000);
   this.db.prepare('DELETE FROM mutations WHERE created<? AND NOT EXISTS (SELECT 1 FROM repayment_mutations r WHERE r.id=mutations.id)').run(now-180*86400_000);
  }
- private prepareExpense(actor:User,role:Role,trip:Trip,value:unknown,old?:Expense):Expense{
+ /** `joining`: the expense takes over the receipts of another one that was just voided for it. */
+ private prepareExpense(actor:User,role:Role,trip:Trip,value:unknown,old?:Expense,joining=false):Expense{
   const tripId=trip.id;
   const e=expenseSchema.parse(value);
   if(old&&role!=='organizer'&&old.authorId!==actor.id)throw new AccessError();
@@ -480,7 +485,7 @@ export class Store{
   if(e.status==='posted'&&e.lines.every(l=>l.splits.every(s=>s.amount===0)))throw new InputError('AMOUNT_REQUIRED');
   if(e.lines.reduce((n,l)=>n+l.amount,0)!==e.total)throw new InputError('LINES_MISMATCH');
   for(const line of e.lines)if(line.splits.reduce((n,s)=>n+s.amount,0)!==line.amount)throw new InputError('ITEM_SPLIT_MISMATCH');
-  if(old&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('RECEIPT_LINK_FIXED');
+  if(old&&!joining&&JSON.stringify([...old.receiptIds].sort())!==JSON.stringify([...e.receiptIds].sort()))throw new InputError('RECEIPT_LINK_FIXED');
   for(const id of e.receiptIds){
    const receipt=trip.receipts.find(r=>r.id===id);
    const linkedHere=!!old&&receipt?.expenseId===e.id;
@@ -514,6 +519,32 @@ export class Store{
   if(old)this.recordRevision(tripId,old,actor);
   return {...recorded,allocations,authorId:old?.authorId??actor.id};
  }
+ /** Carries out an answer about two saved expenses (decision 016) and says what it did, or nothing if it was already
+  *  given. The client names the expenses and writes the notes of a merge; everything else is the server's own. */
+ private resolvePair(actor:User,role:Role,trip:Trip,command:Command):string|undefined{
+  const {answer,id,version}=command.pair!,value=command.value as Partial<Expense>|null,find=(key:unknown)=>trip.expenses.find(e=>e.id===key);
+  if(typeof value?.id!=='string'||!value.id)throw new InputError('ITEM_ID_REQUIRED');
+  const kept=find(value.id),other=find(id);
+  if(!kept||!other||kept===other)throw new ConflictError('DUPLICATE_CHANGED');
+  const mayEdit=(e:Expense)=>role==='organizer'||e.authorId===actor.id;
+  if(answer==='both'?!mayEdit(kept)&&!mayEdit(other):!mayEdit(other)||(answer==='merge'&&!mayEdit(kept)))throw new AccessError();
+  const posted=kept.status==='posted'&&other.status==='posted',done=answered(trip,kept,other);
+  if(posted&&done&&answer==='both')return;
+  if(!posted||done||kept.version!==command.expectedVersion||other.version!==version||!similar(trip,kept,other))throw new ConflictError('DUPLICATE_CHANGED');
+  if(answer==='both'){rememberBoth(trip,kept,other);return 'keep expense';}
+  const store=(e:Expense,next:Expense)=>{next.version=e.version+1;trip.expenses[trip.expenses.indexOf(e)]=next;};
+  store(other,this.prepareExpense(actor,role,trip,{...other,status:'void'},other));
+  if(answer==='merge'){
+   const receiptIds=[...new Set([...kept.receiptIds,...other.receiptIds])];
+   if(receiptIds.length>MAX_EXPENSE_RECEIPTS)throw new InputError('EXPENSE_RECEIPTS_LIMIT',{max:MAX_EXPENSE_RECEIPTS});
+   store(kept,this.prepareExpense(actor,role,trip,{...kept,notes:value.notes===undefined?kept.notes:value.notes,receiptIds},kept,true));
+  }
+  // Both described one payment, so what points to it follows. The links are private: nobody may learn that one moved,
+  // not even from a count (decision 014).
+  for(const stay of trip.stays??[])if(stay.expenseId===other.id){stay.expenseId=kept.id;stay.version++;}
+  this.db.prepare('UPDATE OR IGNORE wise_links SET expense_id=? WHERE trip_id=? AND expense_id=?').run(kept.id,trip.id,other.id);
+  return answer==='merge'?'merge expense':'void expense';
+ }
  mutate(actor:User,tripId:string,raw:Command):Trip{
   const command=commandSchema.parse(raw);const role=this.writeRole(actor,tripId);
   if(['family','person','trip'].includes(command.entity)&&role!=='organizer')throw new AccessError();
@@ -529,7 +560,12 @@ export class Store{
     this.db.exec('COMMIT');return trip;
    }
    if(trip.archived&&command.entity!=='trip')throw new InputError('TRIP_ARCHIVED');
-   if(command.entity==='trip'){
+   let description=`${command.action} ${command.entity}`;
+   if(command.action==='resolve'){
+    const did=this.resolvePair(actor,role,trip,command);
+    if(!did){this.recordMutation(command.mutationId,tripId,actor);this.db.exec('COMMIT');return trip;}
+    description=did;
+   }else if(command.entity==='trip'){
     if(command.expectedVersion!==trip.version)throw new ConflictError('ITEM_CHANGED');
     const v=command.value as Partial<Trip>;
     if(v?.currency!==undefined&&v.currency!==trip.currency)throw new InputError('TRIP_CURRENCY_FIXED');
@@ -618,9 +654,11 @@ export class Store{
         const cost=expenseSchema.parse(value.bookingExpense);
         const prior=trip.expenses.find(e=>e.id===cost.id);
         if((prior?.version??0)!==cost.version)throw new ConflictError('BOOKING_CHANGED');
-        if(cost.category!=='stay'||cost.receiptIds.length||cost.status==='draft'||
+        if(cost.category!=='stay'||(!prior&&cost.receiptIds.length)||cost.status==='draft'||
           (prior&&old?.expenseId!==prior.id)||
           (!prior&&old?.expenseId&&trip.expenses.some(e=>e.id===old.expenseId&&e.status==='posted'))||
+          // An app from before v0.24.0 rebuilds the split from the guests, whatever it was. With a receipt it never could.
+          (prior?.receiptIds.length&&cost.status==='posted'&&!sameExpenseSplit(prior,cost))||
           (cost.status==='posted'?parsed.expenseId!==cost.id:(!prior||parsed.expenseId!==null)))
          throw new InputError('BOOKING_LINK');
         const updated=this.prepareExpense(actor,role,trip,cost,prior);
@@ -641,13 +679,18 @@ export class Store{
      }
      parsed.version=(old?.version??0)+1;
      if(index<0)list.push(parsed);else list[index]=parsed;
+     // One that is no longer what the user saw is skipped: the entry is saved in any case, and the question comes back.
+     for(const seen of command.notDuplicateOf??[]){
+      const other=trip.expenses.find(e=>e.id===seen.id);
+      if(other&&other.date===seen.date&&other.total===seen.total&&similar(trip,parsed,other))rememberBoth(trip,parsed,other);
+     }
     }
    }
-   trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${command.action} ${command.entity}`});trip.activity=trip.activity.slice(0,300);
-   // Changes to the trip itself and removing something add next to nothing.
-   const voids=command.entity==='expense'&&command.action==='save'&&(command.value as Expense).status==='void';
-   this.saveTrip(trip,command.action!=='save'||command.entity==='trip'?Infinity:TRIP_LIMIT+(voids?VOID_RESERVE:0));this.changed(tripId);
-   this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());
+   trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description});trip.activity=trip.activity.slice(0,300);
+   // Changes to the trip itself and removing something add next to nothing. An answer about two expenses voids one or adds a line.
+   const voids=command.action==='resolve'||(command.entity==='expense'&&command.action==='save'&&(command.value as Expense).status==='void');
+   this.saveTrip(trip,command.action==='delete'||command.entity==='trip'?Infinity:TRIP_LIMIT+(voids?VOID_RESERVE:0));this.changed(tripId);
+   this.recordMutation(command.mutationId,tripId,actor);
    if(paymentDigest)this.db.prepare('INSERT INTO repayment_mutations(id,digest) VALUES(?,?)').run(command.mutationId,paymentDigest);
    this.db.exec('COMMIT');
    if(command.entity==='expense'&&command.action==='save'&&command.expectedVersion===0)recordUsage(this.db,'expense');

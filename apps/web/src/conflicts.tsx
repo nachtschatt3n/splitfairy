@@ -1,4 +1,4 @@
-import {errorText} from './i18n/errors.js';
+import {answerError,errorText} from './i18n/errors.js';
 import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
@@ -6,7 +6,7 @@ import {describeExpense,describeItem,differences,propose} from './compare.js';
 import {getLanguage} from './language.js';
 import {discardRefused,replaceRefused,retryRefused,trusted,type Pending} from './offline.js';
 import {formatCurrency} from './currency.js';
-import {number} from './format.js';
+import {fmt,number} from './format.js';
 import {uid} from './common.js';
 import {t} from './i18n/conflicts.js';
 
@@ -31,6 +31,7 @@ export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server
  const {command,state}=entry,conflict=state==='conflict',locked=readOnly(command,server);
  const [failure,setFailure]=useState('');
  const act=async(work:()=>Promise<void>)=>{setFailure('');try{await work();refresh();}catch(e){setFailure(message(e));}};
+ if(command.action==='resolve')return <RefusedAnswer entry={entry} locked={locked} shown={shown} act={act} failure={failure}/>;
  const posted=command.entity==='expense'&&(command.value as {status?:string}|null)?.status!=='void';
  return <div className="conflict">
   <strong>{conflict?t.clashed(command.entity):t.refused(command.entity)}</strong><span>{errorText(entry)}</span>
@@ -41,6 +42,23 @@ export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server
   {/* The item is past the version this change expects, or gone, so sending it again unchanged would only be refused again. */}
   {!conflict&&!locked&&<button type="button" className="text-button" onClick={()=>void act(()=>retryRefused(entry.id))}>{t.retry}</button>}
   <button type="button" className="text-button" onClick={()=>{if(confirm(t.confirmDiscard))void act(()=>discardRefused(entry.id));}}>{t.discard}</button>
+  {failure&&<p role="alert">{failure}</p>}
+ </div>;
+}
+
+/** An answer whether two expenses are one payment. It is not compared here: if the question is still open, Spend asks again. */
+function RefusedAnswer({entry,locked,shown,act,failure}:{entry:Pending;locked:string|null;shown:Trip;act:(work:()=>Promise<void>)=>Promise<void>;failure:string}){
+ const {command,state}=entry,value=command.value as Partial<ExpenseInput>|null;
+ const name=(id:string|undefined,sent?:Partial<ExpenseInput>|null)=>{const e=shown.expenses.find(x=>x.id===id)??sent;return e?.title===undefined?t.answer.gone:t.answer.named(e.title,fmt(e.date??''),formatCurrency(e.total??0,shown.currency));};
+ const kept=name(value?.id,value),other=name(command.pair?.id),answer=command.pair?.answer??'both';
+ return <div className="conflict">
+  <strong>{t.answer.refused}</strong><span>{answerError(entry)}</span>
+  <p>{t.answer.said[answer]}</p>
+  <dl>{answer==='both'?<div><dt>{t.answer.about}</dt><dd>{kept}</dd><dd>{other}</dd></div>:<><div><dt>{t.answer.keep}</dt><dd>{kept}</dd></div><div><dt>{t.answer.voided}</dt><dd>{other}</dd></div></>}
+   {answer==='merge'&&value?.notes&&<div><dt>{t.notes}</dt><dd>{value.notes}</dd></div>}</dl>
+  <p>{locked??t.answer.again}</p>
+  {state==='rejected'&&!locked&&<button type="button" className="text-button" onClick={()=>void act(()=>retryRefused(entry.id))}>{t.retry}</button>}
+  <button type="button" className="text-button" onClick={()=>{if(confirm(t.answer.confirmDiscard))void act(()=>discardRefused(entry.id));}}>{t.answer.discard}</button>
   {failure&&<p role="alert">{failure}</p>}
  </div>;
 }
@@ -100,6 +118,8 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
  // Sent along, so that the comparison and the server speak of the same amount.
  if(kept)next.paid=kept;
  next.title=title.trim();
+ // An edit never moves receipts. One made on top of a merge that was refused still names those the merge would have brought.
+ if(current)next.receiptIds=current.receiptIds;
  let reason='';
  // From a version that does not know this currency, with another amount: the server cannot tell what was paid.
  if(current?.paid&&next.paid===undefined&&!next.entryCurrency&&next.total!==current.total)reason=t.paidUnknown(current.paid.currency);
