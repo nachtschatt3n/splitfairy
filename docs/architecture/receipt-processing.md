@@ -6,7 +6,7 @@ The reviewer compares the images and proposals, corrects the draft and chooses e
 
 Test with generated receipts, representative dates, multi-page scans and mismatched totals. Use [the receipt worker](../../apps/server/src/receipt.ts) and [receipt-flow browser tests](../../tests/browser/receipt-flow.spec.ts) when changing this pipeline.
 
-`receiptCurrency` decides the currency from what is printed, against a closed list. A bare `$` or `kr` is the one the trip uses, if it uses exactly one. EUR and USD readings are stored as always. Any other reading, and one that could not be determined, goes into `reading`, and the older amount fields stay empty so that v0.19.0 cannot show pounds as euros. See [decision 015](decisions/015-more-currencies.md).
+`receiptCurrency` decides the currency from what is printed, against a closed list. A bare `$` or `kr` is the one the trip uses, if it uses exactly one. EUR and USD readings are stored as always. Any other reading, and one that could not be determined, goes into `reading`, and the older amount fields stay empty so that v0.19.0 cannot show pounds as euros. The review always says what was printed and read. If the currency is open, it asks first, with nothing chosen, and cannot be confirmed before the answer. See [decision 015](decisions/015-more-currencies.md).
 
 ## Review and retry
 

@@ -13,6 +13,7 @@ import {settleStatus} from '../packages/domain/src/settle-status.js';
 import {createBackup,databaseName} from '../scripts/backup.js';
 import {restoreBackup} from '../scripts/restore.js';
 import {command,currencyTrip,expense,organizer,scanned,sent} from './support/currency-trip.js';
+import {draftFromReceipt,storedReview} from '../apps/web/src/receipt-draft.js';
 import {ensureFlock,missing} from './support/tools.js';
 
 /** The releases a rollback goes back to, run from their tag. CI checks out every tag; a clone without it skips.
@@ -140,6 +141,15 @@ describe.each(RELEASES)('%s and paid amounts',(release,commit)=>{describe.skipIf
   t.settings({rates:{GBP:1.17}});expect('rates' in t.trip()).toBe(false);
   t.save('expense',expense(10250,{paid:null,version:1}),1);
   expect(t.find().total).toBe(10250);expect('paid' in t.find()).toBe(false);
+ });
+
+ it('opens a review kept by this version empty, never as euros',()=>{
+  const t=written(),trip=t.trip(),receipt=trip.receipts[0];let n=0;const key=()=>`k${++n}`;
+  const mine=draftFromReceipt(receipt,trip,'2026-03-05',key);expect(mine).toMatchObject({currency:'GBP',total:'87.65'});
+  const open=(stored:object)=>old.restoreDraft(JSON.parse(JSON.stringify(stored)),old.draftFromReceipt(receipt,trip,'2026-03-05',key));
+  expect(open(storedReview(mine,{},receipt,trip).draft)).toMatchObject({currency:'EUR',total:'',items:[]});
+  // Without the empty one beside it, the pounds would turn into euros.
+  expect(open(mine)).toMatchObject({currency:'EUR',total:'87.65'});
  });
 
  describe('as an app that was not updated yet, against this server',()=>{

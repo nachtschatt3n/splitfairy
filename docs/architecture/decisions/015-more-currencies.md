@@ -1,6 +1,6 @@
 # 015. Currencies beyond EUR and USD
 
-**Status** Accepted for v0.22.0 (B24). Built except the web screens (steps 1 to 4 of the order of work). Extends [011](011-foreign-currency-entry.md), whose rules all still apply. Worked amounts and the test list are in [currency cases](../../testing/currency-cases.md).
+**Status** Accepted for v0.22.0 (B24). Built. Extends [011](011-foreign-currency-entry.md), whose rules all still apply. Worked amounts and the test list are in [currency cases](../../testing/currency-cases.md).
 
 Number 014 is kept for the bank links, which are on an unmerged branch.
 
@@ -167,21 +167,23 @@ The translation of names happens in `mcp.ts` only. REST returns `paid`. The [ski
 - **CSV** keeps its columns, their order and its meaning: integer cents of the ledger currency. Amounts paid in USD are not in it today either. If they are wanted, all currencies get the same new columns at the end, as a separate item.
 - **The printed statement** and reminder emails are unchanged.
 
-## Web screens to change later
+## Web screens
 
-Every new text needs both languages. The refusals have codes and German texts, and amounts are formatted in both languages.
+[more-currencies.spec.ts](../../../tests/browser/more-currencies.spec.ts) runs them against the server code, in both languages, on a phone and a desktop width.
 
-| Screen | Change |
+| Screen | What it does |
 | --- | --- |
-| Trip settings, `people.tsx` | A list of rates: add a currency, type the rate in either direction, see an example, remove it. Replaces "Paying in USD". |
+| Trip settings, `people.tsx` | One field per currency with a rate: type it in either direction, see an example, turn it off. A trip without rates shows the EUR/USD field only, and the other currencies behind "Add another currency". Turning the direction round keeps the number typed. |
 | Add expense, `expenses.tsx` | "Paid in" offers the currencies with a rate. Changing it loads that currency's rate, never the previous one's. |
 | Expense detail, edit and history, `money.tsx` | Show, restate and clear through `entryOf`. Send `paid: null` when going back to the ledger currency. |
 | Receipt review, `receipt-review.tsx`, `receipt-draft.ts` | The question for an undetermined currency, changing the rate with the currency, the draft format. |
 | Spend list and receipt inbox, `expenses.tsx` | The paid amount in its currency. A receipt with a `reading` shows that total and is not added to the euros to check. |
-| Stay cost, `journey.tsx` | Treat `paid` like an entry currency: show it, do not rebuild the expense. |
+| Stay cost, `journey.tsx` | A new cost can be entered in a currency with a rate. A recorded one is shown and is edited in Spend. |
 | Offline comparison, `compare.ts`, `conflicts.tsx`, `overlay.ts` | Compare `paid` and each rate; merge `rates`. |
 | Split editor, `split.tsx` | Take the paid currencies. The symbols are in `currency.ts`. |
-| Wise tab | Format all paid currencies. |
+| Wise tab | Not on this branch yet. It has to format all paid currencies. |
+
+A review draft written by an older app for a receipt with a `reading` keeps what was typed and takes the currency that was read. An offline change that leaves `paid` out and has another total cannot be sent again from the comparison, which says why.
 
 Create trip, the Settle amounts, statements and emails stay as they are.
 
@@ -193,7 +195,7 @@ Create trip, the Settle amounts, statements and emails stay as they are.
 4. Reader, with synthetic receipts in the evaluation.
 5. Web screens.
 
-Steps 1 to 3 can be merged earlier. Step 4 must not be released before step 5: until then a pound receipt would open as an empty review that the server refuses to post.
+Steps 4 and 5 belong in one release: without the screens a pound receipt opens as an empty review that the server refuses to post.
 
 ## Consequences
 

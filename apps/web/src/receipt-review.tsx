@@ -2,11 +2,11 @@ import {foreignClosed} from './i18n/errors.js';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,Check,Plus,SlidersHorizontal,Trash2,User,Users,X} from 'lucide-react';
 import type {Expense,Receipt,Trip} from '../../../packages/domain/src/model.js';
-import {formatCurrency} from './currency.js';
-import {convertCents,entryCurrencies,foreignEntryOpen,type Currency} from '../../../packages/domain/src/model.js';
+import {currencyName,formatCurrency} from './currency.js';
+import {convertCents,entryCurrencies,receiptReading,tripRate,PAID_CURRENCIES,type PaidCurrency} from '../../../packages/domain/src/model.js';
 import {useExpenseSave} from './use-expense-save.js';
 import {AmountRead,fmt,money,number,useBackToClose,type Save} from './common.js';
-import {CUSTOM,targetName,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,restoreDraft,reviewSummary,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
+import {CUSTOM,targetName,currencyChoices,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,printedSign,readingOf,restoreReview,reviewSummary,storedReview,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
 import {receiptDraftStorage} from './offline.js';
 import {SplitEditor,compileSplit,initialSplit,type SplitState} from './split.js';
 import {getLanguage} from './language.js';
@@ -33,14 +33,14 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
   let active=true;
   void storage.load().then(saved=>{
    if(!active||!saved)return;
-   const restored={draft:restoreDraft(saved.draft,baseline.current.draft),splits:saved.splits};
+   const restored={draft:restoreReview(saved,baseline.current.draft,receipt),splits:saved.splits};
    baseline.current=restored;setDraft(restored.draft);setSplits(restored.splits);
   }).catch(()=>{if(active)setStorageError(true);}).finally(()=>{if(active)setLoading(false);});
   return ()=>{active=false;};
  },[storage]);
  useEffect(()=>{
   if(!loading&&(draft!==baseline.current.draft||splits!==baseline.current.splits)){
-   void storage.save({draft,splits}).catch(()=>setStorageError(true));
+   void storage.save(storedReview(draft,splits,receipt,trip)).catch(()=>setStorageError(true));
   }
  },[draft,splits,loading,storage]);
  const addItem=(label='',amount='')=>setDraft(current=>({...current,items:[...current.items,{key:crypto.randomUUID(),label,amount,target:''}]}));
@@ -58,8 +58,14 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
  const tripCurrency=trip.currency??'EUR';
  // A receipt printed in another currency still shows as what it is: reading its amounts as the trip's
  // own money would be wrong. It waits here until the trip has a rate, or its currency is corrected.
- const closed=summary.foreign&&!foreignEntryOpen(trip);
- const problems=closed?[foreignClosed(draft.currency),...summary.problems.filter((_,i)=>i!==summary.missingRate)]:summary.problems;
+ const closed=summary.foreign&&!!draft.currency&&tripRate(trip,draft.currency)===undefined;
+ // What the scan read stays on screen, also after someone has said otherwise.
+ const reading=receiptReading(receipt),read=readingOf(receipt,trip).currency,printed=printedSign(reading?.printed);
+ const currencyField=useRef<HTMLSelectElement>(null),[answered,setAnswered]=useState(false);
+ useEffect(()=>{if(answered)currencyField.current?.focus();},[answered]);
+ const answer=(currency:PaidCurrency)=>{setDraft(d=>withCurrency(d,currency,trip));setAnswered(true);};
+ const choices=currencyChoices(printed,trip);
+ const problems=closed&&draft.currency?[foreignClosed(draft.currency),...summary.problems.filter((_,i)=>i!==summary.missingRate)]:summary.problems;
  const events=[...trip.events].sort((a,b)=>a.date.localeCompare(b.date));
  const setItem=(key:string,patch:Partial<ReceiptDraft['items'][number]>)=>setDraft(d=>({...d,items:d.items.map(i=>i.key===key?{...i,...patch}:i)}));
  // "Only <payer>": the family that paid keeps it (their own snacks, the toilet paper for their flat).
@@ -69,7 +75,7 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
   ?{...item,target:'',suggested:false,needsTarget:trip.people.length>1}:item)}));
  const setTarget=(key:string,target:string)=>{if(target===CUSTOM&&!splits[key])setSplits(s=>({...s,[key]:initialSplit(trip,trip.people)}));setItem(key,{target,suggested:false,needsTarget:false});};
  const confirm=()=>submit(expenseFromDraft(resolved,trip,receipt.id,()=>crypto.randomUUID()));
- // Everyone, a meal or activity (its people), or one family only, e.g. the croissants only the Schupps had.
+ // Everyone, a meal or activity (its people), or one family only, e.g. the croissants only the Cedars had.
  const families=trip.families.filter(f=>trip.people.some(p=>p.familyId===f.id));
  const targetChoices=<><option value="">{t.general}</option>{families.length>1&&<optgroup label={t.oneFamily}>{families.map(f=><option key={f.id} value={familyTarget(f.id)}>{t.only(f.name)}</option>)}</optgroup>}{trip.people.length>1&&<optgroup label={t.onePerson}>{trip.people.map(p=><option key={p.id} value={personTarget(p.id)}>{t.only(p.name)}</option>)}</optgroup>}{events.length>0&&<optgroup label={t.mealOrActivity}>{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.participants.length?`${e.title} · ${shortDate(e.date)}`:t.nobodyJoining(`${e.title} · ${shortDate(e.date)}`)}</option>)}</optgroup>}</>;
  // Per item there is one more choice: the full split editor.
@@ -79,9 +85,15 @@ function ReceiptEditor({trip,receipt,today,busy,onClose,save,onDismiss}:ReviewPr
   {loading?<p role="status">{t.loading}</p>:<div className="receipt-layout">
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={t.photoAlt(i+1,receipt.pages??1)}/><small>{t.openPhoto(i+1,receipt.pages??1)}</small></a>;})}</div>
    <div className="receipt-fields">
+    {!draft.currency&&<fieldset className="currency-question"><legend>{printed?t.whichCurrency(printed):t.noCurrency}</legend>
+     <div className="currency-choices">{choices.likely.map(c=><button key={c} type="button" className="btn btn-secondary" onClick={()=>answer(c)}><b>{c}</b> {currencyName(c)}</button>)}</div>
+     <label>{t.otherCurrency}<select value="" onChange={e=>answer(e.target.value as PaidCurrency)}><option value="" disabled>{t.choose}</option>{choices.others.map(c=><option key={c} value={c}>{c} · {currencyName(c)}</option>)}</select></label>
+     <p className="helper">{t.unknownCurrency(tripCurrency)}</p>
+    </fieldset>}
     <div className="form-row"><label>{common.name}<input value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label><label>{common.date}<input type="date" value={draft.date} required onChange={e=>changeDate(e.target.value)}/></label></div>
-    <div className="form-row"><label>{spend.paidBy}<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{spend.category}<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}>{(['food','activity','transport','stay','other'] as const).map(c=><option key={c} value={c}>{spend.categories[c]}</option>)}</select></label><label>{t.printedIn}<select value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as Currency,trip))}>{entryCurrencies(trip,receipt.currency,draft.currency).map(c=><option key={c} value={c}>{c}</option>)}</select></label><label>{t.total(draft.currency)}<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
+    <div className="form-row"><label>{spend.paidBy}<select value={draft.payer} onChange={e=>setDraft({...draft,payer:e.target.value})}><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{spend.category}<select value={draft.category} onChange={e=>setDraft({...draft,category:e.target.value as Expense['category']})}>{(['food','activity','transport','stay','other'] as const).map(c=><option key={c} value={c}>{spend.categories[c]}</option>)}</select></label>{draft.currency&&<label>{t.printedIn}<select ref={currencyField} value={draft.currency} onChange={e=>setDraft(d=>withCurrency(d,e.target.value as PaidCurrency,trip))}>{(read?entryCurrencies(trip,read,draft.currency):PAID_CURRENCIES).map(c=><option key={c} value={c}>{c}</option>)}</select></label>}<label>{t.total(draft.currency)}<input inputMode="decimal" value={draft.total} onChange={e=>setDraft({...draft,total:e.target.value})}/></label></div>
     <AmountRead value={draft.total} currency={draft.currency} read={parseCents}/>
+    {draft.currency&&(reading||draft.currency!==read)&&<p className="helper currency-read">{printed&&`${t.shows(printed)} `}{read?t.readAs(read,currencyName(read)):t.notRead}{draft.currency!==read&&` ${t.youChose(draft.currency)}`}</p>}
     <div className="receipt-bulk"><label>{t.assignEvery}<select value={bulk} onChange={e=>setBulk(e.target.value)}>{targetChoices}</select></label><button className="btn btn-secondary" type="button" onClick={()=>setDraft(d=>({...d,items:d.items.map(i=>({...i,target:bulk,suggested:false,needsTarget:false}))}))}>{t.applyAll}</button></div>
     <div className="receipt-items" role="group" aria-label={t.items}>
      <div className="receipt-tally" role="group" aria-label={t.runningTotals}>{summary.groups.map(g=><span key={g.target||'general'}><b>{formatCurrency(g.amount,draft.currency)}</b> {g.target?g.name:t.everyone}</span>)}</div>

@@ -1,7 +1,8 @@
 import {errorText} from './i18n/errors.js';
 import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,ExternalLink,MapPin,Paperclip,Pencil,Plus} from 'lucide-react';
-import type {Event,ExpenseInput,Leg,Stay,Transport,Trip} from '../../../packages/domain/src/model.js';
+import {entryFields,entryOf,type Event,type ExpenseInput,type Leg,type Stay,type Transport,type Trip} from '../../../packages/domain/src/model.js';
+import {PaidIn,usePaidIn} from './paid-in.js';
 import {formatCurrency} from './currency.js';
 import {AmountRead,Button,Sheet,cents,fmt,fmtTime,list,money,uid,weekday,type Remove,type Save} from './common.js';
 import {builtLike} from './overlay.js';
@@ -59,13 +60,14 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const attempt=useRef<{payload:string;mutationId:string}|null>(null);
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
- // So is one paid in the other currency: this form only knows the trip-currency cost, so rebuilding
- // the expense from it would drop the foreign reading and leave the amount looking like a euro price.
- const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!linked.entryCurrency);
+ // So is one paid in another currency: a rate can be typed here for a new amount, but the recorded one
+ // belongs to the expense, and rebuilding it here would lose what was paid.
+ const simple=!linked||(linked.lines.length===1&&linked.lines[0].splits.length===1&&!linked.lines[0].splits[0].eventId&&linked.payers.length===1&&!entryOf(linked));
  const mayEdit=!linked||who.organizer||linked.authorId===who.id;
  const [cost,setCost]=useState(linked?money(linked.total):''),[payer,setPayer]=useState(linked?.payers[0]?.familyId??''),[error,setError]=useState('');
  const guestPeople=trip.people.filter(p=>staying.includes(p.id)),guests=guestPeople.map(p=>({id:p.id,weight:p.weight}));
- const total=cost.trim()?cents(cost):0;
+ const paidIn=usePaidIn(trip),typed=cost.trim()?cents(cost):0,total=paidIn.convert(typed);
+ const paid=linked&&entryOf(linked);
  // The booking is split among the people staying; by their trip shares unless changed.
  const [split,setSplit]=useState<SplitState>(()=>initialSplit(trip,guestPeople,simple?linked?.lines[0]?.splits[0]:null,'shares'));
  const toggle=(id:string)=>{
@@ -85,13 +87,14 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   let bookingExpense:ExpenseInput|undefined;
   if(simple&&mayEdit){
    if(cost.trim()){
+    const problem=paidIn.problem();if(problem){setError(problem);return;}
     if(!Number.isSafeInteger(total)||total<=0){setError(t.badCost);return;}
     if(!payer){setError(t.costNeedsPayer);return;}
     if(!guests.length){setError(t.costNeedsGuests);return;}
     const compiled=compileSplit(split,guestPeople,total,trip);if('error' in compiled){setError(compiled.error);return;}
     // The booking is a normal Stay expense, split among the people staying.
     const id=ids.cost;
-    bookingExpense={id,title:stayTitle(name.trim(),linked?.title),date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0};
+    bookingExpense={id,title:stayTitle(name.trim(),linked?.title),date:from,category:'stay',total,payers:[{familyId:payer,amount:total}],lines:[{id:ids.line,label:name.trim(),amount:total,splits:[{amount:total,eventId:null,...compiled}]}],notes:linked?.notes??'',receiptIds:linked?.receiptIds??[],status:'posted',version:linked?.version??0,...entryFields(paidIn.entry(typed))};
     builtLike(bookingExpense,linked);
     expenseId=id;
    }else if(linked){
@@ -133,12 +136,13 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     </>:<p className="helper">{t.noPeople}</p>}
    </fieldset>
    {simple&&mayEdit?<>
-    <div className="form-row"><label>{t.bookingCost(trip.currency??'EUR')}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder={money(48000)}/></label>
+    <div className="form-row"><label>{t.bookingCost(paidIn.currency)}<input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} placeholder={money(48000)}/></label>
      <label>{t.paidBy}<select value={payer} onChange={e=>setPayer(e.target.value)}><option value="">{t.notPaidYet}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
-    <AmountRead value={cost} currency={trip.currency}/>
+    <AmountRead value={cost} currency={paidIn.currency}/>
+    <PaidIn value={paidIn} typed={typed}/>
     {total>0&&guestPeople.length>0?<SplitEditor trip={trip} people={guestPeople} total={total} value={split} onChange={setSplit} legend={t.splitLegend}/>
      :<p className="helper">{linked?t.clearCost:t.addCost}</p>}
-   </>:linked&&<p className="helper">{t.recordedCost(formatCurrency(linked.total,trip.currency),linked.entryCurrency&&linked.entryTotal!==undefined?{currency:linked.entryCurrency,amount:formatCurrency(linked.entryTotal,linked.entryCurrency)}:null,linked.title,mayEdit)}</p>}
+   </>:linked&&<p className="helper">{t.recordedCost(formatCurrency(linked.total,trip.currency),paid?{currency:paid.currency,amount:formatCurrency(paid.total,paid.currency)}:null,linked.title,mayEdit)}</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}
    <Button type="submit" disabled={busy}>{stay?common.saveChanges:t.addStay} <ArrowRight size={17}/></Button>
    {stay&&<Button kind="delete" disabled={busy} onClick={()=>void del()}>{t.removeStay}</Button>}

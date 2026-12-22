@@ -24,7 +24,7 @@ German (L02–06), below.
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
 | M02–03 | An account screen. The web app has no account page; v0.17.4 made only the name sheet reachable from the trip list. | v0.23.0 |
-| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Domain, server, receipt reading and MCP are built. The web screens are next, and the receipt reader must not be released before them. | v0.22.0 |
+| B24 | Currencies beyond EUR and USD. Designed in [decision 015](../architecture/decisions/015-more-currencies.md) with a [test plan](../testing/currency-cases.md): nine more currencies, one rate each, no migration. Built, except that the Wise suggestions do not compare these amounts yet. | v0.22.0 |
 | N01–05, Q01–04, R01–03 | [Link an expense to a Wise transaction](../releases/v1.3.0/plan.md) from a statement file. | v0.22.0 |
 | R04 | Fetch from Wise directly. **Needs an operator decision:** whether the server or the browser may keep a Wise credential at all. | Needs a decision |
 | J01–06 | iPhone Duo layout. Blocked on a Duo simulator or device. | Later number |

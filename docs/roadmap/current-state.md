@@ -11,7 +11,7 @@ The [master plan](master-plan.md) lists what each release brought and what is pl
 ## What to know before planning
 
 - **Check a feature against the code first.** v0.18.0 was planned around invitations and account isolation that had already shipped. A later audit found the same for B06–12, D01–06, statements and CSV, and backup and restore.
-- **Ledger amounts are integer cents in the trip currency.** A foreign amount is recorded beside the total and converted once, when it is saved. Without a trip rate no new foreign amount is accepted. See [decision 011](../architecture/decisions/011-foreign-currency-entry.md). Never reinterpret legacy EUR balances as USD.
+- **Ledger amounts are integer cents in the trip currency.** A foreign amount is recorded beside the total and converted once, when it is saved. Without a trip rate for its currency no new foreign amount is accepted. See decisions [011](../architecture/decisions/011-foreign-currency-entry.md) and [015](../architecture/decisions/015-more-currencies.md). Never reinterpret legacy EUR balances as USD.
 - **Not yet shown on real hardware:** two physical devices, a physical phone camera, a real receipt photo, and recovery from an off-volume backup.
 
 ## Earlier assessment

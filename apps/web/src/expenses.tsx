@@ -1,11 +1,12 @@
-import {errorText,foreignClosed} from './i18n/errors.js';
+import {errorText} from './i18n/errors.js';
 import {Fragment,useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,BedDouble,Camera,Car,ChevronDown,Coins,Plus,ReceiptText,Sun,UtensilsCrossed} from 'lucide-react';
-import {convertCents,convertParts,entryCurrencies,foreignEntryOpen,rate,type Currency,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertParts,entryFields,entryOf,type Expense,type Receipt,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {formatCurrency,currencySymbol} from './currency.js';
-import {receiptCents,receiptDate} from './receipt-draft.js';
+import {readingOf,receiptDate} from './receipt-draft.js';
 import {ReceiptReview} from './receipt-review.js';
-import {AmountRead,Button,Empty,Sheet,type Save,cents,fmt,money,number,today,uid} from './common.js';
+import {PaidIn,usePaidIn} from './paid-in.js';
+import {AmountRead,Button,Empty,Sheet,type Save,cents,fmt,money,today,uid} from './common.js';
 import {ExpenseSheet,canChange} from './money.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,type SplitState} from './split.js';
 
@@ -36,24 +37,13 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
  // Starts as an equal split between all families, shown as one line; the full options open on request.
  const [split,setSplit]=useState<SplitState>(()=>initialSplit(trip,trip.people,null,'families')),[showSplit,setShowSplit]=useState(false);
  const [notes,setNotes]=useState(''),[showNotes,setShowNotes]=useState(false),[refund,setRefund]=useState(false),[multiPay,setMultiPay]=useState(false),[payAmounts,setPayAmounts]=useState<Record<string,string>>({}),[error,setError]=useState('');
- // The trip settles in one currency. Picking the other one means the amounts typed here are in THAT
- // currency and are converted once, now, at `entryRate`; the expense itself is stored in trip cents.
- const tripCurrency=trip.currency??'EUR';
- const [entryCurrency,setEntryCurrency]=useState<Currency>(tripCurrency);
- const [rateText,setRateText]=useState(trip.foreignRate?number(trip.foreignRate):'');
- const foreign=entryCurrency!==tripCurrency;
- // Only offered while the trip has a rate. If the rate goes while this form is open, the choice stays
- // and saving is refused: falling back to the trip currency would relabel the amount already typed.
- const choices=entryCurrencies(trip,entryCurrency),closed=foreign&&!foreignEntryOpen(trip);
- const entryRate=Number(rateText.replace(',','.'));
- const rateOk=!foreign||(Number.isFinite(entryRate)&&entryRate>0&&rate.safeParse(entryRate).success);
- const typed=(refund?-1:1)*(amount.trim()?cents(amount):0);
- const entryTotal=foreign?typed:undefined;
- const total=foreign?(rateOk&&Number.isSafeInteger(typed)?convertCents(typed,entryRate):NaN):typed;
+ // The amounts typed here are in this currency; the expense itself is stored in trip cents.
+ const paidIn=usePaidIn(trip),{currency:entryCurrency,foreign}=paidIn;
+ const typed=(refund?-1:1)*(amount.trim()?cents(amount):0),total=paidIn.convert(typed);
  const create=async(e:FormEvent)=>{
   e.preventDefault();setError('');
-  if(closed){setError(foreignClosed(entryCurrency));return;}
-  if(foreign&&!rateOk){setError(t.enterRate(tripCurrency,entryCurrency));return;}
+  const problem=paidIn.problem();
+  if(problem){setError(problem);return;}
   if(!Number.isSafeInteger(total)||!total||!payer){setError(t.enterAmountAndPayer);return;}
   // An expense for a plan is shared by the people joining it; otherwise the split options decide.
   const ev=trip.events.find(x=>x.id===eventId);
@@ -64,24 +54,20 @@ function ExpenseForm({trip,save,busy,onClose,forEvent}:{trip:Trip;save:Save;busy
   // foreign expense they are converted together and still add up to the stored total exactly. They
   // have to be checked BEFORE converting: the conversion hands out exactly the total's cents, so it
   // would make any set of contributions add up and quietly change what each family is owed.
-  const typedTotal=foreign?typed:total;
-  const contributions=multiPay?readContributions(payAmounts,trip.families,typedTotal):[{familyId:payer,amount:typedTotal}];
+  const contributions=multiPay?readContributions(payAmounts,trip.families,typed):[{familyId:payer,amount:typed}];
   if(contributions==='invalid'){setError(t.enterPaidAmounts);return;}
-  if(contributions==='mismatch'){setError(t.paidMustBe(formatCurrency(Math.abs(typedTotal),entryCurrency)));return;}
-  const converted=foreign?convertParts(contributions.map(p=>p.amount),entryRate,total):contributions.map(p=>p.amount);
+  if(contributions==='mismatch'){setError(t.paidMustBe(formatCurrency(Math.abs(typed),entryCurrency)));return;}
+  const converted=foreign?convertParts(contributions.map(p=>p.amount),paidIn.rate,total):contributions.map(p=>p.amount);
   const payers=contributions.map((p,i)=>({familyId:p.familyId,amount:converted[i]}));
   if(payers.reduce((n,p)=>n+p.amount,0)!==total){setError(t.paidMustBeTotal);return;}
   await submit({id:uid(),title:title.trim(),date,category,total,payers,lines:[{id:uid(),label:title.trim(),amount:total,splits:[{amount:total,eventId:ev?.id??null,eventVersion:ev?.version,...compiled}]}],notes:notes.trim(),receiptIds:[],status:'posted',version:0,
-   ...(foreign?{entryCurrency,entryTotal,entryRate}:{})});
+   ...entryFields(paidIn.entry(typed))});
  };
  return <Sheet title={t.addTitle} eyebrow={t.spend} onClose={onClose}>
   <form className="form-stack expense-form" id="quick-expense" onSubmit={create}>
    <label className="amount-field">{t.amountIn(entryCurrency)}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(0)} autoFocus required/></span></label>
    <AmountRead value={amount} currency={entryCurrency}/>
-   {choices.length>1&&<label>{t.paidIn}<select value={entryCurrency} onChange={e=>setEntryCurrency(e.target.value as Currency)}>{choices.map(c=><option key={c} value={c}>{c===tripCurrency?t.tripCurrency(c):c}</option>)}</select></label>}
-   {closed&&<p className="form-error" role="alert">{foreignClosed(entryCurrency)}</p>}
-   {foreign&&!closed&&<><label>{t.oneIsWorth(entryCurrency,tripCurrency)}<input inputMode="decimal" value={rateText} onChange={e=>setRateText(e.target.value)} placeholder={number(.92)} required/></label>
-    <p className="helper">{rateOk?(Number.isSafeInteger(typed)&&typed?t.countsAs(formatCurrency(total,tripCurrency),number(entryRate),tripCurrency):t.convertedOnce(tripCurrency)):t.enterRateExample(tripCurrency,entryCurrency,number(.92))}</p></>}
+   <PaidIn value={paidIn} typed={typed}/>
    <label>{t.whatWasIt}<input value={title} onChange={e=>setTitle(e.target.value)} placeholder={t.titleExample} required/></label>
    <label>{t.paidBy}<select value={payer} onChange={e=>setPayer(e.target.value)} disabled={multiPay}>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
    <div className="form-row"><label>{common.date}<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label>
@@ -123,20 +109,22 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
  // Read receipts waiting for a check show in the overview on their day too, so nothing scanned goes unnoticed.
  // Once confirmed (even before the server has caught up), the expense stands for it.
  const confirmed=new Set(posted.flatMap(e=>e.receiptIds??[]));
- const waiting=trip.receipts.filter(r=>['queued','processing','review','failed'].includes(r.status)&&!confirmed.has(r.id)).map(r=>({...r,total:receiptCents(r.total)}));
+ const waiting=trip.receipts.filter(r=>['queued','processing','review','failed'].includes(r.status)&&!confirmed.has(r.id)).map(r=>({...r,...readingOf(r,trip)}));
  const toCheck=waiting.filter(r=>r.status==='review'&&(filter==='all'||filter==='food'));
- const checkDate=(r:Receipt)=>receiptDate(r.date);
+ const checkDate=(r:Pick<Receipt,'date'>)=>receiptDate(r.date);
  // A receipt waiting to be checked still holds the amounts PRINTED on it. Adding a dollar receipt's
  // cents to a euro one would be adding two different currencies, so the running "in receipts to
  // check" figure counts only the ones already in the trip's currency, and says how many it left out.
+ // One whose currency is still an open question ('') belongs to neither.
  const pendingReceipts=waiting.filter(r=>r.status==='review');
- const pendingTotal=pendingReceipts.filter(r=>(r.currency??trip.currency??'EUR')===(trip.currency??'EUR')).reduce((n,r)=>n+(r.total??0),0);
- const pendingForeign=pendingReceipts.length-pendingReceipts.filter(r=>(r.currency??trip.currency??'EUR')===(trip.currency??'EUR')).length;
+ const pendingTotal=pendingReceipts.filter(r=>r.currency===(trip.currency??'EUR')).reduce((n,r)=>n+(r.total??0),0);
+ const pendingUnclear=pendingReceipts.filter(r=>!r.currency).length;
+ const pendingForeign=pendingReceipts.filter(r=>r.currency!==(trip.currency??'EUR')).length-pendingUnclear;
  const days=[...new Set([...shown.map(e=>e.date),...toCheck.map(checkDate)])].sort((a,b)=>b.localeCompare(a));
  const whoPaid=(e:Expense)=>{const name=trip.families.find(f=>f.id===e.payers[0]?.familyId)?.name;return e.payers.length>1?t.familiesPaid(e.payers.length):name===undefined?t.unknownPaid:t.paid(name);};
  return <>
   <section className="card spend-summary" aria-label={t.summary}>
-   <div className="spend-total"><span className="eyebrow">{t.spentSoFar}</span><strong>{formatCurrency(spent,trip.currency)}</strong><small>{t.count(posted.length)}{trip.people.length&&spent>0?` · ${t.perPerson(formatCurrency(Math.round(spent/trip.people.length),trip.currency))}`:''}{pendingTotal>0?` · ${t.inReceipts(formatCurrency(pendingTotal,trip.currency))}`:''}{pendingForeign>0?` · ${t.foreignReceipts(pendingForeign)}`:''}</small></div>
+   <div className="spend-total"><span className="eyebrow">{t.spentSoFar}</span><strong>{formatCurrency(spent,trip.currency)}</strong><small>{t.count(posted.length)}{trip.people.length&&spent>0?` · ${t.perPerson(formatCurrency(Math.round(spent/trip.people.length),trip.currency))}`:''}{pendingTotal>0?` · ${t.inReceipts(formatCurrency(pendingTotal,trip.currency))}`:''}{pendingForeign>0?` · ${t.foreignReceipts(pendingForeign)}`:''}{pendingUnclear>0?` · ${t.unclearReceipts(pendingUnclear)}`:''}</small></div>
    {writable&&<div className="spend-actions"><Button onClick={()=>setAdding({})} disabled={!trip.families.length||!trip.people.length}><Plus size={17}/> {t.add}</Button><Button kind="secondary" onClick={onScan}><Camera size={17}/> {t.scan}</Button></div>}
    {byCategory.length>0&&<div className="spend-breakdown">
     <div className="spend-bar" aria-hidden="true">{byCategory.map(x=><span key={x.c} className={`cat-${x.c}`} style={{flexGrow:x.amount}}/>)}</div>
@@ -146,7 +134,7 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
   </section>
   {waiting.length>0&&<section className="card review-section inbox-first" aria-label={t.inbox}><div className="card-head"><div><span className="eyebrow">{t.inboxEyebrow}</span><h2>{t.inbox}</h2></div>{writable&&onCombine&&waiting.filter(r=>r.status!=='processing').length>1&&(combining?<button type="button" className="text-button" onClick={()=>setCombining(null)}>{common.cancel}</button>:<button type="button" className="text-button" onClick={()=>setCombining([])}>{t.combinePhotos}</button>)}</div>
   {writable&&combining&&<p className="helper">{t.combineHow}</p>}
-  {waiting.map(r=><div className={`receipt-row${combining?.includes(r.id)?' picked':''}`} key={r.id}>{writable&&combining&&r.status!=='processing'?<label className="combine-pick"><input type="checkbox" aria-label={t.combineOne(r.merchant)} checked={combining.includes(r.id)} onChange={()=>setCombining(c=>c!.includes(r.id)?c!.filter(x=>x!==r.id):[...c!,r.id])}/>{combining.includes(r.id)&&<b>{combining.indexOf(r.id)+1}</b>}</label>:null}<img className="receipt-thumb" src={`/api/v1/trips/${trip.id}/receipts/${r.id}/image`} alt="" loading="lazy"/><span className="receipt-text"><strong>{r.merchant||t.receiptPhoto}</strong><small>{(r.pages??1)>1?`${t.photos(r.pages!)} · `:''}{r.status==='review'?`${t.items(r.items.length)} · ${r.total===null?t.totalMissing:formatCurrency(r.total,r.currency??trip.currency)} · ${t.ready}`:r.status==='failed'?t.couldNotRead(r.error?errorText(r.error):''):r.status==='processing'?t.reading:t.waiting}</small></span><span className="receipt-actions-row" hidden={!!combining}>{writable&&r.status==='review'&&<Button kind="secondary" onClick={()=>setReview(r.id)}>{t.review}</Button>}{writable&&r.status==='failed'&&<><Button kind="secondary" disabled={busy} onClick={()=>{setReview(r.id);onReceiptAction(r.id,'manual');}}>{t.editManually}</Button><Button kind="ghost" disabled={busy} onClick={()=>onReceiptAction(r.id,'retry')}>{t.retry}</Button><Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmDiscard))onReceiptAction(r.id,'dismiss');}}>{t.discard}</Button></>}{(r.status==='queued'||r.status==='processing')&&<span className={`pill ${r.status}`}>{t.status[r.status]}</span>}</span></div>)}
+  {waiting.map(r=><div className={`receipt-row${combining?.includes(r.id)?' picked':''}`} key={r.id}>{writable&&combining&&r.status!=='processing'?<label className="combine-pick"><input type="checkbox" aria-label={t.combineOne(r.merchant)} checked={combining.includes(r.id)} onChange={()=>setCombining(c=>c!.includes(r.id)?c!.filter(x=>x!==r.id):[...c!,r.id])}/>{combining.includes(r.id)&&<b>{combining.indexOf(r.id)+1}</b>}</label>:null}<img className="receipt-thumb" src={`/api/v1/trips/${trip.id}/receipts/${r.id}/image`} alt="" loading="lazy"/><span className="receipt-text"><strong>{r.merchant||t.receiptPhoto}</strong><small>{(r.pages??1)>1?`${t.photos(r.pages!)} · `:''}{r.status==='review'?`${t.items(r.items.length)} · ${r.total===null?t.totalMissing:formatCurrency(r.total,r.currency)}${r.currency?'':` (${t.currencyUnclear})`} · ${t.ready}`:r.status==='failed'?t.couldNotRead(r.error?errorText(r.error):''):r.status==='processing'?t.reading:t.waiting}</small></span><span className="receipt-actions-row" hidden={!!combining}>{writable&&r.status==='review'&&<Button kind="secondary" onClick={()=>setReview(r.id)}>{t.review}</Button>}{writable&&r.status==='failed'&&<><Button kind="secondary" disabled={busy} onClick={()=>{setReview(r.id);onReceiptAction(r.id,'manual');}}>{t.editManually}</Button><Button kind="ghost" disabled={busy} onClick={()=>onReceiptAction(r.id,'retry')}>{t.retry}</Button><Button kind="ghost" disabled={busy} onClick={()=>{if(window.confirm(t.confirmDiscard))onReceiptAction(r.id,'dismiss');}}>{t.discard}</Button></>}{(r.status==='queued'||r.status==='processing')&&<span className={`pill ${r.status}`}>{t.status[r.status]}</span>}</span></div>)}
   {writable&&combining&&<Button disabled={busy||combining.length<2} onClick={async()=>{if(await onCombine!(combining))setCombining(null);}}>{combining.length<2?t.combinePick:t.combine(combining.length)}</Button>}</section>}
   <section className="card expense-list">
    <div className="card-head"><div><span className="eyebrow">{t.listEyebrow}</span><h2>{t.list}</h2></div></div>
@@ -155,13 +143,13 @@ export function Expenses({trip,user,role,save,onScan,onReceiptAction,onCombine,b
     return <div className="expense-day" key={d}><h3 className="day-head"><span>{d?fmt(d):t.dateMissing}</span><span>{formatCurrency(sum,trip.currency)}</span></h3>
      {toCheck.filter(r=>checkDate(r)===d).map(r=><button type="button" disabled={!writable} className="list-row row-button to-check" key={r.id} onClick={()=>setReview(r.id)} aria-label={t.reviewReceipt(r.merchant)}>
        <span className="list-icon"><ReceiptText size={19}/></span>
-       <div><strong>{r.merchant||t.receipt}</strong><small><span className="check-tag">{t.toCheck}</span> {t.notInTotals(r.items.length)}</small></div>
-       <b className="row-amount">{r.total===null?'':formatCurrency(r.total,r.currency??trip.currency)}</b>{writable&&<span className="review-link">{t.review}</span>}</button>)}
-     {list.map(e=>{const [category,Icon]=categoryOf(e.category);
+       <div><strong>{r.merchant||t.receipt}</strong><small><span className="check-tag">{t.toCheck}</span> {t.notInTotals(r.items.length)}{!r.currency&&` · ${t.currencyUnclear}`}</small></div>
+       <b className="row-amount">{r.total===null?'':formatCurrency(r.total,r.currency)}</b>{writable&&<span className="review-link">{t.review}</span>}</button>)}
+     {list.map(e=>{const [category,Icon]=categoryOf(e.category),entry=entryOf(e);
       return <button type="button" className={`list-row row-button ${e.status==='void'?'voided':''}`} key={e.id} onClick={()=>setOpenExpense(e.id)} aria-label={t.open(e.title)}>
        <span className={`list-icon cat-${e.category}`} title={t.categories[category]}><Icon size={19}/></span>
        <div><strong>{e.title}</strong><small>{whoPaid(e)} · {describeSplit(trip,e)}{e.status==='void'?` · ${t.voided}`:''}</small></div>
-       <b className={e.total<0?'row-amount refund':'row-amount'}>{e.total<0?t.refund(formatCurrency(-e.total,trip.currency)):formatCurrency(e.total,trip.currency)}{e.entryCurrency&&e.entryTotal!==undefined&&<small>{t.amountPaid(formatCurrency(Math.abs(e.entryTotal),e.entryCurrency))}</small>}</b><ArrowRight size={16} aria-hidden="true"/></button>;})}
+       <b className={e.total<0?'row-amount refund':'row-amount'}>{e.total<0?t.refund(formatCurrency(-e.total,trip.currency)):formatCurrency(e.total,trip.currency)}{entry&&<small>{t.amountPaid(formatCurrency(Math.abs(entry.total),entry.currency))}</small>}</b><ArrowRight size={16} aria-hidden="true"/></button>;})}
     </div>;})}
    {!shown.length&&(trip.expenses.length?<p className="helper">{t.noneInCategory}</p>:<Empty icon={<ReceiptText/>} heading={t.emptyTitle} body={t.empty} action={writable&&<Button kind="secondary" onClick={()=>setAdding({})} disabled={!trip.people.length}><Plus size={17}/> {t.add}</Button>}/>)}
    {voided.length>0&&<button type="button" className="text-button" onClick={()=>setShowVoid(v=>!v)}>{showVoid?t.hideVoided:t.showVoided(voided.length)}</button>}

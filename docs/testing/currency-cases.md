@@ -1,6 +1,6 @@
 # Currency cases
 
-Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). Everything but the web screens, the suggestions for Wise and the browser section is built: [amounts, server, reader and MCP](../../tests/more-currencies.test.ts), [v0.19.0 and v0.21.0](../../tests/currency-rollback.test.ts) and the [synthetic receipts](../../tests/receipts/fixtures.ts). All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
+Test plan for [decision 015](../architecture/decisions/015-more-currencies.md) (B24). Everything but the suggestions for Wise is built: [amounts, server, reader and MCP](../../tests/more-currencies.test.ts), [drafts and offline changes](../../tests/more-currencies-web.test.ts), [the browser](../../tests/browser/more-currencies.spec.ts), [v0.19.0 and v0.21.0](../../tests/currency-rollback.test.ts) and the [synthetic receipts](../../tests/receipts/fixtures.ts). All rates are invented. Existing assertions stay as they are, in particular `readReceiptCurrency`, `restoreDraft`, `readAmount` and the refusal of a GBP ledger.
 
 ## Worked amounts
 
@@ -112,4 +112,4 @@ Extract v0.19.0 and v0.21.0 with `git archive` and run their own code, as the ba
 
 ## Browser
 
-With the later web step, in English and German, on a phone width: set, change and remove a rate in both directions; add and restate an expense; answer the receipt question; post offline and sync; update the app with an open review draft; resolve a conflict on a paid amount.
+In English and German, at 375 px and on a desktop: enter every worked amount and the ledger sequence; set, change and remove a rate in both directions; add and restate an expense; answer the receipt question; post offline and sync; update the app with an open review draft; resolve a conflict on a paid amount.

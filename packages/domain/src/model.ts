@@ -229,12 +229,22 @@ export function entryOf(e:Pick<ExpenseInput,'entryCurrency'|'entryTotal'|'entryR
  if(e.paid)return {currency:e.paid.currency,total:e.paid.total,rate:e.paid.rate};
  if(e.entryCurrency!==undefined&&e.entryTotal!==undefined&&e.entryRate!==undefined)return {currency:e.entryCurrency,total:e.entryTotal,rate:e.entryRate};
 }
+/** The same statement in the spelling its currency has: the inverse of `entryOf`. */
+export const entryFields=(entry?:{currency:PaidCurrency;total:number;rate:number}):Pick<ExpenseInput,'entryCurrency'|'entryTotal'|'entryRate'|'paid'>=>!entry?{}
+ :isExtra(entry.currency)?{paid:{currency:entry.currency,total:entry.total,rate:entry.rate}}:{entryCurrency:entry.currency,entryTotal:entry.total,entryRate:entry.rate};
+/** A sent expense as the server stores it, for showing it before the server has it: null is never kept, and
+ *  one that says nothing about what was paid leaves the record as it is, unless its total differs. */
+export function withPaidKept<E extends Pick<ExpenseInput,'total'|'entryCurrency'|'paid'>>(sent:E,old?:Pick<Expense,'total'|'paid'>):Omit<E,'paid'>&{paid?:NonNullable<ExpenseInput['paid']>}{
+ const {paid,...rest}=sent,kept=paid===undefined&&sent.entryCurrency===undefined&&old?.total===sent.total?old.paid:paid;
+ return {...rest,...(kept?{paid:kept}:{})};
+}
 /** v0.19.0 combines photos without knowing `reading`, so one made from fewer photos no longer counts. */
 export const receiptReading=(receipt:Receipt)=>receipt.reading?.pages===(receipt.pages??1)?receipt.reading:undefined;
 /** The currencies an amount may be stated in. `stated` are those already in use on the form or the
  *  record: dropping one would relabel its amount as the trip's own money. */
-export function entryCurrencies(trip:{currency?:Currency;foreignRate?:number|null},...stated:(Currency|undefined)[]):Currency[]{
- return CURRENCIES.filter(c=>c===(trip.currency??'EUR')||foreignEntryOpen(trip)||stated.includes(c));
+export function entryCurrencies(trip:Rates,...stated:(PaidCurrency|''|undefined)[]):PaidCurrency[]{
+ const used=currenciesInUse(trip);
+ return PAID_CURRENCIES.filter(c=>used.includes(c)||stated.includes(c));
 }
 export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
 export type Command=z.infer<typeof commandSchema>;

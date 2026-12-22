@@ -5,8 +5,10 @@ import {getLanguage} from './language.js';
 /** Everything that is written differently per language: amounts, numbers, dates, times and lists. */
 const german=()=>getLanguage()==='de';
 const locale=()=>german()?'de-DE':'en-GB';
-/** An amount in cents with its currency: €1,234.50 or 1.234,50 €. */
-export const formatCurrency=(cents:number,currency:PaidCurrency|undefined)=>format(cents,currency,getLanguage());
+/** An amount in cents with its currency: €1,234.50 or 1.234,50 €. Only the number for a receipt whose currency nobody has named yet (''). */
+export const formatCurrency=(cents:number,currency:PaidCurrency|''|undefined)=>currency===''?money(cents):format(cents,currency,getLanguage());
+/** A currency in words: Swiss Franc or Schweizer Franken. */
+export const currencyName=(currency:PaidCurrency)=>new Intl.DisplayNames(locale(),{type:'currency'}).of(currency)??currency;
 /** A plain number, e.g. a rate or a percentage: 0.92 or 0,92. Also for filling in a field, which reads both. */
 export const number=(n:number)=>german()?String(n).replace('.',','):String(n);
 /** An amount in cents as it stands in an input or a placeholder: 1234.50 or 1234,50. Never grouped. */

@@ -1,4 +1,4 @@
-import type {Currency} from '../../../packages/domain/src/model.js';
+import type {PaidCurrency} from '../../../packages/domain/src/model.js';
 import {money as validCents} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './format.js';
 import {getLanguage} from './language.js';
@@ -43,7 +43,7 @@ export const unclearAmount=(value:string)=>UNCLEAR.test(value.trim().replace(/\s
  * understood, or why one is refused; in English, where the rule never changed, it shows nothing.
  * What it says to write is always an amount the field takes: `read` is the field's own reader.
  */
-export function AmountRead({value,currency,read=cents}:{value:string;currency:Currency|undefined;read?:(value:string)=>number|null}){
+export function AmountRead({value,currency,read=cents}:{value:string;currency:PaidCurrency|''|undefined;read?:(value:string)=>number|null}){
  if(getLanguage()!=='de')return null;
  if(unclearAmount(value)){
   const whole=Number(value.replace(/[^\d]/g,''))*100*(value.trim().startsWith('-')?-1:1);
