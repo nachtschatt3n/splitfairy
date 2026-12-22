@@ -130,7 +130,8 @@ The production container has 512 MB and one CPU, shared by everybody. These are 
   other route 16 KB or less. The number of parts is limited as well, before the JSON is parsed (`body-shape.ts`):
   the largest expense the app can make passes, and an upload needs next to none.
 - **A trip can grow to 24 MB**, hundreds of times a busy real one. After that it can still be read, corrected,
-  reduced and archived, but not grow. The versions shown of one expense have the same limit, newest first.
+  reduced and archived, but not grow. 1 MB more is kept free so that expenses can still be voided, and a receipt
+  that is already uploaded can still be read. The versions shown of one expense have the same limit, newest first.
 - **The model request is streamed**, with its length stated, so on the wire it is the request it always was.
   All pages together weigh at most 16 MB. A page over its share is compressed harder, then made smaller.
 - **Formats that decode all at once have a lower size limit.** WebP up to 12.5 megapixels, AVIF up to 5.9, and
@@ -169,7 +170,8 @@ CI measures the image itself on Linux, with the memory and CPU of production
 02a8a0b it was 302 MB for one ordinary receipt, 344 for one long one and 430 for the worker busy during six uploads.
 Since then the image tells glibc to keep fewer pools of freed memory and to return large blocks at once, and a fourth
 case has the most costly pages that are accepted. On macOS that case took 388 MB (416 at 02a8a0b), and the busy one 330
-(327). The Linux figures with these changes are in the CI run of the release.
+(327). On Linux, with these changes, the four
+cases took 181, 212, 284 and 383 MB (511a939).
 
 The worker is slower, because it uses one thread. With the default settings on a Mac with ten cores, and without
 the model: 0.8 s instead of 0.6 s for one ordinary page, 3.2 s instead of 1.9 s for eight, 21 s instead of 5 s for

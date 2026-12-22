@@ -1,5 +1,9 @@
-# Security review pending
+# Security review
 
-No review has taken place. Record the reviewed commit, findings, fixes and what was not checked.
+**Approved** at pre-squash commit `18472c8`, after changes required at pre-squash commits `02a8a0b` and `511a939`.
 
-Look first at whether an upload can still exhaust memory, including several receipts in a row and images that expand when decoded, and at who can read the backup signal and what it reveals.
+The first round found that a member of a trip could still use more memory than the server has, and could keep others waiting. The second found that voiding was not held to the size limit of a trip and that the limit counted characters instead of bytes. All are fixed, each with a test.
+
+Sign-in and membership are checked before a large body is read, on every route. The backup events carry codes, counts and times only. No dependency changed, and the production dependencies have no known vulnerability.
+
+Not covered: the second and third rounds read the fixes and ran the existing tests, but did not try new ways around them. The image decoders and the production proxy were not examined.
