@@ -1,4 +1,16 @@
 import sharp from 'sharp';
+// One pixel thread and no cache of decoded photos: every extra thread and cached picture is memory the server
+// shares with everybody who is signed in. Both settings apply to the whole process.
+sharp.concurrency(1);sharp.cache(false);
+let last:Promise<unknown>=Promise.resolve();
+/** Runs memory-hungry work one piece at a time, in the order it was asked for. Do not nest: the inner call
+ *  would wait for the outer one. */
+export function heavy<T>(work:()=>Promise<T>):Promise<T>{
+ const run=last.then(work);last=run.catch(()=>{});return run;
+}
+/** Optimised JPEG coding makes a file about a tenth smaller but keeps the whole page in memory twice over.
+ *  Above this many pixels it is off: the pixels are the same, the file is a little larger. */
+export const OPTIMISED_PIXELS=8_000_000;
 /**
  * How far a photographed receipt is turned, so that it can be turned back before the model reads it.
  *

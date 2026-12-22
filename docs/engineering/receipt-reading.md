@@ -106,14 +106,65 @@ and from 12/25 to 22/25 at 10°. The -8° run also lists three more price-less m
 - Each page of a receipt is measured separately, one page at a time. Stored photos are not changed.
 - The measurement runs on a copy of at most 1.5 megapixels. Pages over 30 megapixels are not decoded
   (uploads have the same limit), and a page whose turned canvas would pass 60 megapixels is not turned.
-- It needs about as much memory as sending the page unturned. Peak of a fresh process, median of five
-  runs on macOS, for v0.18.0, the first version of deskewing and now: 340, 632 and 322 MB for an
-  1800x12000 page turned 14.5°, and 613, 779 and 596 MB for a level 455x65000 one. The second varies
-  by 200 MB between runs, in v0.18.0 as well. Not measured on Linux.
+- It needs about as much memory as sending the page unturned. See [memory](#memory).
 
 It corrects rotation only. A page photographed at an angle to the paper (perspective), a curled
 receipt, or one lying sideways is not straightened. All of this was measured on synthetic receipts;
 no real photo has been scored.
+
+## Memory
+
+The production container has 512 MB and one CPU. Before this was limited, one signed-in member could end the
+server for everybody with a single receipt. These are the limits, and where they live:
+
+- **One picture at a time.** Uploads and the worker share one queue (`heavy` in `deskew.ts`), one pixel thread
+  and no cache of decoded pictures. Upload pages are made, written and dropped one by one.
+- **No second copy of a large page.** Optimised JPEG coding held the whole page in memory. Above 8 megapixels
+  it is off, which gives the same pixels in a file about 5 to 40% larger.
+- **Bodies wait outside.** The server reads at most 24 MB of image uploads at once and at most 16 MB for one
+  person (`uploadRoom` in `receipt-files.ts`). The rest wait unread. A stalled upload holds up its own sender,
+  and is cut off after five minutes.
+- **The model request is streamed**, with its length stated, so on the wire it is the request it always was.
+  All pages together weigh at most 16 MB. A page over its share is compressed harder, then made smaller.
+- **Formats that decode all at once have a lower size limit.** WebP up to 12.5 megapixels, AVIF up to 5.9, and
+  progressive or interlaced files depending on their colour depth. Ordinary JPEG and PNG keep the 30 megapixels
+  they had. The answer to a larger one says to save it as a smaller JPEG.
+- **Anything else is refused by its first bytes.** A 3.6 MB SVG used to cost 1.4 GB before it was refused.
+
+There is no limit on the long side. A 455x65000 page is stored and sent at full size, because it no longer costs
+more than any other page and shrinking it is what would make it unreadable.
+
+Peak of a fresh server process in MB, uploads and worker together, measured 2026-12-22. The model was a local
+stand-in that always caused the second question. Idle is about 111.
+
+| | Before | After |
+|---|---|---|
+| one page from the web app (1500x2000) | 219 | 160 |
+| eight such pages | 331 | 226 |
+| one 455x65000 page | 709 | 195 |
+| eight 455x65000 pages | 924 | 213 |
+| eight pages of 30 megapixels of noise | over 2700 | 242 |
+| six members, eight ordinary pages each | 400 | 260 |
+| six members, one 455x65000 page each | 1016 | 256 |
+| the worker on eight long pages during six uploads | 1070 | 281 |
+| the worst found: noise in the worker, six members uploading 8 costly pages each | about 3000 | 409 |
+
+**Only measured on macOS.** The heap was set to what we expect Node to choose in a 512 MB container
+(`--max-old-space-size=256 --max-semi-space-size=8`), and the macOS allocator's cache of freed blocks was off
+(`MallocLargeCache=0`). With neither set, macOS reports more after the change as well: 349 for eight 455x65000
+pages, 967 for the eight noise pages. The two "noise" figures in the Before column were measured without the heap
+setting, because with it the server ran out of heap. How much freed memory glibc keeps in the real container has
+not been measured, so look at the container's own peak after a release.
+
+The worker is slower, because it uses one thread. With the default settings on a Mac with ten cores, and without
+the model: 0.8 s instead of 0.6 s for one ordinary page, 3.2 s instead of 1.9 s for eight, 21 s instead of 5 s for
+eight 455x65000 pages. On the one CPU of the container there were no other cores to lose.
+
+Pages of up to 8 megapixels are stored and sent byte for byte as before, and larger ones with identical pixels,
+unless the receipt is over the 16 MB limit. `tests/receipt-memory.test.ts` holds all of this in place. The vision
+model itself was not run again.
+
+Not limited here: the other JSON routes also accept bodies of 16 MB, and pages are read whole when they are viewed.
 
 ## What to do with it
 
