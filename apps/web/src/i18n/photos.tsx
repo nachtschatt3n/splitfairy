@@ -1,6 +1,40 @@
-import {messages} from './messages.js';
+import {messages,plural} from './messages.js';
 
 /** Photos of places. The texts of photos.tsx. */
 export const t=messages({
+ photosOf:(place:string,n:number)=>`Photos of ${place} (${n})`,
+ position:(i:number,n:number)=>`Photo ${i} of ${n}`,
+ alt:(place:string,i:number)=>`${place}, photo ${i}`,
+ previous:'Previous photo',
+ next:'Next photo',
+ addedBy:(name:string)=>`Added by ${name}`,
+ confirmRemove:'Remove this photo?',
+ remove:'Remove photo',
+ removeNumber:(i:number)=>`Remove photo ${i}`,
+ open:(i:number)=>`Open photo ${i}`,
+ couldNotAdd:'The photos could not be added.',
+ legend:'Photos',
+ adding:(n:number)=>`Adding ${n} ${plural.en(n,'photo','photos')}…`,
+ add:'Add photos',
+ addMore:'Add more photos',
+ addTo:(place:string)=>`Add photos of ${place}`,
+ hint:{stay:'Show everyone what the place looks like. Anyone on the trip can add photos.',event:'A picture of the dish or the moment. Anyone on the trip can add photos.'},
 },{
+ photosOf:(place,n)=>`Fotos von ${place} (${n})`,
+ position:(i,n)=>`Foto ${i} von ${n}`,
+ alt:(place,i)=>`${place}, Foto ${i}`,
+ previous:'Vorheriges Foto',
+ next:'Nächstes Foto',
+ addedBy:name=>`Hinzugefügt von ${name}`,
+ confirmRemove:'Dieses Foto entfernen?',
+ remove:'Foto entfernen',
+ removeNumber:i=>`Foto ${i} entfernen`,
+ open:i=>`Foto ${i} öffnen`,
+ couldNotAdd:'Die Fotos konnten nicht hinzugefügt werden.',
+ legend:'Fotos',
+ adding:n=>`${n} ${plural.de(n,'Foto wird','Fotos werden')} hinzugefügt…`,
+ add:'Fotos hinzufügen',
+ addMore:'Weitere Fotos hinzufügen',
+ addTo:place=>`Fotos von ${place} hinzufügen`,
+ hint:{stay:'Zeig allen, wie es dort aussieht. Alle auf der Reise können Fotos hinzufügen.',event:'Ein Bild vom Essen oder vom Moment. Alle auf der Reise können Fotos hinzufügen.'},
 });

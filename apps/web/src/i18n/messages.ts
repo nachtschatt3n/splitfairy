@@ -15,5 +15,5 @@ export function messages<T extends object>(en:T,de:NoInfer<T>):Readonly<T>{
  sources.set(t,{en,de});
  return t;
 }
-/** Both languages of a catalogue, for tests. */
+/** Both languages of a catalogue: for tests, and to recognise a proposed text that was stored in either. */
 export const bothOf=<T extends object>(t:T)=>sources.get(t) as Record<Language,T>|undefined;
