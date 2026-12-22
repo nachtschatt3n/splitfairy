@@ -36,3 +36,4 @@ the runtime check against the assembled image, including SQLite, sharp and
 backup lock contention. Scan the same image used by the smoke test before
 promotion. For a local image, run `trivy image --scanners vuln --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 splitfairy:local`.
 Exceptions follow the [release gate](engineering/release-gate.md).
+Do not set `LOCPATH` or mount locale data in a deployment: the present exception relies on their absence.

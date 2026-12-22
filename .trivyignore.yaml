@@ -5,5 +5,5 @@ vulnerabilities:
       - pkg:deb/debian/libc6@2.41-12%2Bdeb13u6
     expired_at: 2027-01-31
     statement: >-
-      Debian has no fix yet. The fault needs a locale that uses CP1255 or CP1258. The image contains no
+      Debian 13 has no fix yet. The fault needs a locale that uses CP1255 or CP1258. The image contains no
       locales, and scripts/container/check-runtime.cjs fails the build if that changes.
