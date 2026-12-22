@@ -32,6 +32,7 @@ export function readReceiptCurrency(printed:string|undefined,fallback:Currency):
 const DOLLARS=['USD','CAD','AUD'] as const,CROWNS=['SEK','NOK','DKK'] as const;
 /** Everything a receipt may print for a currency, longer forms before the shorter ones they contain. */
 const PRINTED:[string,...PaidCurrency[]][]=[
+ ['USDOLLARS','USD'],['USDOLLAR','USD'],['DOLLARS',...DOLLARS],['DOLLAR',...DOLLARS],['EUROS','EUR'],['POUNDS','GBP'],['POUND','GBP'],['FRANKEN','CHF'],['ZŁOTY','PLN'],['ZLOTY','PLN'],['ZL','PLN'],['KC','CZK'],
  ['$USD','USD'],['US$','USD'],['$US','USD'],['USD','USD'],['CA$','CAD'],['C$','CAD'],['CAD','CAD'],['AU$','AUD'],['A$','AUD'],['AUD','AUD'],
  ['EURO','EUR'],['EUR','EUR'],['€','EUR'],['£','GBP'],['GBP','GBP'],['CHF','CHF'],['SFR','CHF'],['FR','CHF'],['ZŁ','PLN'],['PLN','PLN'],['KČ','CZK'],['CZK','CZK'],
  ['SEK','SEK'],['NOK','NOK'],['DKK','DKK'],['$',...DOLLARS],['KR',...CROWNS]];

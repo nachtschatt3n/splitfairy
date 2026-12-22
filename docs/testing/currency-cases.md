@@ -92,6 +92,7 @@ Extract v0.19.0 with `git archive` and run its own code, as the bank link tests 
 - `£` without a GBP rate: shown in pounds, cannot be confirmed, and can be once the rate is set.
 - An undetermined receipt cannot be confirmed before the question is answered, by keyboard or by a direct request to the server.
 - Dates: `03/04/26` is 4 March for USD, 3 April for GBP and empty for CAD. `12/20/26` with CAD is 20 December.
+- A receipt of two photos has `reading.pages` 2 and cannot be posted without a currency.
 - Retry, combine and a failed second scan leave no old `reading`. One written before v0.19.0 combined photos is ignored.
 - Voiding the expense returns the receipt with its `reading`.
 - Evaluation: at least two synthetic receipts per new currency, among them bare `$` and `kr`, a VAT summary, a rounding line and a comma decimal. No worse than today on the EUR and USD set.
@@ -100,8 +101,8 @@ Extract v0.19.0 with `git archive` and run its own code, as the bank link tests 
 
 - The answers for a trip with EUR and USD only are the same to the byte, as are the errors.
 - `amount_gbp: 102.5` returns `total_eur: 119.93`, `paid_gbp: 102.5`, `rate: 1.17`.
-- No rate, two amounts, three decimals and zero are refused.
-- `get_trip` shows the three entry names for every currency and never `paid`. Passing the item back to `save_item` unchanged keeps `paid`.
+- No rate, two amounts, three decimals and zero are refused. So is `amount_jpy`, also next to `amount_eur`.
+- `get_trip` shows the three entry names for every currency and never `paid`. Passing the item back to `save_item` unchanged keeps `paid`. With only `entryCurrency` changed it is refused, also as a stay's `bookingExpense`.
 
 ## Wise and exports
 

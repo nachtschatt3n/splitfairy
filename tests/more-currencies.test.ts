@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {afterAll,beforeAll,beforeEach,describe,expect,it} from 'vitest';
 import {createApp} from '../apps/server/src/app.js';
 import {readAmount} from '../apps/server/src/mcp.js';
-import {claimReceipt,normalizeReceiptDate,processReceipt,receiptCurrency} from '../apps/server/src/receipt.js';
+import {claimReceipt,normalizeReceiptDate,processReceipt,receiptCurrency,receiptPage} from '../apps/server/src/receipt.js';
 import {InputError,Store} from '../apps/server/src/store.js';
 import {ApiError} from '../apps/web/src/api.js';
 import {classifyFailure} from '../apps/web/src/offline.js';
@@ -258,6 +258,8 @@ describe('the currency printed on a receipt',()=>{
   ['kr',eur({DKK:.134}),'DKK'],['kr.',eur({DKK:.134,SEK:.09}),undefined],['kr',eur(),undefined],['kr DKK',eur(),'DKK'],['SEK',eur(),'SEK'],['nok',eur(),'NOK'],
   ['£',eur(),'GBP'],['GBP £',eur(),'GBP'],['CHF',eur(),'CHF'],['SFr.',eur(),'CHF'],['Fr.',eur(),'CHF'],['Kč',eur(),'CZK'],['KČ',eur(),'CZK'],['Kc\u030c',eur(),'CZK'],['zł',eur(),'PLN'],['PLN',eur(),'PLN'],
   ['€',{currency:'USD' as const},'EUR'],['EUR',eur({GBP:1.17}),'EUR'],['Euro',{currency:'USD' as const},'EUR'],
+  ['EUROS',eur(),'EUR'],['€ Euros',{currency:'USD' as const},'EUR'],['US Dollars',eur({CAD:.62}),'USD'],['US DOLLAR',eur(),'USD'],['dollars',eur({CAD:.62}),'CAD'],['Dollar',eur({CAD:.62},.92),undefined],
+  ['Pounds',eur(),'GBP'],['POUND',eur(),'GBP'],['Franken',eur(),'CHF'],['złoty',eur(),'PLN'],['zloty',eur(),'PLN'],['zl',eur(),'PLN'],['Kc',eur(),'CZK'],['NZ dollars',eur(),undefined],['Egyptian pounds',eur(),undefined],
   ['NZ$',eur(),undefined],['HK$',eur(),undefined],['R$',eur(),undefined],['S$',eur(),undefined],['MX$',eur(),undefined],['¥',eur(),undefined],['Ft',eur(),undefined],['$ EUR',eur(),undefined],['£ €',eur(),undefined],
   ['',eur(),'EUR'],[undefined,{currency:'USD' as const},'USD'],['none',eur(),'EUR'],['',eur(undefined,.92),'EUR'],['',eur({SEK:.0873}),undefined],['N/A',eur({SEK:.0873}),undefined],
  ] as const)('%s on %j is %s',(printed,trip,expected)=>expect(receiptCurrency(printed,trip)).toBe(expected));
@@ -276,7 +278,7 @@ describe('scanning a receipt in another currency',()=>{
   const t=currencyTrip();if(rates)t.settings({rates});
   t.put(trip=>{trip.receipts.push(scanned({status:'queued',merchant:'',date:'',...before}));});
   const dir=await mkdtemp(join(tmpdir(),'splitfairy-currency-'));await mkdir(join(dir,'receipts',t.id),{recursive:true});
-  await writeFile(join(dir,'receipts',t.id,'r1.jpg'),Buffer.from([1,2,3]));
+  for(let page=1;page<=((before.pages as number)??1);page++)await writeFile(receiptPage(dir,t.id,'r1',page),Buffer.from([1,2,3]));
   let prompt='';
   await processReceipt(t.store,dir,'http://vision.invalid','m',claimReceipt(t.store)!,async(_url,init)=>{prompt=JSON.parse(String(init?.body)).messages[0].content;return answer?new Response(JSON.stringify({message:{content:JSON.stringify(answer)}})):new Response('',{status:500});});
   return {...t,prompt,receipt:t.trip().receipts[0]};
@@ -287,6 +289,11 @@ describe('scanning a receipt in another currency',()=>{
   const {receipt}=await scan(pub);
   expect(receipt).toMatchObject({...empty,merchant:'Copper Kettle',date:'2026-04-03',reading:{printed:'£',currency:'GBP',total:2065,items,pages:1}});
   expect('currency' in receipt).toBe(false);
+ });
+ it('counts every photo of a longer receipt, so that no old client posts it as euros',async()=>{
+  const {receipt,save}=await scan(pub,{GBP:1.17},{pages:2});
+  expect(receipt).toMatchObject({...empty,pages:2,reading:{printed:'£',currency:'GBP',total:2065,items,pages:2}});
+  expect(()=>save('expense',expense(2065,{receiptIds:['r1']}))).toThrow(/which currency/);
  });
  it('says when the currency could not be determined, and keeps the numbers',async()=>{
   const {receipt}=await scan({...pub,currency:' kr '});
@@ -376,6 +383,13 @@ describe('over HTTP and MCP',()=>{
    await expect(agent('add_expense',{title:'X',paid_by:'Cedar',...args})).rejects.toThrow(error);
   expect((await trip()).expenses).toHaveLength(1);
  });
+ it('refuses an amount in a currency it does not know, and ignores other unknown keys',async()=>{
+  const sent={title:'Ramen',paid_by:'Cedar'};
+  for(const key of ['amount_jpy','paid_gbp'])for(const known of [{},{amount_eur:10}])
+   await expect(agent('add_expense',{...sent,...known,[key]:1000})).rejects.toThrow(new RegExp(`^Unknown parameter ${key}\\. .*amount_eur`));
+  expect((await trip()).expenses).toHaveLength(0);
+  expect(await agent('add_expense',{...sent,amount_eur:10,currency:'EUR',amount:10})).toMatchObject({total_eur:10});
+ });
  it('shows every currency under the three familiar names, and takes them back',async()=>{
   await open({GBP:1.17,CHF:1.0725});
   const {id}=await agent('add_expense',{title:'Dinner',amount_gbp:102.5,paid_by:'Cedar'}),names={entryCurrency:'GBP',entryTotal:10250,entryRate:1.17};
@@ -400,6 +414,19 @@ describe('over HTTP and MCP',()=>{
   await open({CHF:1.0725});
   await agent('save_item',{entity:'expense',item});await agent('save_item',{entity:'stay',item:stay});
   expect((await trip()).expenses.map(e=>e.paid)).toEqual(Array(2).fill(paid('CHF',4735).paid));
+ });
+ it('refuses the old amount and rate under a new currency, on an expense and on a stay',async()=>{
+  await open({GBP:1.17,CHF:1.0725});
+  const cost={...expense(11993,{entryCurrency:'GBP',entryTotal:10250,entryRate:1.17}),id:'b1',category:'stay'},francs={entryCurrency:'CHF',entryTotal:4735,entryRate:1.0725};
+  const {id}=await agent('save_item',{entity:'stay',item:{name:'Flat',from:'2026-03-02',to:'2026-03-05',expenseId:'b1',bookingExpense:cost}});
+  const [item]=(await agent('get_trip',{})).trip.expenses,{allocations:_a,authorId:_b,...full}=item;
+  const stay=(bookingExpense:object)=>agent('save_item',{entity:'stay',item:{id,bookingExpense}});
+  await expect(agent('save_item',{entity:'expense',item:{...item,entryCurrency:'CHF'}})).rejects.toThrow(/own entryTotal and entryRate/);
+  await expect(stay({...full,entryCurrency:'CHF'})).rejects.toThrow(/own entryTotal and entryRate/);
+  expect((await trip()).expenses).toMatchObject([{version:1,...paid('GBP',10250)}]);
+  await stay(full);
+  await stay({...expense(5078,francs),id:'b1',category:'stay',version:2});
+  expect((await trip()).expenses).toMatchObject([{total:5078,version:3,...paid('CHF',4735)}]);
  });
  it('answers for euros and dollars exactly as before',async()=>{
   const {version}=await trip();

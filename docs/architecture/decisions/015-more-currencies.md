@@ -126,6 +126,7 @@ A new function, `receiptCurrency`, decides the currency from a closed list. Spac
 | `SEK`, `NOK`, `DKK` | that one |
 | `$` alone | One of USD, CAD, AUD, see below |
 | `kr` alone | One of SEK, NOK, DKK, see below |
+| A plain word: `Euros`, `Pounds`, `Franken`, `Zloty`, `US Dollars`; `Zl`, `Kc` without accents | That currency. `Dollars` alone is read like `$` |
 | Two different currencies, or anything else such as `¥`, `NZ$`, `R$` | Not determined |
 | Nothing, or a word for it such as `none` | The trip currency, as today. Not determined if the trip has any of the new rates. |
 
@@ -149,10 +150,10 @@ Existing names and values stay. The ledger is still EUR or USD, so `total_eur`, 
 
 | Tool | Addition |
 | --- | --- |
-| `add_expense` | `amount_gbp`, `amount_chf` and so on, one parameter per currency. The answer adds `paid_gbp` and `rate`, as `paid_usd` today. |
+| `add_expense` | `amount_gbp`, `amount_chf` and so on, one parameter per currency. The answer adds `paid_gbp` and `rate`, as `paid_usd` today. An unknown parameter starting with `amount_` or `paid_` is refused; others are ignored, as before. |
 | `update_trip` | `rates`, an object by currency, `null` to remove. `foreign_rate` stays the EUR/USD rate. The answer returns both. |
 | `get_trip` | An expense in a new currency is shown with `entryCurrency`, `entryTotal` and `entryRate` instead of `paid`. `inOtherCurrency` counts it. |
-| `save_item` | Accepts these three names for every currency, also in a stay's `bookingExpense`, and stores the right field. A new `entryCurrency` needs its own amount and rate. `paid` itself is refused here. |
+| `save_item` | Accepts these three names for every currency, also in a stay's `bookingExpense`, and stores the right field. A new `entryCurrency` needs its own amount and rate; sending the stored ones again is refused. `paid` itself is refused here. |
 | `create_trip` | Still EUR or USD. |
 
 One parameter per currency follows B23: the name states the currency, so an amount cannot arrive without one. A pair `amount` and `currency` would let an agent leave out the second half. Two amounts in one call are refused. The errors for a missing amount and a closed currency list the currencies the trip takes, and are unchanged for a trip without new rates. The answer of `update_trip` names `rates` only if the trip has some or the call sent some.

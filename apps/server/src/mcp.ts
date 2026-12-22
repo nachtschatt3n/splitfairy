@@ -52,6 +52,12 @@ function stored(expense:any){
  const {entryCurrency,entryTotal,entryRate,...value}=expense;
  return isExtra(entryCurrency)?{...value,paid:{currency:entryCurrency,total:entryTotal,rate:entryRate}}:expense;
 }
+/** An amount and rate left over from one currency would otherwise pass as another's. */
+function refuseRelabel(base:any,item:any){
+ if([base,item].some(e=>isExtra(e.entryCurrency))&&(item.entryCurrency??base.entryCurrency)!==base.entryCurrency
+  &&(item.entryTotal===undefined||item.entryRate===undefined||(item.entryTotal===base.entryTotal&&item.entryRate===base.entryRate)))
+  throw new Error('A new entryCurrency needs its own entryTotal and entryRate');
+}
 
 function tripView(trip:Trip,requested:readonly Section[]){
  const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,...rest}=trip;
@@ -120,6 +126,11 @@ export function readAmount(trip:Pick<Trip,'currency'|'foreignRate'|'rates'>,inpu
  if(!Number.isSafeInteger(total)||!total)throw new Error('Give a non-zero amount');
  return {total,entry:{entryCurrency:currency,entryTotal:cents,entryRate}};
 }
+/** Other unknown keys are still ignored, but a dropped amount would be money nobody hears about. */
+function refuseUnknownAmounts(input:object){
+ const unknown=Object.keys(input).filter(key=>/^(amount|paid)_/.test(key)&&key!=='paid_by'&&!Object.hasOwn(AMOUNTS,key));
+ if(unknown.length)throw new Error(`Unknown parameter ${unknown.join(', ')}. Give the amount as one of ${Object.keys(AMOUNTS).join(', ')}`);
+}
 function tools(server:McpServer,api:Api,baseUrl:string){
  const trip=async(id:string):Promise<{trip:Trip;role:string}>=>api('GET',`/api/v1/trips/${encodeURIComponent(id)}`);
  const command=(tripId:string,entity:string,action:'save'|'delete',expectedVersion:number,value:unknown)=>api('POST',`/api/v1/trips/${encodeURIComponent(tripId)}/commands`,{mutationId:randomUUID(),entity,action,expectedVersion,value});
@@ -175,11 +186,13 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
    let value={...base,...item,id:old?.id??randomUUID(),version:old?.version??0};
    if(entity==='expense'){
     if('paid' in item)throw new Error('Give what was paid as entryCurrency, entryTotal and entryRate');
-    // An amount and rate left over from one currency would otherwise be relabelled as another.
-    if([base,item].some(e=>isExtra(e.entryCurrency))&&(item.entryCurrency??base.entryCurrency)!==base.entryCurrency&&(item.entryTotal===undefined||item.entryRate===undefined))
-     throw new Error('A new entryCurrency needs its own entryTotal and entryRate');
+    refuseRelabel(base,item);
     value=stored(value);
-   }else if(entity==='stay'&&value.bookingExpense)value.bookingExpense=stored(value.bookingExpense);
+   }else if(entity==='stay'&&value.bookingExpense){
+    const cost=view.trip.expenses.find(e=>e.id===value.bookingExpense.id);
+    refuseRelabel(cost?named(cost):{},value.bookingExpense);
+    value.bookingExpense=stored(value.bookingExpense);
+   }
    const next=await command(trip_id,entity,'save',old?.version??0,value);
    const saved=(next.trip[LISTS[entity]] as {id:string}[]).find(x=>x.id===value.id);
    return entity==='expense'?named(saved as Expense):saved;
@@ -195,11 +208,12 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
   }));
 
  server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. Give the amount in one currency: the trip\'s own, or one the trip has a rate for. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
-  inputSchema:{trip_id:z.string(),title:z.string().min(1).max(160),...AMOUNTS,paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
+  inputSchema:z.looseObject({trip_id:z.string(),title:z.string().min(1).max(160),...AMOUNTS,paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
    category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),
    split:z.object({mode:z.enum(SPLIT_MODES).default('families'),families:z.array(z.string()).optional().describe('families mode: which families (default all)'),
-    people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()}},
+    people:z.array(z.string()).optional().describe('equal mode: who shares it (default everyone)'),values:z.record(z.string(),z.number()).optional().describe('shares/exact/percent/adjust: person id or name → number')}).optional()})},
   input=>guard(async()=>{
+   refuseUnknownAmounts(input);
    const view=await trip(input.trip_id),t=view.trip,currency=t.currency??'EUR';
    const {total,entry}=readAmount(t,input);
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
