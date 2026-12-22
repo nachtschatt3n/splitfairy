@@ -209,7 +209,8 @@ export type TripTheme=typeof TRIP_THEMES[number];
  *  ones can still be edited, voided, restored or put into the trip currency. A foreign expense queued
  *  offline is then refused, and stays on the device for review until a rate is set or it is discarded.
  *  `rates`: the same for each currency outside the EUR/USD pair. */
-export type Trip={currency?:Currency;foreignRate?:number;rates?:Partial<Record<ExtraCurrency,number>>;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];activity:{id:string;at:string;actor:string;description:string}[]};
+export type Trip={currency?:Currency;foreignRate?:number;rates?:Partial<Record<ExtraCurrency,number>>;id:string;name:string;start:string;end:string;version:number;archived:boolean;theme?:TripTheme;/** Organizers can pause the weekly settle-up emails. */remindersOff?:boolean;families:Family[];people:Person[];events:Event[];shopping:Shopping[];gear?:Gear[];transport?:Transport[];stays?:Stay[];legs?:Leg[];expenses:Expense[];payments:Payment[];receipts:Receipt[];photos?:Photo[];files?:StayFile[];/** Pairs of expenses that are two payments although they look like one, each with the date and total the answer was
+ *  about (decision 016). Read and written only by duplicates.ts. */notDuplicates?:{ids:[string,string];seen:[string,string]}[];activity:{id:string;at:string;actor:string;description:string}[]};
 /** Whether NEW amounts may be entered in a currency other than the trip's own. The organizer's rate is
  *  the switch: clearing it turns foreign entry off. Null is what a rate cleared offline looks like
  *  until the server has caught up. Expenses already recorded are not affected either way. */
@@ -246,7 +247,17 @@ export function entryCurrencies(trip:Rates,...stated:(PaidCurrency|''|undefined)
  const used=currenciesInUse(trip);
  return PAID_CURRENCIES.filter(c=>used.includes(c)||stated.includes(c));
 }
-export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete']),expectedVersion:z.number().int().nonnegative(),value:z.unknown()});
+/** How a person answers whether two expenses are one payment: `both` are right, only `one` is, or `merge` them. */
+export const PAIR_ANSWERS=['both','one','merge'] as const;
+export type PairAnswer=typeof PAIR_ANSWERS[number];
+/** `resolve` answers a question about two saved expenses: `value` is the one to keep, `pair` names the other.
+ *  `notDuplicateOf` says while saving an expense that it is another payment than these, as they were shown. */
+export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','person','event','shopping','gear','transport','stay','leg','expense','payment','trip']),action:z.enum(['save','delete','resolve']),expectedVersion:z.number().int().nonnegative(),value:z.unknown(),
+ pair:z.object({answer:z.enum(PAIR_ANSWERS),id,version:z.number().int().nonnegative()}).optional(),
+ notDuplicateOf:list(z.object({id,date:isoDate,total:money}),20).optional()})
+ .refine(c=>(c.action==='resolve')===!!c.pair,{path:['pair']})
+ .refine(c=>c.entity==='expense'||(!c.pair&&!c.notDuplicateOf),{path:['entity']})
+ .refine(c=>c.action==='save'||!c.notDuplicateOf,{path:['notDuplicateOf']});
 export type Command=z.infer<typeof commandSchema>;
 /** `language` is what this person chose for the app and their emails; without one the app follows the device and emails are English. */
 export type User={id:string;email:string;name:string;admin:boolean;language?:Language};

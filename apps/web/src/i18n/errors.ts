@@ -140,6 +140,8 @@ const DE:German<typeof ERRORS>={
  LINES_MISMATCH:'Die Positionen ergeben nicht die Summe des Belegs.',
  ITEM_SPLIT_MISMATCH:'Die Aufteilung passt nicht zur Position.',
  RECEIPT_LINK_FIXED:'Belege können nicht zu einer anderen Ausgabe verschoben werden.',
+ EXPENSE_RECEIPTS_LIMIT:({max})=>`Eine Ausgabe kann höchstens ${max} Belege haben.`,
+ DUPLICATE_CHANGED:'Eine der beiden Ausgaben wurde geändert, oder jemand hat schon geantwortet. Sieh sie dir noch einmal an.',
  RECEIPT_NOT_READY:'Der Beleg kann noch nicht geprüft werden.',
  HISTORY_SPLIT:'Die frühere Aufteilung lässt sich nicht bestätigen.',
  HISTORY_ALLOCATIONS:'Die früheren Anteile sind ungültig.',
