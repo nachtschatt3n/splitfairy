@@ -1,6 +1,6 @@
 # Security review
 
-**Approved** at pre-squash commit `a0cdcbe`, with one low finding, fixed: finding the pairs had no limit on the comparisons. A member could enter thousands of expenses of one amount and day that do not match, and the screens of everyone on the trip would freeze. 16,000 of them took 12 seconds. The search now ends after two million comparisons, latest first. The final approval of the fixes is open.
+**Approved** at pre-squash commit `a0cdcbe`, with one low finding, fixed: finding the pairs had no limit on the comparisons. A member could enter thousands of expenses of one amount and day that do not match, and the screens of everyone on the trip would freeze. 16,000 of them took 12 seconds. The search now ends after two million comparisons, latest first. The independent check of the fixes at pre-squash commit `754f902` **approved** them, security included.
 
 Confirmed:
 

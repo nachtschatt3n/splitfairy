@@ -10,3 +10,5 @@ The coordinator owns these. Record defects and automate a regression for each re
 - If the reply to an answer is lost and the server is rolled back before the retry, the app says that nothing was changed although it was. No data is lost. It needs both within minutes.
 - A voided expense cannot be restored once its receipt was discarded, also without this feature. Consider returning a discarded receipt to its expense.
 - On a shared device, "Two payments" is not stored if the entry itself had already arrived with a lost reply. The question then stands under Spend.
+- On a shared device, if the reply to "One payment" is lost and the other answer is pressed before the trip refreshes, the form keeps saying that the item changed elsewhere. The expense is saved once and closing the form shows it. Keep the first attempt beside the latest one.
+- Ask two people who did not build it, one per language, what each button will do before they press it.

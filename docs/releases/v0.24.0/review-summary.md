@@ -1,6 +1,6 @@
 # Code review
 
-**Changes required** at pre-squash commit `a0cdcbe` by the reviews of the ledger and the web app. The rehearsal of upgrade and rollback approved it with two low findings. All are fixed, each with a test that fails without the fix. The final approval of the fixes is open.
+**Changes required** at pre-squash commit `a0cdcbe` by the reviews of the ledger and the web app. The rehearsal of upgrade and rollback approved it with two low findings. All are fixed, each with a test that fails without the fix. An independent check **approved** the fixes at pre-squash commit `754f902`. It left one low finding, in the [follow-ups](improvements.md).
 
 | Severity | Finding | Fix |
 |---|---|---|

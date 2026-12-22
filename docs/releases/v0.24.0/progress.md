@@ -1,6 +1,6 @@
 # B25 handover
 
-Designed on 22 December 2026 on `release/v0.24.0`, which contains the released v0.23.0. The rule, the server, the assistants, the offline part and the screens are built. Four reviews are done and their findings fixed. The check with two people, the final approval and the CI matrix are open.
+Designed on 22 December 2026 on `release/v0.24.0`, which contains the released v0.23.0. The rule, the server, the assistants, the offline part and the screens are built. Four reviews are done, their findings are fixed, and the fixes are approved at pre-squash commit `754f902`. Only records changed after it. The check with two people was not done.
 
 Before choosing where to store an answer, the code of v0.21.0, v0.22.0 and v0.23.0 was run from the tags against a trip with the planned data: settings, edits, voiding, deleting a plan, a merged pair with its receipt and stay, a backup, and the first form of the new commands. The results are in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md#old-and-new-together). That was a throwaway script. It did not restore a backup and did not open the web screens apart from the refused change. `tests/duplicate-rollback.test.ts` now does both.
 
@@ -20,7 +20,7 @@ Built so far:
 
 Finding the pairs among 2,000 expenses of one amount and day took 156 ms on the development Mac when every two had to be compared and none matched, and 1 ms when all matched. Beyond two million comparisons the search ends, so more expenses barely take longer.
 
-The screens were looked at in English and German, at 375 px and on a desktop, in light mode. Axe also checked them in dark mode. All local runs used Chromium only; WebKit and Firefox are left to CI.
+The screens were looked at in English and German, at 375 px and on a desktop, in light mode. Axe also checked them in dark mode. All local runs used Chromium only. CI ran the full matrix with WebKit and Firefox on pre-squash commit `a0cdcbe`, before the fixes: 511 passed, 36 skipped, and one test passed only when repeated, because its page load was interrupted.
 
 To know when changing it:
 
@@ -35,7 +35,7 @@ To know when changing it:
 
 Four independent reviews looked at pre-squash commit `a0cdcbe`: the ledger, the web app, security, and upgrade and rollback with real builds of v0.23.0. The [code review](review-summary.md) and the [security review](security-summary.md) list what they found and how it was fixed.
 
-Next: the final approval of the fixes, two people who did not build it (one per language), and the full matrix in CI.
+Next: the full matrix in CI on the final commit. Two people who did not build it (one per language) have not tried the wording. The operator is the first to use it, after the release.
 
 Open questions for the operator, none of which blocks the work:
 
