@@ -1,3 +1,3 @@
 # Handover
 
-D13, E10 and F10 are being built in separate lanes. Nothing is integrated, and no candidate commit or digest exists. Reviews and deployment are outstanding until [metrics](metrics.json) says released.
+D13, D14, E10, F10 and F12 are integrated on `release/v0.20.0`. Reviews, CI and deployment are outstanding until [metrics](metrics.json) says released.
