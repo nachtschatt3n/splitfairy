@@ -1,6 +1,6 @@
 # 016. Expenses entered twice
 
-**Status** Proposed for v0.24.0 (B25). The rule, the server and the assistants are built; the app is not. Extends [002](002-integer-cents.md), [005](005-offline-isolation.md) and [006](006-receipt-review.md), whose rules all still apply.
+**Status** Proposed for v0.24.0 (B25). Built; the understandability gate, the independent reviews and the CI matrix are open. Extends [002](002-integer-cents.md), [005](005-offline-isolation.md) and [006](006-receipt-review.md), whose rules all still apply.
 
 Two people can enter the same dinner, by hand, from a receipt photo or through an assistant. Both records are valid, so nothing notices, and every family pays its share twice. This is about two **different** expense records. Two edits of the **same** expense are already compared under Sync & history.
 

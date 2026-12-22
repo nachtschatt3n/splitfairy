@@ -1,6 +1,6 @@
 # Open acceptance criteria
 
-The server part is built. The screens and the offline part are not, so their gates are open. These are met on the server:
+Everything is built. Open: **Understandable**, the CI matrix and the independent reviews. These gates have tests:
 
 | Gate | Test |
 |---|---|
@@ -9,6 +9,8 @@ The server part is built. The screens and the offline part are not, so their gat
 | Stay and Wise links follow the payment, except the new stay form | `tests/duplicate-answers.test.ts`, `tests/duplicate-rollback.test.ts` |
 | Assistants, comparing the fields of the answers and not yet their bytes with v0.23.0 | `tests/mcp.test.ts` |
 | Rollback | `tests/duplicate-rollback.test.ts` |
+| Before saving; offline answers; shared device; two languages; the new stay form | `tests/browser/twice.spec.ts`, `tests/duplicate-offline.test.ts` |
+| After synchronizing | `tests/e2e/twice.spec.ts` |
 
 - **The rule.** Every example in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md) is a test, asked or not asked, in both orders of the pair. So are each paid currency, two paid amounts that convert to one total, refunds, zero, drafts, voided expenses, month and year ends, several payers and several plans.
 - **Nothing moves by itself.** Property test: finding pairs and "keep both" leave every total, payer, split, allocation and balance as they were.
