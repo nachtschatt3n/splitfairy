@@ -596,7 +596,7 @@ input[type=date]{min-width:150px}
  .overdue-badge,.trip-status.urgent{background:#4a1d0f;color:#fdba98}
  .trip-card.urgent{border-color:#9a3412;box-shadow:inset 4px 0 0 #fb923c}
 }
-.overdue-badge,.trip-status.urgent{white-space:nowrap}
+.overdue-badge{white-space:nowrap}
 /* Packing: compact header, a quick-add bar that keeps its choices, rows you can rename in place */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .card.packing{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
