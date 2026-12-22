@@ -4,9 +4,9 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
 import {join} from 'node:path';
-import {publishPages,recoverPages,retireSources} from './receipt-files.js';
-import {mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
-import sharp from 'sharp';
+import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,uploadRoom} from './receipt-files.js';
+import {mkdir,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip} from './store.js';
 import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
@@ -228,34 +228,29 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!status.valid)throw new InputError('Invalid balances. Review the ledger before settling.');
   return {currency:trip.currency,balances:status.balances,transfers:status.transfers,optimal:status.optimal};
  });
- app.post('/api/v1/trips/:tripId/receipts',async(request,reply)=>{
+ const room=uploadRoom(request=>auth(request).id);
+ app.post('/api/v1/trips/:tripId/receipts',{onRequest:room.enter},room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('Trip is archived');
   // `more`: further photos of the same long receipt, top to bottom.
   const body=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
-  const normalize=async(data:string)=>{
-   const source=Buffer.from(data,'base64');if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
-   try{const format=(await sharp(source).metadata()).format;if(!['jpeg','png','webp','heif'].includes(format??''))throw new Error('format');return await sharp(source,{limitInputPixels:30_000_000}).rotate().resize({width:1800,withoutEnlargement:true}).jpeg({quality:83}).toBuffer();}catch{throw new InputError('Invalid photo');}
-  };
-  const pages=[await normalize(body.image)];for(const page of body.more)pages.push(await normalize(page));
-  const id=body.uploadId??randomUUID();
-  const prior=config.store.getTrip(user,tripId).receipts.find(r=>r.id===id);
-  if(prior){
-   if(prior.authorId!==user.id||(prior.pages??1)!==pages.length)throw new ConflictError('Upload ID reused');
-   for(const [i,page] of pages.entries())if(!page.equals(await readFile(receiptPage(config.dataDir,tripId,id,i+1))))throw new ConflictError('Upload ID reused');
-   config.store.writeRole(auth(request),tripId);
-   return prior;
-  }
-  return publishPages(config.dataDir,tripId,id,1,pages,()=>{
+  const images=[body.image,...body.more],id=body.uploadId??randomUUID();
+  return publishPages(config.dataDir,tripId,id,1,images.map(image=>()=>normalizePage(image)),()=>{
    config.store.writeRole(auth(request),tripId);
    const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('Trip is archived');
    if(trip.receipts.some(r=>r.id===id)||config.store.db.prepare('SELECT 1 FROM receipt_sources WHERE trip_id=? AND source_id=?').get(tripId,id))throw new ConflictError('Upload ID reused');
-   const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(pages.length>1?{pages:pages.length}:{})};
+   const receipt:Receipt={id,status:'queued',items:[],total:null,merchant:'',date:'',error:null,version:1,authorId:user.id,...(images.length>1?{pages:images.length}:{})};
    trip.receipts.push(receipt);trip.version++;
    config.store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);
    recordUsage(config.store.db,'receipt');
    config.store.notifyChange(tripId);reply.status(201);return receipt;
+  },async staged=>{
+   const prior=config.store.getTrip(user,tripId).receipts.find(r=>r.id===id);if(!prior)return;
+   if(prior.authorId!==user.id||(prior.pages??1)!==staged.length)throw new ConflictError('Upload ID reused');
+   for(const [i,page] of staged.entries())await heavy(async()=>{if(!(await readFile(page)).equals(await readFile(receiptPage(config.dataDir,tripId,id,i+1))))throw new ConflictError('Upload ID reused');});
+   config.store.writeRole(auth(request),tripId);
+   return prior;
   });
- });
+ }));
  const photoFolder=(tripId:string)=>join(config.dataDir,'photos',tripId);
  /** Removes image files whose photo is no longer on the trip (after a stay was deleted). */
  const prunePhotoFiles=async(tripId:string,trip:Trip)=>{
@@ -263,7 +258,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const files=await readdir(photoFolder(tripId)).catch(()=>[] as string[]);
   await Promise.all(files.filter(f=>!keep.has(f.replace(/(-thumb)?\.jpg$/,''))).map(f=>rm(join(photoFolder(tripId),f),{force:true})));
  };
- app.post('/api/v1/trips/:tripId/photos',async(request,reply)=>{
+ app.post('/api/v1/trips/:tripId/photos',{onRequest:room.enter},room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
   const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:'Choose a stay or a plan'}).parse(request.body);
@@ -271,19 +266,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('Stay not found');
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('Plan not found');
   if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
-  const source=Buffer.from(body.image,'base64');if(source.length<100||source.length>10_000_000)throw new InputError('Invalid image size');
-  let image:Buffer,thumb:Buffer;
-  try{
-   const format=(await sharp(source).metadata()).format;if(!['jpeg','png','webp','heif'].includes(format??''))throw new Error('format');
-   const upright=sharp(source,{limitInputPixels:40_000_000}).rotate();
-   image=await upright.clone().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer();
-   thumb=await upright.clone().resize({width:480,height:360,fit:'cover'}).jpeg({quality:76,mozjpeg:true}).toBuffer();
-  }catch{throw new InputError('Invalid photo');}
+  const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
   const id=body.uploadId??randomUUID();await mkdir(photoFolder(tripId),{recursive:true});
   await writeFile(join(photoFolder(tripId),`${id}.jpg`),image,{mode:0o600});await writeFile(join(photoFolder(tripId),`${id}-thumb.jpg`),thumb,{mode:0o600});
   try{const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;}
   catch(error){await prunePhotoFiles(tripId,config.store.getTrip(user,tripId));throw error;}
- });
+ }));
  app.get('/api/v1/trips/:tripId/photos/:photoId',async(request,reply)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string},trip=config.store.getTrip(user,tripId);
   if(!(trip.photos??[]).some(p=>p.id===photoId))throw new AccessError();
@@ -352,12 +340,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const plan=config.store.receiptsToMerge(user,tripId,ids);
   await retireSources(config.store,config.dataDir,tripId);
   const total=plan.reduce((n,r)=>n+r.pages,0);if(total>MAX_RECEIPT_PAGES)throw new InputError(`A receipt can have at most ${MAX_RECEIPT_PAGES} photos`);
-  const copies:Buffer[]=[];
+  const copies:(()=>Promise<Buffer>)[]=[];
   for(const source of plan){
    for(let p=1;p<=source.pages;p++){
-    const image=await readFile(receiptPage(config.dataDir,tripId,source.id,p));
-    if(!image.length)throw new InputError('Missing receipt page');
-    if(source!==plan[0])copies.push(image);
+    const page=receiptPage(config.dataDir,tripId,source.id,p);
+    if(!(await stat(page)).size)throw new InputError('Missing receipt page');
+    if(source!==plan[0])copies.push(()=>readFile(page).catch(()=>{throw new ConflictError('Receipt pages have changed');}));
    }
   }
   const trip=await publishPages(config.dataDir,tripId,plan[0].id,plan[0].pages+1,copies,()=>{
