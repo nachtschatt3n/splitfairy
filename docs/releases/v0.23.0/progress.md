@@ -18,9 +18,10 @@ Locally, type check, unit tests and build pass, and so do the mocked browser sui
 Open before release:
 
 - Compare the first line of a real English CSV statement with the [accepted columns](acceptance.md#what-the-parser-accepts).
-- Whether `Amount` includes the fee. The app shows `Amount` as what was charged and ignores `Total fees`. If that is wrong, the charge shown is too low by the fee. No ledger amount is affected.
+  On 22 December 2026 no real export was found to compare. Several public importers use the same 23 names, and an older export with 19 columns also exists, which is refused.
+- Whether `Amount` includes the fee. Three public projects say so for an export without separate fees. The app shows `Amount` as what was charged and ignores `Total fees`. If that is wrong, the charge shown is too low by the fee. No ledger amount is affected.
 - The names of the types that are left out, such as cashback and card orders, were not checked against Wise's list. A wrong name means such a row is listed without a suggestion.
-- One importer strips commas from amounts. If real statements use them as thousands separators, files with amounts from 1,000 are refused.
+- One importer strips commas from amounts. If real statements use them as thousands separators, files with amounts from 1,000 are refused. The public samples with amounts of that size in `Amount` have no comma. For `Exchange To Amount` none was found.
 - Run the browser tests in WebKit and Firefox. In Safari, also check that going back to a page after signing out does not show an old screen.
 - Run one backup in the real container. `VACUUM INTO` was measured on macOS with only the data and backup folders writable, not under a 512 MB container limit.
 
