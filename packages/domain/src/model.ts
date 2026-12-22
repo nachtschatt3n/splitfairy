@@ -141,6 +141,7 @@ export const SPLIT_MODES=['equal','exact','percent','shares','adjust','families'
 export type SplitMode=typeof SPLIT_MODES[number];
 export const splitSchema=z.object({amount:money,eventId:id.nullable().default(null),eventVersion:z.number().int().optional(),weights:list(weightedSchema,100),fixed:list(z.object({familyId:id,amount:money})).default([]),
  personFixed:list(z.object({personId:id,amount:money}),100).default([]),mode:z.enum(SPLIT_MODES).optional()});
+export const MAX_EXPENSE_RECEIPTS=10;
 export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:list(splitSchema,100)});
 /**
  * `total`, `payers`, `lines` and the derived allocations are ALWAYS trip-currency cents: the ledger
@@ -150,7 +151,7 @@ export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:mon
  * `paid` is the same statement for the currencies outside the EUR/USD pair. A command may send null to
  * say that nothing foreign was paid; null is never stored. Read either spelling with `entryOf`.
  */
-export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),notes:z.string().max(2000).default(''),receiptIds:list(id,10).default([]),status:z.enum(['draft','posted','void']),
+export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),notes:z.string().max(2000).default(''),receiptIds:list(id,MAX_EXPENSE_RECEIPTS).default([]),status:z.enum(['draft','posted','void']),
  entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),
  paid:z.object({currency:z.enum(EXTRA_CURRENCIES),total:money,rate}).nullable().optional(),version})
  .superRefine((expense,ctx)=>{
