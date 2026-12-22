@@ -1,6 +1,6 @@
 # Security review
 
-**Approved** at `04b4334`, and again for the later fixes at `cff25fc`.
+**Approved** at pre-squash commit `04b4334`, and again for the later fixes at pre-squash commit `cff25fc`.
 
 Private items did not leak through comparisons, and the server refused every role, archive and ownership bypass tried when reapplying changes. The crash endpoint, which works signed out, logged only an allowlisted error class and held its size and rate limits. Decompression bombs were not decoded.
 
