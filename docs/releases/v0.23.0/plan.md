@@ -1,7 +1,7 @@
 # v0.23.0 candidate: connect an expense to a Wise transaction
 
 Builds on v0.22.0. It was planned as v1.3.0 first. The design is [decision 014](../../architecture/decisions/014-bank-links.md). Gates and evidence are in
-[acceptance](acceptance.md). N01–05, Q01–04 and R01–03 are built. Nothing is reviewed or released.
+[acceptance](acceptance.md). N01–05, Q01–04 and R01–03 are built and [reviewed](review-summary.md).
 
 | ID | Item |
 |---|---|

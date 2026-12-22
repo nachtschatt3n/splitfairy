@@ -5,7 +5,7 @@ transaction that paid for it, that connection survives a reinstall, and no other
 that the Wise account exists. The design is
 [decision 014](../../architecture/decisions/014-bank-links.md).
 
-N01–05, Q01–04 and R01–03 are built. All gates below pass except **A real header**, which needs a person with a Wise account.
+N01–05, Q01–04 and R01–03 are built. All gates below pass except **A real header**. It was **not met**: the operator decided on 22 December 2026 to release without it.
 
 | Gate | Evidence |
 |---|---|
@@ -55,7 +55,7 @@ Gates:
 - **Late answers.** A refusal or an answer for one person does nothing on the next person’s screen.
 - **A real header.** Someone with a Wise account confirms that the first line of a current English CSV
   statement matches the list in the decision. Only that line is compared, and no file enters the
-  repository, a log or a review.
+  repository, a log or a review. **Waived by the operator for v0.23.0, not passed.** The first real import is the test.
 
 ## What the parser accepts
 

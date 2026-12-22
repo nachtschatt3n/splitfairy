@@ -7,7 +7,7 @@ The coordinator fixes the domain contract before parallel edits. Land H01–10 f
 v0.22.0 does not wait for the operator.
 
 - v0.22.0: B24 and the account page (M02–03), which takes over the language setting from the name sheet. B24 adds optional fields and no migration; its receipt reader must not be released before its web screens.
-- v0.23.0: N, Q and R01–03. Built. The release waits for one fact from the operator. See the lanes below.
+- v0.23.0: N, Q and R01–03. Built. The operator decided to release it before a real statement could be compared.
 
 ## v1.0.0
 

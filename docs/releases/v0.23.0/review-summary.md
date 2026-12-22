@@ -1,6 +1,6 @@
 # Code review
 
-**Approved** at pre-squash commit `4e81462`, on the condition that the header of a real English statement is confirmed before release. Two low findings:
+**Approved** at pre-squash commit `4e81462`, on the condition that the header of a real English statement is confirmed before release. The operator waived that condition on 22 December 2026, so the format is still unconfirmed. A file that differs is refused, and no balance can change. Two low findings:
 
 | Finding | Fix |
 |---|---|

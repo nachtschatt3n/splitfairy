@@ -92,7 +92,7 @@ Assumed, not confirmed:
 - without separate fee lines, `Amount` includes the fee
 - `Exchange To Amount` on a card payment is the amount in the shop's currency
 
-**Before release, someone with a Wise account must compare the first line of a real export with this list.** That line contains no bank data. No real file has been used for this design. Wrong assumptions about the exchange amount cost a suggestion, and unstable values cost duplicate detection. Neither can move money.
+**Before release, someone with a Wise account must compare the first line of a real export with this list.** That line contains no bank data. The operator waived this for v0.23.0 on 22 December 2026. No real file has been used for this design. Wrong assumptions about the exchange amount cost a suggestion, and unstable values cost duplicate detection. Neither can move money.
 
 ### What is refused
 

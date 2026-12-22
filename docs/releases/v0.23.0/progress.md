@@ -15,7 +15,7 @@ R04, fetching from Wise, waits for the operator.
 
 Locally, type check, unit tests and build pass, and so do the mocked browser suite and the real-server suite at phone and desktop size, with one cached Chromium. Every state of the screen was looked at in both languages at 375 px and on a desktop, in light mode only. No real phone and no real statement was used.
 
-Open before release:
+Still open. The operator decided on 22 December 2026 to release without the first four, which need a real statement:
 
 - Compare the first line of a real English CSV statement with the [accepted columns](acceptance.md#what-the-parser-accepts).
   On 22 December 2026 no real export was found to compare. Several public importers use the same 23 names, and an older export with 19 columns also exists, which is refused.
