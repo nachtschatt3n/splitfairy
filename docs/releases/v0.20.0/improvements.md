@@ -1,3 +1,4 @@
-# Follow-up owner
+# Follow-ups
 
-Lane D and E owns the following evidence before sign-off. Measure live extraction against the labeled set, then run unassisted real camera, accessibility and statement reconciliation checks. Record defects and automate a regression for each reproducible failure. Recheck at the next release.
+- Alert on the backup signal and run the recovery drill in [v0.21.0](../v0.21.0/plan.md).
+- Carried from v0.19.0: two real devices, real receipt photos, the lost leading quantity on level photos, and whether the server should refuse the ID of a removed item from other API clients.

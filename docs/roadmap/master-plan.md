@@ -1,5 +1,61 @@
 # Trip readiness
 
+Every milestone includes independent code and security reviews, remediation, a deployment read-back and a retrospective. Stable tags automatically promote an image through Flux, so reserve them for the accepted build. See [current state](current-state.md) for where delivery is, [dependencies](dependencies.md) for order and the [work queue](backlog.md) for open items.
+
+## Released
+
+Full commits and digests are in each release's `metrics.json`.
+
+| Version | Features | What it brought | Commit · image |
+|---|---|---|---|
+| [v0.17.0](../releases/v0.17.0/plan.md) | A01–08, B01–05, B13 | Explicit trip membership and audit. Historical splits are conserved. One EUR or USD ledger per trip, with foreign amounts recorded beside it. | `17d74956` · `sha256:713002a5…` |
+| [v0.17.1](../releases/v0.17.1/plan.md) | B14 | Receipts are read in the currency printed on them. | `158622ce` · `sha256:fd8b57b4…` |
+| [v0.17.2](../releases/v0.17.2/plan.md) | H16 | `get_trip` survives a client that truncates long results. | `e5f07458` · `sha256:68dda47c…` |
+| [v0.17.4](../releases/v0.17.4/plan.md) | C15, C16, M01, L01 | Reopen the last trip, check for a new version at start, reach your own name from the trip list, one money format. | `319bf5c2` · `sha256:a02882da…` |
+| [v0.18.0](../releases/v0.18.0/plan.md) | B21, B23, H17 | No trip rate, no foreign entry. The other currency is no longer picked by position. The receipt review screen has browser tests. | `f6a813bd` · `sha256:3a27c5ea…` |
+| [v0.19.0](../releases/v0.19.0/plan.md) | C09–14, D12, P01 | Refused offline edits are compared and sent again on purpose. Receipt photos are turned level. The crash screen reports its error class. | `7f45e643` · `sha256:b74df3a4…` |
+
+v0.16.9 (H01–10) is tagged and precedes v0.17.0, but its record was never closed. That is H18 in the [work queue](backlog.md).
+
+## Already built
+
+A code audit in December 2026 found that these planned features already existed. They shipped without a milestone of their own and are not to be planned again: A09–12 invitations, C01–08 account isolation, B06–12 contribution editing, preview and history, D01–06 receipt correction, the statements and CSV export of lane E, and the backup and restore tools of lane F. Built does not mean accepted: the checks on real devices and the recovery drill are still open.
+
+## Planned
+
+| Version | Features | Scope |
+|---|---|---|
+| [v0.20.0](../releases/v0.20.0/plan.md) | D13, E10, F10 | **Next.** Bounded receipt memory, a signal for the age of the last backup, and more statement tests. |
+| [v0.21.0](../releases/v0.21.0/plan.md) | F09, F11 | What is left of lane F: the monitoring alert and a recovery drill from an off-volume copy. |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02 | Integrated acceptance, including real devices, and 24 hours of production observation. |
+| v1.1.0 | L02–06 | Localisation, German first. |
+| v1.2.0 | B24, M02–03 | Currencies beyond EUR and USD. An account screen. |
+| [v1.3.0](../releases/v1.3.0/plan.md) | N01–05, Q01–04, R01–04 | Link an expense to the Wise transaction that paid for it. |
+| Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
+| Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
+
+## Lanes
+
+| Lane | Owns |
+|---|---|
+| A | Membership, roles, invitations, audit |
+| B | Splits, currency, ledger arithmetic |
+| C | Account isolation, offline work, conflict recovery |
+| D | Receipt capture and correction |
+| E | Reports, statements, exports |
+| F | Backup, restore, rollback, monitoring |
+| G | Integrated acceptance |
+| H | Instructions, release evidence, test harness, assistant tools |
+| J | Device-specific layout |
+| L | Localisation and formatting |
+| M | The account surface |
+| N, Q, R | Bank links, reconciliation, the Wise connection |
+| P | What the browser reports |
+
+## Original baseline
+
+Kept unchanged as history. It is not the current plan: scope moved between versions, and estimates were retired by [decision 012](../architecture/decisions/012-retire-unmeasured-estimates.md).
+
 Start at baf4b8f following v0.16.8. Each row is a candidate milestone. Stable tags automatically promote an image through Flux. Reserve stable promotion for the accepted build. Every milestone includes independent code and security reviews, remediation, a spend check, a deployment read-back and a retrospective. Track elapsed time separately from parallel effort.
 
 | Version | Features and acceptance | Days | Hours | Tokens | Code / security |

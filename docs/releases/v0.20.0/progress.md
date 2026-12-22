@@ -1,5 +1,3 @@
-# D and E handover
+# Handover
 
-4bf76e0, 4464da3 and 55e70e7 cover personal-device review, manual recovery, sales tax, tip, CSV and print.
-
-No release SHA or digest has been selected. Shared implementation usage appears in the [integration record](../integration.md).
+D13, E10 and F10 are being built in separate lanes. Nothing is integrated, and no candidate commit or digest exists. Reviews and deployment are outstanding until [metrics](metrics.json) says released.

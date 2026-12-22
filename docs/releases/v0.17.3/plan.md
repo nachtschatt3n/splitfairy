@@ -1,5 +1,7 @@
 # v0.17.3 candidate — iPhone Duo
 
+**Blocked, not started.** J01 needs an iPhone Duo simulator or device, and none is available. v0.17.4 and later versions have shipped, so this work will take a later version number. The plan below still applies.
+
 Lane J: adapt the trip shell to the iPhone Duo outer display, where the system places its own
 controls down the **trailing edge** and apps that have not adapted get a black bar there instead.
 New lane letter, because A–H are in use; J rather than I, since `I01` and `101` are hard to tell
