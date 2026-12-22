@@ -1,6 +1,6 @@
 # 013. German, with a typed message catalogue
 
-**Status** Accepted. The foundation and the first screens are done; [the list of screens still to convert](../../../tests/support/i18n-pending.ts) shrinks as the rest follows. How to convert one is in [translating](../../engineering/translating.md).
+**Status** Accepted. Every screen is converted, and [the list of exceptions](../../../tests/support/i18n-pending.ts) is empty. How to write a text for both languages is in [translating](../../engineering/translating.md).
 
 ## Texts
 
@@ -31,12 +31,12 @@ The CSV export is a machine format and stays the same in both languages, descrip
 
 ## Errors, emails and what stays English
 
-A refusal is `{error,code,params?}`. `error` is the English text as before, so the API and MCP clients notice nothing; `code` is stable and listed in [`errors.ts`](../../../packages/domain/src/errors.ts). The app translates by code, and by the known English text for refusals stored earlier. A text nobody translated is shown rather than hidden.
+A refusal is `{error,code,params?}`. `error` is the English text as before, so the API and MCP clients notice nothing; `code` is stable and listed in [`errors.ts`](../../../packages/domain/src/errors.ts). A form check with its own text has its own code; any other invalid input is `INVALID_INPUT`. The app translates by code, and by the known English text for refusals stored earlier. A text nobody translated is shown rather than hidden.
 
 Emails use the language of the account that receives them, not of the person who caused them, and English for an address without an account or choice.
 
-MCP and logs stay English. Names, titles, notes and stored values such as `food` or `organizer` are never translated; only the labels for stored values are.
+MCP and logs stay English. Names, titles, notes and stored values such as `food` or `organizer` are never translated; only the labels for stored values are. A name the app proposes, such as “Unterkunft: Casa”, is stored in the language of the person who saves it.
 
 ## Consequences
 
-Catalogue texts are read while rendering. A text kept in a module constant or in state stays in the old language; the check catches the constants. App logic must not depend on a displayed text. Until the pending list is empty, German screens are mixed, so a release needs it to be empty.
+Catalogue texts are read while rendering. A text kept in a module constant or in state stays in the old language; the check catches the constants. App logic must not depend on a displayed text. A file on the pending list leaves German screens mixed, so a release needs that list to be empty.

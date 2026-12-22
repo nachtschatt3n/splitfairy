@@ -2,16 +2,16 @@
 
 Background: [decision 013](../architecture/decisions/013-german-and-message-catalogue.md). Worked example: [`welcome.tsx`](../../apps/web/src/welcome.tsx) with [`i18n/welcome.tsx`](../../apps/web/src/i18n/welcome.tsx).
 
-1. Find the catalogue of your file in [the pending list](../../tests/support/i18n-pending.ts). Edit only your source file and that catalogue; say so if you need a new shared word in `i18n/common.tsx`.
+1. Find the catalogue your file imports from `apps/web/src/i18n`, or add one for a new area. Words that several screens share are in `i18n/common.tsx`.
 2. Move each text to the catalogue. English stays exactly as it is, spaces and punctuation included. Whole sentences: parameters for values, JSX for a bold word or link.
-3. Run the check for your file, then the type check and the existing tests, unchanged:
+3. Write the German text next to it and look at the screen at 375 px: German runs longer. Then run the check for your file, the type check and the existing tests, unchanged:
 
    ```sh
    I18N_CHECK=people.tsx npx vitest run tests/i18n-check.test.ts
    npx tsc --noEmit
    ```
 
-4. The coordinator removes the file from the pending list. `I18N_CHECK=all` shows everything that is left.
+4. [The pending list](../../tests/support/i18n-pending.ts) of unconverted files is empty and stays empty in a release.
 
 ## Rules
 
