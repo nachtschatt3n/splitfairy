@@ -57,12 +57,15 @@ export async function normalizePhoto(data:string){
 
 /** How much of the uploads may be in memory: one body of the largest size for each person, and half as much again
  *  in all, so that one large upload does not keep everybody else waiting. */
-const LARGEST=16_000_000,ROOM=1.5*LARGEST;
+export const LARGEST=16_000_000;
+const ROOM=1.5*LARGEST;
+/** Bodies up to this size need no room. All but the longest receipts are saved in far less. */
+export const ORDINARY=1_000_000;
 /** The longest a body may take to arrive once there is room for it. */
 const ARRIVAL_MS=300_000;
-/** Holds back the bodies of image uploads until there is room for them. A photo in a JSON body takes several
+/** Holds back the bodies of uploads until there is room for them. A photo in a JSON body takes several
  *  times its size in memory, so this has to happen before the body is read: `enter` is an `onRequest` hook, and
- *  `hold` wraps the handler. Waiting costs the sender time and the server next to nothing. */
+ *  `hold` wraps the handler. `enterLarge` lets ordinary bodies through at once. Waiting costs the sender time and the server next to nothing. */
 export function uploadRoom(who:(request:FastifyRequest)=>string){
  type Seat={user:string;size:number;reading:boolean;working:boolean;admit:()=>void;leave:()=>void};
  const seats=new WeakMap<object,Seat>(),held=new Map<string,number>();let waiting:Seat[]=[],used=0;
@@ -91,11 +94,15 @@ export function uploadRoom(who:(request:FastifyRequest)=>string){
   reply.raw.once('finish',gone).once('close',gone);
   seats.set(request,seat);waiting.push(seat);next();
  });
+ const enterLarge=async(request:FastifyRequest,reply:FastifyReply)=>{
+  if(Number(request.headers['content-length']??LARGEST)>ORDINARY)await enter(request,reply);
+ };
  const hold=<T>(handler:(request:FastifyRequest,reply:FastifyReply)=>Promise<T>)=>async(request:FastifyRequest,reply:FastifyReply)=>{
-  const seat=seats.get(request)!;seat.working=true;
+  const seat=seats.get(request);if(!seat)return handler(request,reply);
+  seat.working=true;
   try{return await handler(request,reply);}finally{seat.leave();}
  };
- return {enter,hold};
+ return {enter,enterLarge,hold};
 }
 
 const staging=(root:string)=>join(root,'.receipt-work');
