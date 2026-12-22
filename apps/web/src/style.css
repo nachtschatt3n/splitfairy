@@ -155,6 +155,8 @@ button.person-row{cursor:pointer}
 .event-shopping{margin-top:10px;border-top:1px dashed #e3d6c3;padding-top:4px}
 .shop-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:2px 0}
 .shop-check{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;flex:1;min-height:44px;font-size:15px!important;font-weight:500!important;color:inherit!important;cursor:pointer}
+/* A long meal name shortens instead of pushing the buttons off the screen. */
+.shop-check:has(.meal-tag),.shop-check>span:has(.meal-tag){min-width:0;overflow-wrap:anywhere}
 .shop-check input{height:22px!important;width:22px!important;min-height:0!important;accent-color:var(--link);flex:none}
 .quick-add{display:flex;gap:8px;margin-top:8px}
 .quick-add input{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;min-height:44px}
@@ -768,3 +770,7 @@ input[type=date]{min-width:150px}
 @media(min-width:741px) and (max-width:880px){.receipt-layout{grid-template-columns:minmax(0,1fr)}.receipt-photos{position:static;max-height:35vh}}
 /* How a typed amount was understood (amount.tsx); in a receipt line and a split it takes the full width. */
 .amount-read{grid-column:1/-1}.split-rows .amount-read{padding:0 12px 8px}
+/* Longer texts: words never touch the figure or icon next to them. */
+.receipt-total{flex-wrap:wrap;gap:4px 12px}
+.balance-banner{gap:12px}
+.event-card .shop-row{gap:2px}.event-card .claim{white-space:normal;padding:0 4px}

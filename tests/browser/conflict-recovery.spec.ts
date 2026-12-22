@@ -826,3 +826,21 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(state.sent).toHaveLength(1);
  expect(get().shopping).toHaveLength(1);
 });
+
+test('refused changes are explained in German and fit a small phone',async({page,world})=>{
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ const casa={id:'casa',name:'Casa',address:'',from:'2026-05-01',to:'2026-05-03',checkIn:'',checkOut:'',note:'',url:'',schedule:[],guests:[{id:'alex',weight:1}],expenseId:null,version:1};
+ world.other('stay',{...casa,version:0});world.other('shopping',milk('Milk',{version:0}));
+ world.other('stay',{...casa,name:'Casa Azul'},1);world.other('shopping',milk('Milk'),1,'delete');
+ await world.queue('stay',{...casa,name:'Casa am Meer',address:'Strandweg 12'},1);await world.queue('shopping',milk('Hafermilch'),1);
+ await world.online();await expect(world.parked).toHaveCount(2);
+ const stay=world.parked.filter({hasText:'Unterkunft: Jemand anderes hat inzwischen auch etwas geändert'});
+ await expect(stay).toHaveCount(1);
+ for(const card of await world.parked.all())await card.getByText('Mit dem Server vergleichen').click();
+ await expect(stay.locator('dl')).toContainText('Auf dem Server · Casa Azul');await expect(stay.locator('dl')).toContainText('Deine Version · Casa am Meer');
+ await expect(stay.getByRole('button',{name:'Meine Version speichern'})).toBeVisible();await expect(world.parked.getByRole('button',{name:'Wieder hinzufügen'})).toBeVisible();
+ expect(await world.parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,dd,dt,p')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+ const asked=answer(page,true);await stay.getByRole('button',{name:'Meine Version speichern'}).click();
+ await expect.poll(()=>world.get().stays![0].name).toBe('Casa am Meer');expect(asked).toEqual(['Die aktuellen Angaben durch deine Version ersetzen, auch die Änderungen anderer Mitglieder?']);
+});

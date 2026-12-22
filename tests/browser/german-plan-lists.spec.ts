@@ -99,6 +99,16 @@ test('the shopping list reads as German, also in the store',async({page})=>{
  await expect(page.getByRole('dialog',{name:'Einkauf bearbeiten'}).getByLabel('Wer kauft es?')).toHaveValue('a');await fits(page);
 });
 
+test('a long meal name shortens in the shopping list instead of widening the page',async({page})=>{
+ await open(page,'/trips/t/shop',trip=>{trip.events[0].title='Gegrillte Sardinen mit Zitronen auf der Terrasse';for(const item of trip.shopping)item.buyerId=null;});
+ const list=page.getByRole('region',{name:'Einkaufsliste'});await expect(list.getByRole('button',{name:'Kaufen wir'}).first()).toBeVisible();
+ expect(await list.getByRole('button',{name:/bearbeiten$/}).evaluateAll(buttons=>buttons.filter(b=>b.getBoundingClientRect().right>b.closest('.card')!.getBoundingClientRect().right).length)).toBe(0);await fits(page);
+ // In the narrow card of the plan, the item keeps clear of the button next to it.
+ await page.goto('/trips/t/plan/2030-10-02');await page.getByRole('button',{name:/^Einkauf für Gegrillte .* anzeigen/}).click();
+ const rows=page.locator('.event-card .shop-row');await expect(rows.filter({hasText:'Zitronen'}).getByRole('button',{name:'Kaufen wir'})).toBeVisible();
+ expect(await rows.evaluateAll(rows=>rows.filter(row=>{const words=document.createRange();words.selectNodeContents(row.querySelector('.shop-check span')!);const claim=row.querySelector('.claim');return claim&&words.getBoundingClientRect().right>claim.getBoundingClientRect().left||row.lastElementChild!.getBoundingClientRect().right>row.closest('.event-card')!.getBoundingClientRect().right;}).length)).toBe(0);await fits(page);
+});
+
 test('empty lists and photos are German',async({page})=>{
  await open(page,'/trips/t/shop',trip=>{trip.shopping=[];trip.gear=[];trip.photos=[{id:'ph1',stayId:'st1',author:'Ben',authorId:'u2'},{id:'ph2',stayId:'st1',author:'Ben',authorId:'u2'}];});
  await expect(page.getByRole('heading',{name:'Deine Liste ist leer'})).toBeVisible();
