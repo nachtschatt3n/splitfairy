@@ -1,6 +1,19 @@
 import {z} from 'zod';
 import {ERRORS,errorMessage} from './errors.js';
 import type {Language} from './language.js';
+/** A list that is refused at its first bad item. Zod describes every bad item it finds, and thousands of
+ *  descriptions take far more memory than the list itself. */
+function list<T extends z.ZodType>(item:T,max=Infinity,min=0){
+ return z.array(z.unknown()).min(min).max(max).transform((values,ctx)=>{
+  const items:z.output<T>[]=[];
+  for(const [i,value] of values.entries()){
+   const result=item.safeParse(value);
+   if(!result.success){for(const issue of result.error.issues)ctx.issues.push({...issue,path:[i,...issue.path]} as never);return z.NEVER;}
+   items.push(result.data);
+  }
+  return items;
+ });
+}
 export const id=z.string().min(1).max(100);
 export const money=z.number().int().min(-100000000).max(100000000);
 /** A calendar date, exported so callers can validate one without reaching into a schema's shape. */
@@ -13,12 +26,12 @@ export const familySchema=z.object({id,name:z.string().trim().min(1).max(80),sol
 export const personSchema=z.object({id,name:z.string().trim().min(1).max(80),familyId:id,weight,email:z.union([z.email().max(254),z.literal('')]).default('').transform(v=>v.toLowerCase()),version});
 export const weightedSchema=z.object({id,weight});
 const clock=z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),z.literal('')]).default('');
-export const eventSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),time:clock,kind:z.enum(['breakfast','lunch','dinner','restaurant','activity']),address:z.string().trim().max(300).default(''),recipeUrl:z.union([z.literal(''),z.url({protocol:/^https?$/}).max(500)]).default(''),owner:z.string().max(80).default(''),notes:z.string().max(2000).default(''),participants:z.array(weightedSchema).max(100),version});
+export const eventSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),time:clock,kind:z.enum(['breakfast','lunch','dinner','restaurant','activity']),address:z.string().trim().max(300).default(''),recipeUrl:z.union([z.literal(''),z.url({protocol:/^https?$/}).max(500)]).default(''),owner:z.string().max(80).default(''),notes:z.string().max(2000).default(''),participants:list(weightedSchema,100),version});
 export const paymentSchema=z.object({id,from:id,to:id,amount:money.positive(),date:z.iso.date(),version});
 /** A car, flight or other way things travel; optionally belongs to a family. */
 export const transportSchema=z.object({id,name:z.string().trim().min(1).max(80),kind:z.enum(['car','plane','train','bus','other']).default('car'),familyId:id.nullable().default(null),note:z.string().trim().max(300).default(''),version});
 /** Packing and equipment: who brings what. familyId null means nobody has taken it yet; transportId says how it travels. */
-export const gearSchema=z.object({id,text:z.string().trim().min(1).max(200),familyId:id.nullable().default(null),transportId:id.nullable().default(null),route:z.array(id).max(10).default([]),quantity:z.number().int().min(1).max(99).default(1),note:z.string().trim().max(300).default(''),packed:z.boolean().default(false),
+export const gearSchema=z.object({id,text:z.string().trim().min(1).max(200),familyId:id.nullable().default(null),transportId:id.nullable().default(null),route:list(id,10).default([]),quantity:z.number().int().min(1).max(99).default(1),note:z.string().trim().max(300).default(''),packed:z.boolean().default(false),
  /** 'family': only that family sees it (e.g. personal things). */visibility:z.enum(['everyone','family']).default('everyone'),version}).refine(g=>g.visibility==='everyone'||!!g.familyId,{message:ERRORS.PRIVATE_ITEM_NO_FAMILY});
 /** buyerId: the family that buys it; null means anyone can. */
 /** `boughtBy`: the family that ticked it off, so others see whose cart it is in. */
@@ -118,16 +131,16 @@ export function convertParts(parts:number[],factor:number,total:number):number[]
 /** How a split was entered, so it can be edited the same way. All modes are stored as weights and fixed amounts. */
 export const SPLIT_MODES=['equal','exact','percent','shares','adjust','families'] as const;
 export type SplitMode=typeof SPLIT_MODES[number];
-export const splitSchema=z.object({amount:money,eventId:id.nullable().default(null),eventVersion:z.number().int().optional(),weights:z.array(weightedSchema).max(100),fixed:z.array(z.object({familyId:id,amount:money})).default([]),
- personFixed:z.array(z.object({personId:id,amount:money})).max(100).default([]),mode:z.enum(SPLIT_MODES).optional()});
-export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:z.array(splitSchema).max(100)});
+export const splitSchema=z.object({amount:money,eventId:id.nullable().default(null),eventVersion:z.number().int().optional(),weights:list(weightedSchema,100),fixed:list(z.object({familyId:id,amount:money})).default([]),
+ personFixed:list(z.object({personId:id,amount:money}),100).default([]),mode:z.enum(SPLIT_MODES).optional()});
+export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:list(splitSchema,100)});
 /**
  * `total`, `payers`, `lines` and the derived allocations are ALWAYS trip-currency cents: the ledger
  * never holds mixed currencies, so balances and settle-up stay exact. `entryCurrency` records what
  * was actually typed in, with `entryTotal` in that currency and the `entryRate` used to convert it.
  * An expense saved in the trip's own currency carries none of the three, so legacy rows are unchanged.
  */
-export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:z.array(z.object({familyId:id,amount:money})).min(1).max(100),lines:z.array(lineSchema).min(1).max(500),notes:z.string().max(2000).default(''),receiptIds:z.array(id).max(10).default([]),status:z.enum(['draft','posted','void']),
+export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),notes:z.string().max(2000).default(''),receiptIds:list(id,10).default([]),status:z.enum(['draft','posted','void']),
  entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),version})
  .superRefine((expense,ctx)=>{
   const present=[expense.entryCurrency,expense.entryTotal,expense.entryRate].filter(v=>v!==undefined).length;
@@ -154,9 +167,9 @@ const optionalDate=z.union([z.literal(''),z.iso.date()]).default('');
 export const scheduleSchema=z.object({id,familyId:id.nullable().default(null),personId:id.nullable().default(null),arriveDate:optionalDate,arriveTime:clock,departDate:optionalDate,departTime:clock})
  .refine(s=>!!s.familyId!==!!s.personId,{message:ERRORS.ARRIVAL_WHO}).refine(s=>!s.arriveDate||!s.departDate||s.departDate>=s.arriveDate,{message:ERRORS.ARRIVAL_ORDER});
 export const staySchema=z.object({id,name:z.string().trim().min(1).max(120),address:z.string().trim().max(300).default(''),from:z.iso.date(),to:z.iso.date(),checkIn:clock,checkOut:clock,note:z.string().trim().max(4000).default(''),url:z.union([z.literal(''),z.url({protocol:/^https?$/}).max(500)]).default(''),
- schedule:z.array(scheduleSchema).max(50).default([]),guests:z.array(weightedSchema).max(100).default([]),expenseId:id.nullable().default(null),version}).refine(s=>s.to>=s.from,{message:ERRORS.STAY_DATES});
+ schedule:list(scheduleSchema,50).default([]),guests:list(weightedSchema,100).default([]),expenseId:id.nullable().default(null),version}).refine(s=>s.to>=s.from,{message:ERRORS.STAY_DATES});
 /** One leg of travel in a car or flight: where from and to, when, and who is on board. */
-export const legSchema=z.object({id,transportId:id,from:z.string().trim().min(1).max(120),to:z.string().trim().min(1).max(120),departDate:z.iso.date(),departTime:clock,arriveDate:z.iso.date(),arriveTime:clock,people:z.array(id).max(100).default([]),note:z.string().trim().max(1000).default(''),flightNo:z.string().trim().toUpperCase().regex(/^([A-Z0-9]{2}\s?\d{1,4}[A-Z]?)?$/,ERRORS.FLIGHT_NUMBER).default(''),version}).refine(l=>`${l.arriveDate}${l.arriveTime||'99:99'}`>=`${l.departDate}${l.departTime||'00:00'}`,{message:ERRORS.LEG_ORDER});
+export const legSchema=z.object({id,transportId:id,from:z.string().trim().min(1).max(120),to:z.string().trim().min(1).max(120),departDate:z.iso.date(),departTime:clock,arriveDate:z.iso.date(),arriveTime:clock,people:list(id,100).default([]),note:z.string().trim().max(1000).default(''),flightNo:z.string().trim().toUpperCase().regex(/^([A-Z0-9]{2}\s?\d{1,4}[A-Z]?)?$/,ERRORS.FLIGHT_NUMBER).default(''),version}).refine(l=>`${l.arriveDate}${l.arriveTime||'99:99'}`>=`${l.departDate}${l.departTime||'00:00'}`,{message:ERRORS.LEG_ORDER});
 export type Stay=z.infer<typeof staySchema>;
 export type Leg=z.infer<typeof legSchema>;
 export type ExpenseInput=z.infer<typeof expenseSchema>;

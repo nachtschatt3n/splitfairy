@@ -102,6 +102,13 @@ jobs:
           docker exec splitfairy node dist/server/scripts/backup.js
           docker stop -t 10 splitfairy
           test "$(docker inspect -f '{{.State.ExitCode}}' splitfairy)" = 0
+      # Runs in containers of its own: the scan below needs the smoke-tested one untouched.
+      - name: Measure the memory of reading receipts in the smoke-tested image
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          tested=$(docker inspect --format '{{.Image}}' splitfairy)
+          bash scripts/container/receipt-memory.sh "$tested"
       - name: Reject high and critical vulnerabilities in the smoke-tested runtime
         working-directory: ${{ runner.temp }}
         run: |

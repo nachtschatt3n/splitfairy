@@ -645,6 +645,20 @@ test('a refusal that can pass later keeps its unchanged retry',async({page,world
  expect(state.sent.map(c=>c.mutationId)).toEqual([id,id]);
 });
 
+test('a change too large for the server is kept with the reason, and does not hold up the next one',async({page,world})=>{
+ test.setTimeout(90_000);
+ const {state,parked,get,outbox}=world,item=(id:string,text:string)=>({id,text,eventId:null,buyerId:null,done:false,version:0});
+ await world.offline();
+ const large=await world.queue('shopping',{...item('large','Bread'),padding:'x'.repeat(16_000_000)},0),small=await world.queue('shopping',item('small','Milk'),0);
+ await world.online();
+ await expect(parked).toContainText('Your shopping change was not accepted',{timeout:30_000});
+ await expect(parked).toContainText('This is too large for the server to accept.');
+ await expect(parked.locator('pre')).toContainText('Bread');
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Milk']);
+ expect((await outbox()).map(e=>[e.id,e.state])).toEqual([[large,'rejected']]);
+ expect(state.sent.map(c=>c.mutationId)).toEqual([large,small]);
+});
+
 test('private items stay private unless their owner says otherwise',async({page,world})=>{
  const {other,store,id,parked,get}=world;
  const tent=(text:string,visibility:string,familyId='cedar')=>({id:'tent',text,familyId,route:[],transportId:null,quantity:1,note:'',packed:false,visibility});
@@ -843,6 +857,27 @@ test('refused changes are explained in German and fit a small phone',async({page
  expect(await world.parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,dd,dt,p')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
  const asked=answer(page,true);await stay.getByRole('button',{name:'Meine Version speichern'}).click();
  await expect.poll(()=>world.get().stays![0].name).toBe('Casa am Meer');expect(asked).toEqual(['Die aktuellen Angaben durch deine Version ersetzen, auch die Änderungen anderer Mitglieder?']);
+});
+
+test('changes over a limit are kept with the reason in German and fit a small phone',async({page,world})=>{
+ test.setTimeout(90_000);
+ const {store,id,parked,get,outbox}=world,item=(id:string,text:string)=>({id,text,eventId:null,buyerId:null,done:false,version:0});
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
+ await world.queue('shopping',{...item('large','Brot'),padding:'x'.repeat(16_000_000)},0);
+ await world.online();
+ await expect(parked).toContainText('Einkauf: Deine Änderung wurde nicht angenommen',{timeout:30_000});
+ await expect(parked).toContainText('Das ist zu groß. Der Server nimmt es nicht an.');
+ answer(page,true);await parked.getByRole('button',{name:'Meine Änderung verwerfen'}).click();await expect(parked).toHaveCount(0);
+ // Now the trip itself is full. The server says so with a code, and the change stays for later.
+ world.state.offline=true;const milk=await world.queue('shopping',item('milk','Milch'),0);
+ const saveTrip=store.saveTrip.bind(store);store.saveTrip=(trip,limit)=>saveTrip(trip,limit===Infinity?limit:10);
+ await world.online();
+ await expect(parked).toContainText('Diese Reise hat ihre maximale Größe erreicht. Entferne oder kürze zuerst etwas');
+ expect(await outbox()).toMatchObject([{id:milk,state:'rejected',code:'TRIP_FULL'}]);
+ expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+ store.saveTrip=saveTrip;await parked.getByRole('button',{name:'Unverändert noch einmal senden'}).click();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Milch']);await expect(parked).toHaveCount(0);expect(store.getTrip(owner,id).shopping).toHaveLength(1);
 });
 
 test('a refused expense is described in German words on a small phone',async({page,world})=>{

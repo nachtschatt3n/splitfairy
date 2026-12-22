@@ -48,6 +48,7 @@ function parseTrip(row:Row){
    typeof r.id==='string'&&/^[a-z0-9_-]+$/i.test(r.id)&&Number.isSafeInteger(r.version)&&Number.isInteger(r.pages??1)&&(r.pages??1)>=1&&(r.pages??1)<=MAX_RECEIPT_PAGES))return trip;
  }catch{/* Leave the damaged row untouched. */}
 }
+/** Not held to the size limit of a trip: a reading has a small limit of its own, and losing it would lose the receipt. */
 function persist(store:Store,row:Row,trip:Trip){
  trip.version++;
  const updated=store.db.prepare('UPDATE trips SET data=? WHERE id=? AND data=?').run(JSON.stringify(trip),row.id,row.data);
@@ -55,7 +56,7 @@ function persist(store:Store,row:Row,trip:Trip){
  return !!updated.changes;
 }
 function transition(store:Store,reset:boolean):Job|null{
- for(const row of store.db.prepare('SELECT id,data FROM trips').all() as Row[]){
+ for(const row of store.everyTrip()){
   const trip=parseTrip(row);if(!trip)continue;
   const matches=trip.receipts.filter(r=>r.status===(reset?'processing':'queued'));
   if(!matches.length)continue;
@@ -121,9 +122,18 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
   // and say plainly that inventing a number is worse than leaving the gap.
   messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items add up to ${sum.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
  }
- const body=streamed({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages},images);
- // The length is stated so that the request on the wire is the same as an unstreamed one, not chunked.
- const response=await fetcher(`${url.replace(/\/$/,'')}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(body.length)},signal:AbortSignal.timeout(300_000),body:body as unknown as BodyInit,duplex:'half'} as RequestInit);
+ const body=()=>streamed({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages},images);
+ const signal=AbortSignal.timeout(300_000);
+ const send=(to:string)=>{
+  const sent=body();
+  // The length is stated so that the request on the wire is the same as an unstreamed one, not chunked.
+  return fetcher(to,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(sent.length)},signal,redirect:'manual',body:sent as unknown as BodyInit,duplex:'half'} as RequestInit);
+ };
+ let to=`${url.replace(/\/$/,'')}/api/chat`,response=await send(to);
+ // `fetch` cannot send a streamed body a second time, so a redirect that keeps the body is followed here.
+ for(let hops=0;hops<5&&(response.status===307||response.status===308);hops++){
+  await response.body?.cancel();to=new URL(response.headers.get('location')??'',to).href;response=await send(to);
+ }
  if(!response.ok)throw new Error(`Vision service returned ${response.status}`);
  const envelope=await response.json() as any;return extracted.parse(JSON.parse(envelope.message?.content??'{}'));
 }

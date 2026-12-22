@@ -55,6 +55,13 @@ it('reports an overdue backup once per crossing and once per day, also across re
  expect(third.lines).toEqual([{event:'backup_overdue',lastBackup:new Date(start+50*HOUR+2).toISOString(),ageHours:26}]);
 });
 
+it('starts to count again when the clock was set back before the first snapshot',async()=>{
+ const {lines,check}=watcher();
+ await check(start+100*HOUR);
+ await check(start);await check(start+26*HOUR);expect(lines).toEqual([]);
+ await check(start+26*HOUR+1);expect(lines).toEqual([expect.objectContaining({event:'backup_overdue'})]);
+});
+
 it('gives a new installation 26 hours, and restarts do not extend them',async()=>{
  await watcher().check(start);
  await watcher().check(start+20*HOUR);

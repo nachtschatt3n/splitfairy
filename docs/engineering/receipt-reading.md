@@ -114,22 +114,31 @@ no real photo has been scored.
 
 ## Memory
 
-The production container has 512 MB and one CPU. Before this was limited, one signed-in member could end the
-server for everybody with a single receipt. These are the limits, and where they live:
+The production container has 512 MB and one CPU, shared by everybody. These are the limits, and where they live:
 
 - **One picture at a time.** Uploads and the worker share one queue (`heavy` in `deskew.ts`), one pixel thread
   and no cache of decoded pictures. Upload pages are made, written and dropped one by one.
 - **No second copy of a large page.** Optimised JPEG coding held the whole page in memory. Above 8 megapixels
-  it is off, which gives the same pixels in a file about 5 to 40% larger.
-- **Bodies wait outside.** The server reads at most 24 MB of image uploads at once and at most 16 MB for one
-  person (`uploadRoom` in `receipt-files.ts`). The rest wait unread. A stalled upload holds up its own sender,
-  and is cut off after five minutes.
+  it is off, which gives the same pixels in a file about 5 to 40% larger. A page resent across a version change
+  is therefore compared by its pixels when its bytes differ.
+- **Requests wait outside, unread, until there is room** (`rooms.ts`): 24 MB of receipts, photos, stay files and
+  changes over 1 MB, 16 MB of it for one person, and separate room for smaller changes, for `/mcp` and for answers
+  that carry a trip. Nobody waits for somebody else's backlog, and small uploads go ahead of a large one they do not
+  delay. An upload is cut off when it stops for 30 seconds or takes over three minutes, which is when the app gives
+  up too. Somebody with too many waiting requests is asked to try again (429). The app keeps queued work and does so.
+- **Bodies fit their route.** Uploads and changes take up to 16 MB from a member of the trip, `/mcp` 1 MB, every
+  other route 16 KB or less. The number of parts is limited as well, before the JSON is parsed (`body-shape.ts`):
+  the largest expense the app can make passes, and an upload needs next to none.
+- **A trip can grow to 24 MB**, hundreds of times a busy real one. After that it can still be read, corrected,
+  reduced and archived, but not grow. The versions shown of one expense have the same limit, newest first.
 - **The model request is streamed**, with its length stated, so on the wire it is the request it always was.
   All pages together weigh at most 16 MB. A page over its share is compressed harder, then made smaller.
 - **Formats that decode all at once have a lower size limit.** WebP up to 12.5 megapixels, AVIF up to 5.9, and
   progressive or interlaced files depending on their colour depth. Ordinary JPEG and PNG keep the 30 megapixels
   they had. The answer to a larger one says to save it as a smaller JPEG.
-- **Anything else is refused by its first bytes.** A 3.6 MB SVG used to cost 1.4 GB before it was refused.
+- **Only the picture is decoded** (`picture-container.ts`). Anything but the four formats is refused by its first
+  bytes. Texts in a PNG are left out, and a file with far more beside the picture than a camera adds is refused.
+- **Stored files are sent piece by piece**, not read whole.
 
 There is no limit on the long side. A 455x65000 page is stored and sent at full size, because it no longer costs
 more than any other page and shrinking it is what would make it unreadable.
@@ -149,22 +158,26 @@ stand-in that always caused the second question. Idle is about 111.
 | the worker on eight long pages during six uploads | 1070 | 281 |
 | the worst found: noise in the worker, six members uploading 8 costly pages each | about 3000 | 409 |
 
-**Only measured on macOS.** The heap was set to what we expect Node to choose in a 512 MB container
-(`--max-old-space-size=256 --max-semi-space-size=8`), and the macOS allocator's cache of freed blocks was off
-(`MallocLargeCache=0`). With neither set, macOS reports more after the change as well: 349 for eight 455x65000
-pages, 967 for the eight noise pages. The two "noise" figures in the Before column were measured without the heap
-setting, because with it the server ran out of heap. How much freed memory glibc keeps in the real container has
-not been measured, so look at the container's own peak after a release.
+**This table was measured on macOS**, on the first version of these limits. The heap was set to what we expect
+Node to choose in a 512 MB container (`--max-old-space-size=256 --max-semi-space-size=8`), and the macOS
+allocator's cache of freed blocks was off (`MallocLargeCache=0`). With neither set, macOS reports more after the
+change as well: 349 for eight 455x65000 pages, 967 for the eight noise pages. The two "noise" figures in the
+Before column were measured without the heap setting, because with it the server ran out of heap.
+
+CI measures the image itself on Linux, with the memory and CPU of production
+([script](../../scripts/container/receipt-memory.mjs)), and fails above 448 MB. Linux needs more than macOS: at
+02a8a0b it was 302 MB for one ordinary receipt, 344 for one long one and 430 for the worker busy during six uploads.
+Since then the image tells glibc to keep fewer pools of freed memory and to return large blocks at once, and a fourth
+case has the most costly pages that are accepted. On macOS that case took 388 MB (416 at 02a8a0b), and the busy one 330
+(327). The Linux figures with these changes are in the CI run of the release.
 
 The worker is slower, because it uses one thread. With the default settings on a Mac with ten cores, and without
 the model: 0.8 s instead of 0.6 s for one ordinary page, 3.2 s instead of 1.9 s for eight, 21 s instead of 5 s for
 eight 455x65000 pages. On the one CPU of the container there were no other cores to lose.
 
 Pages of up to 8 megapixels are stored and sent byte for byte as before, and larger ones with identical pixels,
-unless the receipt is over the 16 MB limit. `tests/receipt-memory.test.ts` holds all of this in place. The vision
+unless the receipt is over the 16 MB limit. `tests/receipt-memory.test.ts` and `tests/limits.test.ts` hold all of this in place. The vision
 model itself was not run again.
-
-Not limited here: the other JSON routes also accept bodies of 16 MB, and pages are read whole when they are viewed.
 
 ## What to do with it
 

@@ -27,6 +27,12 @@ export function adminChanges(db:DatabaseSync,email:string){
  const target=z.email().parse(email.trim().toLowerCase());
  return db.prepare('SELECT id,email,email=? AS promote FROM users WHERE admin<>(email=?)').all(target,target) as {id:string;email:string;promote:number}[];
 }
+/** The most bytes a stored trip may grow to, without its activity log, which has a length limit of its own. Real trips take
+ *  tens of kilobytes; the largest expense the app can make takes 18 MB. */
+export const TRIP_LIMIT=24_000_000;
+/** Kept free beyond the limit, so that an expense can still be voided in a full trip. */
+const VOID_RESERVE=1_000_000;
+const bulk=(trip:Trip,data:string)=>Buffer.byteLength(data)-Buffer.byteLength(JSON.stringify(trip.activity));
 export const PHOTOS_PER_STAY=12;
 /** The families a signed-in user belongs to on a trip (through a person with their email). */
 export const familiesOf=(trip:Trip,email:string)=>new Set(trip.people.filter(p=>p.email&&p.email.toLowerCase()===email.toLowerCase()).map(p=>p.familyId));
@@ -145,18 +151,42 @@ export class Store{
  expenseRevisions(user:User,tripId:string,expenseId:string){
   const trip=this.getTrip(user,tripId);
   if(!trip.expenses.some(e=>e.id===expenseId))throw new AccessError();
+  // The newest that fit in one answer. Of real expenses that is all of them.
   const revisions=this.db.prepare(`SELECT r.data,r.changed_at,u.name
-   FROM expense_revisions r LEFT JOIN users u ON u.id=r.changed_by
-   WHERE r.trip_id=? AND r.expense_id=? ORDER BY r.version DESC`).all(tripId,expenseId);
+   FROM (SELECT *,sum(octet_length(data)) OVER (ORDER BY version DESC) size FROM expense_revisions
+    WHERE trip_id=? AND expense_id=?) r LEFT JOIN users u ON u.id=r.changed_by
+   WHERE r.size<=? ORDER BY r.version DESC`).all(tripId,expenseId,TRIP_LIMIT);
   return revisions.map(row=>({expense:JSON.parse(String(row.data)) as Expense,changedAt:row.changed_at,changedBy:row.name??'Former member'}));
  }
  private recordRevision(tripId:string,expense:Expense,actor:User){
   this.db.prepare('INSERT INTO expense_revisions(trip_id,expense_id,version,data,changed_at,changed_by) VALUES(?,?,?,?,?,?)')
    .run(tripId,expense.id,expense.version,JSON.stringify(expense),new Date().toISOString(),actor.id);
  }
- listTrips(user:User):Trip[]{
-  const rows=this.db.prepare("SELECT data FROM trips WHERE id IN (SELECT trip_id FROM memberships WHERE email=? AND role IN ('organizer','member','viewer'))").all(user.email.toLowerCase()) as {data:string}[];
-  return rows.map(row=>readTrip(row.data));
+ /** One trip at a time: together they may be more than fits in memory. */
+ *tripsOf(user:User):Generator<Trip>{
+  const rows=this.db.prepare("SELECT data FROM trips WHERE id IN (SELECT trip_id FROM memberships WHERE email=? AND role IN ('organizer','member','viewer'))").iterate(user.email.toLowerCase());
+  for(const row of rows)yield readTrip(String(row.data));
+ }
+ listTrips(user:User):Trip[]{return [...this.tripsOf(user)];}
+ /** Every stored trip in turn, for work that goes through all of them. */
+ *everyTrip():Generator<{id:string;data:string}>{
+  const one=this.db.prepare('SELECT id,data FROM trips WHERE id=?');
+  for(const {id} of this.db.prepare('SELECT id FROM trips').all()){const row=one.get(id);if(row)yield row as {id:string;data:string};}
+ }
+ /** Bytes of the trip, or of what is shown of the earlier versions of an expense. */
+ answerSize(tripId:string,expenseId?:string){
+  const row=expenseId===undefined?this.db.prepare('SELECT octet_length(data) size FROM trips WHERE id=?').get(tripId)
+   :this.db.prepare('SELECT sum(octet_length(data)) size FROM expense_revisions WHERE trip_id=? AND expense_id=?').get(tripId,expenseId);
+  return Number(row?.size??0);
+ }
+ /** Stores a changed trip. One over the limit may still be changed in any way that does not make it larger. */
+ saveTrip(trip:Trip,limit=TRIP_LIMIT){
+  const data=JSON.stringify(trip);
+  if(Buffer.byteLength(data)>limit){
+   const before=String(this.db.prepare('SELECT data FROM trips WHERE id=?').get(trip.id)!.data);
+   if(bulk(trip,data)>Math.max(limit,bulk(readTrip(before),before)))throw new InputError('TRIP_FULL');
+  }
+  this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(data,trip.id);
  }
  writeRole(user:User,tripId:string){
   const role=this.role(user,tripId);
@@ -227,7 +257,7 @@ export class Store{
    else{if(!['failed','review'].includes(receipt.status))throw new InputError('RECEIPT_NOT_DISMISSIBLE');receipt.status='dismissed';}
    receipt.version++;trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${action} receipt`});trip.activity=trip.activity.slice(0,300);
-   this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);this.db.exec('COMMIT');return trip;
+   this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
  /** Checks that receipts can be combined (same trip, yours or you organize, not read or posted yet) and returns them in order with their photo counts. */
@@ -260,7 +290,7 @@ export class Store{
    Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
-   this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);this.db.exec('COMMIT');return trip;
+   this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
  /** Per-email sign-in budget that survives new codes and spoofed client IPs: 5 codes and 10 wrong guesses per hour. */
@@ -354,7 +384,7 @@ export class Store{
    const snapshot=()=>JSON.stringify([trip.photos??[],trip.files??[]]);const before=snapshot();const result=change(trip);
    if(snapshot()!==before){
     trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description});trip.activity=trip.activity.slice(0,300);
-    this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);
+    this.saveTrip(trip);this.changed(tripId);
    }
    this.db.exec('COMMIT');return result;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
@@ -591,7 +621,9 @@ export class Store{
     }
    }
    trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`${command.action} ${command.entity}`});trip.activity=trip.activity.slice(0,300);
-   this.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(trip),tripId);this.changed(tripId);
+   // Changes to the trip itself and removing something add next to nothing.
+   const voids=command.entity==='expense'&&command.action==='save'&&(command.value as Expense).status==='void';
+   this.saveTrip(trip,command.action!=='save'||command.entity==='trip'?Infinity:TRIP_LIMIT+(voids?VOID_RESERVE:0));this.changed(tripId);
    this.db.prepare('INSERT INTO mutations(id,trip_id,user_id,created) VALUES(?,?,?,?)').run(command.mutationId,tripId,actor.id,Date.now());
    if(paymentDigest)this.db.prepare('INSERT INTO repayment_mutations(id,digest) VALUES(?,?)').run(command.mutationId,paymentDigest);
    this.db.exec('COMMIT');
