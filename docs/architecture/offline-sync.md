@@ -44,3 +44,5 @@ When the browser learns that access was revoked, it clears the affected trip’s
 See the [offline client](../../apps/web/src/offline.ts) and [account isolation browser tests](../../tests/browser/account-isolation.spec.ts).
 
 A personal device reopens the last trip when the app starts at `/`, online as well as offline. `/trips`, deep links and sign-in links keep their own destination, and a waiting invitation shows the trip list first. If the reopened trip is no longer listed, or reading it returns 403 or 404, the app forgets it and shows the list. Only `TRIP_ACCESS_DENIED` deletes local work.
+
+The account page (`/account`) belongs to no trip and also starts without a connection on a personal device. The app then does not know who is signed in: name, email and tokens are not stored on the device, so the page shows only the device's own settings until the server answers. It asks again when the connection returns. A trip that was open stays open behind the page; switching to a personal device there saves that trip at once, and without one the next trip that is opened.

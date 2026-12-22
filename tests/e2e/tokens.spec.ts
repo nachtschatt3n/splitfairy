@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createTrip,openSection,shot,signInAsAdmin,unique} from './helpers.js';
+import {createTrip,openAccount,shot,signInAsAdmin,unique} from './helpers.js';
 
 // The only retained screenshots for this flow are explicitly masked by shot().
 test.use({trace:'off',screenshot:'off'});
@@ -8,7 +8,7 @@ test('a personal access token is shown once, works for the API, and can be revok
  page.on('dialog',d=>d.accept());
  await signInAsAdmin(page);
  await createTrip(page,unique(testInfo,'Tokens'));
- await openSection(page,'People');
+ await openAccount(page);
  const block=page.locator('.tokens-block');
  const tokenName=`Claude ${testInfo.project.name} ${Date.now().toString(36)}`;
  await block.getByLabel('Name').fill(tokenName);

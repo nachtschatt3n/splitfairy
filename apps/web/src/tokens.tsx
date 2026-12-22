@@ -25,7 +25,7 @@ export function AccessTokens(){
  const copy=async(value:string,what:string)=>{try{await navigator.clipboard.writeText(value);setCopied(what);setTimeout(()=>setCopied(''),2500);}catch{setCopied('');}};
  const create=async(e:FormEvent)=>{e.preventDefault();setError('');try{const made=await api.createToken(name.trim()||t.assistant);setFresh(made.token);setName('');await load();}catch(err){setError(errorText(err,t.couldNotCreate));}};
  const revoke=async(token:AccessToken)=>{if(!window.confirm(t.confirmRevoke(token.name)))return;await api.revokeToken(token.id);if(fresh?.startsWith(token.prefix))setFresh(null);await load();};
- return <div className="settings-block tokens-block"><span className="eyebrow">{t.title}</span>
+ return <div className="settings-block first tokens-block">
   <p>{t.lead(mcpUrl,`${location.origin}/api/v1`)}</p>
   {fresh&&<div className="token-fresh" role="status"><strong>{t.copyNow}</strong>
    <div className="token-value"><code>{fresh}</code><Button kind="secondary" onClick={()=>void copy(fresh,'token')}><Copy size={15}/> {copied==='token'?t.copied:t.copy}</Button></div>

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createTrip,invite,openSection,operatorCode,signInAsAdmin,tripList,unique,iso} from './helpers.js';
+import {createTrip,invite,openAccount,openSection,operatorCode,signInAsAdmin,tripList,unique,iso} from './helpers.js';
 
 test('clean URLs follow the trip, section and day, and back and forward restore them',async({page},testInfo)=>{
  test.setTimeout(120_000);
@@ -62,7 +62,7 @@ test('C15 "/" reopens the last trip on a personal device, and a waiting invitati
   await traveler.getByRole('button',{name:new RegExp(first)}).click();await expect(opened).toBeVisible();
   // A shared device starts at the list.
   await traveler.goto('/');await expect(tripList(traveler)).toBeVisible();
-  await traveler.getByRole('button',{name:new RegExp(first)}).click();await openSection(traveler,'People');
+  await traveler.getByRole('button',{name:new RegExp(first)}).click();await openAccount(traveler);
   await traveler.getByRole('checkbox',{name:/Allow offline access/}).click();
   await expect(traveler.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
   await traveler.goto('/');await expect(opened).toBeVisible();await expect(traveler).toHaveURL(/\/trips\/[^/]+$/);
@@ -79,13 +79,14 @@ test('C15 "/" reopens the last trip on a personal device, and a waiting invitati
  }finally{await context.close();}
 });
 
-test('M01 the trip list shows who is signed in and opens the name sheet',async({page})=>{
+test('M01 M02 the trip list shows who is signed in and opens the account page',async({page})=>{
  await signInAsAdmin(page);
- const account=page.getByRole('banner').getByRole('button',{name:/change your name$/});
+ const account=page.getByRole('banner').getByRole('button',{name:/your account$/});
  await expect(account).toContainText('organizer@splitfairy.test');
  const box=(await account.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);expect(box.width).toBeGreaterThanOrEqual(44);
  await account.focus();await page.keyboard.press('Enter');
- const sheet=page.getByRole('dialog',{name:'Your name'});
- await expect(sheet.getByLabel('Your name')).toBeFocused();
- await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);await expect(account).toBeFocused();
+ await expect(page).toHaveURL(/\/account$/);
+ // The heading is focused, so a screen reader says where it is and Tab goes on from the top.
+ await expect(page.getByRole('heading',{name:'Your account',level:1})).toBeFocused();
+ await page.goBack();await expect(account).toBeFocused();await expect(page).toHaveURL(/\/trips$/);
 });

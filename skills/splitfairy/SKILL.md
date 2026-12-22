@@ -9,7 +9,7 @@ metadata: {"openclaw":{"requires":{"env":["SPLITFAIRY_PAT","SPLITFAIRY_URL"],"bi
 Splitfairy keeps one shared **trip** per vacation: families and people, a day-by-day plan (meals, restaurants, activities, travel, stays), shopping and packing lists, expenses and repayments. Costs are split per person (adult share 1, child 0.5, baby 0 by default) and settled **per family**.
 
 - App: `$SPLITFAIRY_URL` (required; this repository names no deployment); links: `/trips/<id>`, `/trips/<id>/plan/<YYYY-MM-DD>`, `/trips/<id>/spend`, `/trips/<id>/settle`
-- Auth: a personal access token in `SPLITFAIRY_PAT` (created in the app under People & settings → AI assistants). It acts as that user, with their trips and roles.
+- Auth: a personal access token in `SPLITFAIRY_PAT` (created in the app under Your account → AI assistants). It acts as that user, with their trips and roles.
 
 ## How to connect
 

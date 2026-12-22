@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {ADMIN} from './env.js';
-import {createTrip,openSection,operatorCode,signIn,signInAsAdmin,unique,withAdminLock} from './helpers.js';
+import {closeAccount,createTrip,openAccount,openSection,operatorCode,signIn,signInAsAdmin,unique,withAdminLock} from './helpers.js';
 
 // The fake "newer version" answer is set up with page.route, which cannot see requests a service worker makes.
 test.use({serviceWorkers:'block'});
@@ -134,8 +134,9 @@ test('an update that interrupts the start still reopens the last trip',async({pa
  await page.waitForURL(/\/trips\/[^/]+/);
  const trip=new URL(page.url()).pathname.split('/')[2]!;
  // Only a personal device reopens its last trip.
- await openSection(page,'People');await page.getByRole('checkbox',{name:/Allow offline access/}).click();
+ await openAccount(page);await page.getByRole('checkbox',{name:/Allow offline access/}).click();
  await expect(page.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
+ await closeAccount(page);
  // The first start is still waiting for the trip list when the update reloads it.
  let first=true;
  await page.route('**/api/v1/trips',async route=>{if(first){first=false;await new Promise(resolve=>setTimeout(resolve,3_000));}await route.continue().catch(()=>{});});
@@ -150,8 +151,9 @@ test('an update after a start without the server keeps the section that is open 
  await createTrip(page,unique(testInfo,'Unreachable'));
  await page.waitForURL(/\/trips\/[^/]+/);
  const trip=new URL(page.url()).pathname.split('/')[2]!;
- await openSection(page,'People');await page.getByRole('checkbox',{name:/Allow offline access/}).click();
+ await openAccount(page);await page.getByRole('checkbox',{name:/Allow offline access/}).click();
  await expect(page.getByRole('checkbox',{name:/Allow offline access/})).toBeChecked();
+ await closeAccount(page);
  await page.route('**/api/v1/**',route=>route.abort());
  await page.goto('/');
  // The saved copy opens instead, and the person moves on from where it landed.

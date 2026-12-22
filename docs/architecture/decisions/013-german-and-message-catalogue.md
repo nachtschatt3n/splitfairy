@@ -14,7 +14,7 @@ English wording did not change, and English output is the same to the byte. A [c
 
 The account's choice, else the device's preferred languages, else English. The choice is stored in a new table, `user_language`, rather than a column of `users`: v0.19.0 opens the database, ignores the table and leaves it alone (tried with its store on a database with a choice in it), so rolling back needs no migration and loses no choice. A value this version does not know counts as none. `PUT /me` accepts an optional `language`; `null` goes back to following the device, and leaving it out changes nothing.
 
-The app remembers the choice of the signed-in account in `localStorage`, because the first paint happens before the server answers. Signing in replaces it, also with nothing, and signing out removes it, so a shared device never greets one person in another's language. An expired session keeps it: the same person is expected back. On the first sign-in the name sheet proposes the language on screen, so that the emails match it.
+The app remembers the choice of the signed-in account in `localStorage`, because the first paint happens before the server answers. Signing in replaces it, also with nothing, and signing out removes it, so a shared device never greets one person in another's language. An expired session keeps it: the same person is expected back. On the first sign-in the name sheet proposes the language on screen, so that the emails match it. Later it is changed on the account page (since v0.22.0).
 
 ## Amounts
 

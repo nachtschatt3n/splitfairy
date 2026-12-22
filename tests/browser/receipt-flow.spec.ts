@@ -125,12 +125,13 @@ test('turning off personal-device access removes receipt drafts',async({page})=>
  const dialog=page.getByRole('dialog');
  await dialog.getByLabel('Name',{exact:true}).fill('Unsaved review');
  await dialog.getByRole('button',{name:'Close',exact:true}).click();
- await page.getByRole('button',{name:'People & settings'}).click();
+ await page.getByRole('button',{name:'People & settings'}).click();await page.getByRole('button',{name:'Open your account'}).click();
  const setting=page.getByLabel('Allow offline access on this personal device');
  await setting.click();
  await expect(setting).not.toBeChecked();
  await setting.click();
  await expect(setting).toBeChecked();
+ await page.getByRole('button',{name:/^Back to /}).click();
  await page.getByRole('button',{name:'Expenses'}).click();
  await page.getByRole('button',{name:'Review',exact:true}).click();
  await expect(dialog.getByLabel('Name',{exact:true})).toHaveValue('Coop');

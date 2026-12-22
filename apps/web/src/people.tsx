@@ -3,16 +3,14 @@ import {t} from './i18n/people.js';
 import {t as common} from './i18n/common.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {RefusedChange} from './conflicts.js';
-import {AccessTokens} from './tokens.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
 import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,getDisplay,type DisplaySettings,today} from './common.js';
+import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
 import {rateField} from './paid-in.js';
-import {DeviceSettings} from './access.js';
 import {builtBy,builtLike} from './overlay.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
@@ -246,7 +244,7 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  </div>;
 }
 
-export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;onDisplay:(next:DisplaySettings)=>void;trip:Trip;view:TripView;user:User|null|undefined;onRename:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
+export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}};
  const organizer=view.role==='organizer',members=view.members??[];
@@ -292,19 +290,13 @@ export function People({onSignupChange,onDisplay,trip,view,user,onRename,onLogou
     </div>;})}
     {organizer&&<Button kind="ghost" onClick={onInvite}><Mail size={17}/> {t.invite}</Button>}
     {organizer&&<div className="settings-block"><span className="eyebrow">{t.trip.title}</span><h3>{trip.name}{trip.archived?` · ${t.archivedTrip}`:''}</h3><p>{fmt(trip.start)} – {fmt(trip.end)}</p><Button kind="secondary" onClick={()=>setTripSheet(true)}><Settings2 size={16}/> {t.editTrip}</Button></div>}
-    <div className="settings-block display-block"><span className="eyebrow">{t.display.title}</span>
-     <div className="form-stack"><div className="form-row">
-      <label>{t.display.dates}<select value={getDisplay().date} onChange={e=>onDisplay({...getDisplay(),date:e.target.value as DisplaySettings['date']})}>{(['dmy','written','iso'] as const).map(x=><option key={x} value={x}>{t.display.dateStyles[x]}</option>)}</select></label>
-      <label>{t.display.times}<select value={getDisplay().time} onChange={e=>onDisplay({...getDisplay(),time:e.target.value as DisplaySettings['time']})}>{(['24h','12h'] as const).map(x=><option key={x} value={x}>{t.display.timeStyles[x]}</option>)}</select></label>
-     </div></div></div>
     {user?.admin&&<UsagePanel key={user.id} accountId={user.id}/>}
     {user?.admin&&<SignupSetting onChange={onSignupChange}/>}
     {user?.admin&&<MagicLinkTool trip={trip}/>}
-    <AccessTokens/>
-    <div className="settings-block account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button className="text-button" onClick={onRename}>{t.changeName}</button><button className="text-button" onClick={onLogout}>{t.signOut}</button></span></div></div>
    </section>
    <section className="card">
-    <DeviceSettings view={view}/><div className="settings-block first"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
+    <div className="settings-block first account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button type="button" className="text-button" data-account-link="" onClick={onAccount}>{t.openAccount}</button><button type="button" className="text-button" onClick={onLogout}>{t.signOut}</button></span></div><p>{t.accountHint}</p></div>
+    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
      {failedPhotos.map(photo=><div key={photo.id} className="conflict">
       <strong>{t.sync.photoFailed}</strong><span>{errorText(photo)}</span>
       <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>

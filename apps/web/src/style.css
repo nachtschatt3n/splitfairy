@@ -788,3 +788,17 @@ input[type=date]{min-width:150px}
 .row-amount small{white-space:normal}.row-amount:has(small){text-align:right}@media(max-width:740px){.row-amount:has(small){max-width:42%}}
 .check-tag{white-space:nowrap}
 .conflict .text-button:disabled{opacity:.5;cursor:not-allowed}
+/* ---- Your account ---- */
+.account-page>.card,.account-page>.two-column{margin-top:21px}
+.account-page .page-heading{margin-bottom:0}.account-page h1:focus{outline:none}
+.account-column{display:grid;gap:21px;align-content:start;min-width:0}
+.account-page .card>p,.account-page .card strong,.account-page .card code{overflow-wrap:anywhere}
+.account-page .card>p{margin:8px 0}.account-page .card>.helper{margin:8px 0 14px}
+.account-page .account-row{margin-top:0}
+.account-page>.notice{margin:21px 0 0}.account-page .card>p code{font-size:14px;background:var(--surface-2);padding:1px 5px;border-radius:5px}
+.account-page .notice .text-button{margin-left:auto;flex:none}
+.account-back,.sidebar .small-user{min-height:44px;text-align:left}
+.account-page .card>.form-stack{margin-top:14px}.account-page .card>.helper:last-child{margin-bottom:0}
+.sidebar .small-user{display:flex}
+/* A problem reported from the bottom of the page must be seen there. */
+.account-note{position:sticky;top:12px;z-index:5}.account-note .toast{box-shadow:0 6px 20px #0b24282e}
