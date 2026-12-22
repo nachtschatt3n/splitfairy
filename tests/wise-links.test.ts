@@ -292,6 +292,13 @@ describe('deletion',()=>{
   store.removeMember(bob,trip,alice.email);
   expect(await holds('GONE')).toBe(false);
  });
+ it('takes a deleted link out of the live file',async()=>{
+  const holds=async()=>{db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return (await readFile(join(data,databaseName))).includes(secret.reference);};
+  const {id}=(await post(alice,link())).json();
+  expect(await holds()).toBe(true);
+  await call(alice,'DELETE',`/me/wise-links/${id}`);
+  expect(await holds()).toBe(false);
+ });
  // secure_delete alone misses a few rows that SQLite moved between pages before they were deleted. With SQLite 3.53
  // these three seeds each leave some in a plain copy of the file, about one seed in twenty does.
  it.skipIf(noFlock).each([10,20,41])('takes links out of the backup after many changes, seed %i',async seed=>{

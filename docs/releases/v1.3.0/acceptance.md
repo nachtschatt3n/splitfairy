@@ -42,11 +42,11 @@ Gates:
   back. Both verified against the real delete path. A void expense keeps its link and frees the row.
 - **Rollback.** With links present, v0.19.0 opens the database, deletes a trip, removes a member, and makes
   and restores a backup. The right links are gone and the rest are intact when the new version returns.
-- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup. This holds after many random changes and when the link was deleted without `secure_delete`. It does not cover the live file, volume snapshots of it or backups made by v0.19.0.
+- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup. This holds after many random changes and when the link was deleted without `secure_delete`. In the live file, a simple delete leaves no copy either. Not covered are copies left there when SQLite moved rows, volume snapshots of the live file and backups made by v0.19.0.
 - **The parser refuses.** Synthetic files for every refusal in the decision, including the Transactions
   export, a German header, a missing, extra or repeated column, a comma amount, 31 February, a sign that
   contradicts the direction, fee rows, a PDF and an XLSX. No message contains a cell value.
-- **Sign-out reaches every tab.** Signing out in one tab removes an open statement from the others at once, also when they are offline or cannot reload.
+- **Sign-out reaches every tab.** Signing out in one tab removes an open statement from the others at once, also when they are offline or cannot reload. A slow reload still ends at the sign-in screen when the server refuses the old page in the meantime.
 - **Degrades.** Offline, after an error and after sign-out, the ledger is unaffected and the screen says
   what is unavailable. Existing links need no file. A failed link can be tried again.
 - **A real header.** Someone with a Wise account confirms that the first line of a current English CSV

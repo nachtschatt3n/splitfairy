@@ -259,6 +259,28 @@ test('the other tab is cleared at once even if it cannot reload or this one cann
  await expect.poll(()=>seen).toEqual(['screen:']);
 });
 
+for(const [name,start] of [
+ ['the Wise screen is open',async(tab:Page)=>{await open(tab);}],
+ ['the menu for a new entry is open',async(tab:Page)=>{await tab.getByRole('button',{name:'Add new'}).first().click();await expect(tab.getByRole('dialog')).toBeVisible();}],
+ ['a link is on its way',async(tab:Page)=>{const dialog=await open(tab);await choose(tab);await dialog.getByRole('button',{name:'Link Harbour Grill to Dinner at the harbour'}).click();}],
+] as const)test(`a slow reload after signing out elsewhere survives a refusal while ${name}`,async({page,context})=>{
+ await mount(page);const other=await context.newPage(),linking=name==='a link is on its way';
+ // The app asks the server every 15 seconds. Too long to wait here, and off when the link's own answer is tested.
+ await other.addInitScript(ms=>{const real=window.setInterval;window.setInterval=((run:()=>void,every:number)=>real(run,every===15_000?ms:every)) as typeof setInterval;},linking?60_000:200);
+ let answer=()=>{};const state=await mount(other,linking?{hold:new Promise<void>(done=>{answer=done;})}:{});
+ await start(other);
+ if(linking)await expect.poll(()=>writes(state).length).toBe(1);
+ let load=()=>{},reloads=0;const held=new Promise<void>(done=>{load=done;});
+ await other.route(url=>url.pathname.startsWith('/trips/'),async route=>{reloads++;await held;await route.continue().catch(()=>{});});
+ let refused=0;other.on('response',r=>{if(r.status()===401)refused++;});
+ await page.getByRole('button',{name:'People & settings'}).click();await page.getByRole('button',{name:'Sign out'}).first().click();
+ await expect.poll(()=>reloads,{timeout:8_000}).toBe(1);
+ state.status=401;answer();
+ await expect.poll(()=>refused).toBeGreaterThan(0);await page.waitForTimeout(500);load();
+ await expect(other.getByLabel('Email address')).toBeVisible();
+ expect(state.requests.filter(r=>r.url().endsWith('/api/v1/crash'))).toEqual([]);
+});
+
 test('a file that is read late does not replace the one chosen after it',async({page})=>{
  await mount(page);const dialog=await open(page);
  await page.evaluate(()=>{

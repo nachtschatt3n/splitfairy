@@ -7,7 +7,7 @@ import {WiseCard} from './wise.js';
 import {Invitations} from './access.js';
 import {openAccount,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,photoCount,queue,queuePhoto,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsyncedCount} from './offline.js';
 import {ReceiptReview} from './receipt-review.js';
-import {Button,Empty,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,whenHistorySettled} from './common.js';
+import {Button,Empty,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,whenHistorySettled} from './common.js';
 import {MagicLogin,NameSheet,SignIn,TripList} from './welcome.js';
 import {Plan,joiningLabel,type PlanSheet} from './plan.js';
 import {ShoppingList} from './shopping.js';
@@ -55,8 +55,7 @@ export function App(){
  // A different tab can sign in or out while this one is still displaying a private trip.
  useEffect(()=>{
   const onStorage=(event:StorageEvent)=>{
-   // Clear the page first, because on a bad connection the reload can take a while. Closing sheets would step back in history and stop it.
-   if(event.key==='splitfairy-session-change'){document.body.replaceChildren();location.reload();}
+   if(event.key==='splitfairy-session-change')leave();
   };
   window.addEventListener('storage',onStorage);
   return()=>window.removeEventListener('storage',onStorage);
@@ -70,7 +69,7 @@ export function App(){
  const refresh=useCallback(async(id:string)=>{
   if(id!==selectedRef.current||!localDb?.owner)return;
   const db=localDb,request=++revision.current;
-  const current=()=>selectedRef.current===id&&db===localDb&&request===revision.current;
+  const current=()=>!leaving&&selectedRef.current===id&&db===localDb&&request===revision.current;
   try{
    const next=await syncTrip(id);
    if(!current())return;
