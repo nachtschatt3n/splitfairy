@@ -13,6 +13,7 @@ REST is under `/api/v1`. The PWA uses its session cookie. Assistant clients can 
 | `GET /trips/:tripId/expenses/:expenseId/revisions` | Read previous expense versions, newest first, with editor and change time. |
 | `GET /trips/:tripId/events` | Subscribe to change hints, then fetch the current trip view. |
 | `GET /trips/:tripId/settlement` | Return the trip currency, cent balances, suggested transfers and whether the count is provably optimal. Invalid balances return an error. |
+| `GET /me/wise-links`, `POST /me/wise-links`, `DELETE /me/wise-links/:id` | List, save and remove the caller's own [links to Wise transactions](decisions/014-bank-links.md). Browser session only. A token gets a `401`. |
 
 A refusal is `{error,code,params}`. `error` is English text. `code` is stable and listed in the [error registry](../../packages/domain/src/errors.ts); `params` holds its values, if any. See [decision 013](decisions/013-german-and-message-catalogue.md).
 

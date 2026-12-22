@@ -17,7 +17,10 @@ export function Logo(){return <span className="brand"><span className="brand-mar
 export function Button({children,onClick,kind='primary',type='button',disabled=false,label}: {children:ReactNode;onClick?:()=>void;kind?:'primary'|'secondary'|'ghost'|'danger'|'delete';type?:'button'|'submit';disabled?:boolean;label?:string}){return <button className={`btn btn-${kind}`} onClick={onClick} type={type} disabled={disabled} aria-label={label}>{kind==='delete'&&<Trash2 size={16} aria-hidden="true"/>}{children}</button>}
 export function Notice({children}: {children:ReactNode}){return <div className="notice"><Info size={16}/>{children}</div>}
 export function Empty({icon,heading,body,action}: {icon:ReactNode;heading:string;body:string;action?:ReactNode}){return <div className="empty"><div className="empty-icon">{icon}</div><h3>{heading}</h3><p>{body}</p>{action}</div>}
-/** Dialog that becomes a bottom sheet on phones (see .modal in style.css). */
+/** The page is empty and waits for its reload. Nothing may draw on it or step back in history, which would stop the reload and leave it empty. */
+export let leaving=false;
+/** Clears the page first, because on a bad connection the reload can take a while. */
+export function leave(){leaving=true;document.body.replaceChildren();location.reload();}
 /** While a closed sheet steps back in history, new URLs wait for it, so the step back cannot undo them. */
 let backInFlight=false;const afterBack:(()=>void)[]=[];
 function stepBack(){
@@ -73,12 +76,13 @@ export function useBackToClose(onClose:()=>void){
   const onPop=()=>{if(history.state?.sheet!==id)close.current();};
   window.addEventListener('popstate',onPop);
   // React re-mounts within the same commit, so a microtask is late enough to tell a close from a re-mount.
-  return()=>{window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(history.state?.sheet===id)stepBack();});};
+  return()=>{window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
  },[id]);
 }
 /** For dialogs that are not a Sheet: back closes them too. */
 export function BackToClose({onClose}:{onClose:()=>void}){useBackToClose(onClose);return null;}
-/** `onDelete` puts a delete button in the header, so it is reachable without scrolling a long form. */
+/** Dialog that becomes a bottom sheet on phones (see .modal in style.css).
+ *  `onDelete` puts a delete button in the header, so it is reachable without scrolling a long form. */
 export function Sheet({title,eyebrow='Splitfairy',onClose,children,onDelete,deleteLabel=t.delete}:{title:string;eyebrow?:string;onClose:()=>void;children:ReactNode;onDelete?:()=>void;deleteLabel?:string}){
  const id=useId();useBackToClose(onClose);
  return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>

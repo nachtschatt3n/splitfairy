@@ -1,0 +1,19 @@
+.wise-list{list-style:none;margin:0 0 12px;padding:0}
+.wise-list>li{padding:12px 0;border-top:1px solid var(--line);outline-offset:4px}
+.wise-line{display:flex;justify-content:space-between;gap:12px}
+.wise-line>div{min-width:0}
+.wise-line strong{display:block;overflow-wrap:anywhere}
+.wise-line small,.wise-note{display:block;margin:2px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.wise-line .row-amount{flex:none;text-align:right}
+.wise-match{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:8px 8px 8px 12px;border-radius:12px;background:var(--soft)}
+.wise-match span{min-width:0;overflow-wrap:anywhere;font-size:14px}
+.wise-match small{display:block;color:var(--muted)}
+.wise-match .btn{flex:none}
+.wise-actions{display:flex;flex-wrap:wrap;gap:4px 18px}
+.wise-pick{margin:8px 0}
+.wise-mark{margin:0 0 16px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:14px}
+.wise-mark small{display:block;color:var(--muted)}
+.wise-sheet h3{margin:22px 0 6px!important;font-size:16px}
+.wise-sheet .form-stack{margin-top:12px}
+.wise-card .helper{margin-bottom:12px}
+.wise-sheet input[type=file]{width:100%;min-width:0;min-height:44px}

@@ -110,6 +110,11 @@ export const ERRORS={
  HISTORY_SPLIT:'Historical split cannot be verified',
  HISTORY_ALLOCATIONS:'Invalid historical allocations',
  VOID_NOT_DELETE:'Void expenses instead of deleting',
+ // Links to one's own Wise transactions
+ LINK_INVALID:'Invalid link',
+ LINK_EXPENSE:'This expense cannot be linked. It may have been voided, or not been sent yet.',
+ LINKS_LIMIT:({max}:{max:number})=>`You can have up to ${max} links in one trip. Remove one first`,
+ LINKS_TOTAL:({max}:{max:number})=>`You can have up to ${max} links in all your trips. Remove one first`,
  // Repayments and balances
  BALANCES_REVIEW:'Invalid balances. Review the ledger before settling.',
  BALANCES_BEFORE_ARCHIVE:'Invalid balances must be resolved before archiving',

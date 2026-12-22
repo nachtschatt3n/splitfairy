@@ -4,6 +4,7 @@
 | --- | --- |
 | Source code, docs and generated fixtures | Suitable for Git. Use synthetic identities and content in examples and tests. |
 | Trip records, participant details, invitations and communications | Share within their authorized audience. Keep production samples and raw exports in private storage. |
+| Links to Wise transactions | Private to the member who made them, also within the trip. Never put them in trip data, events, exports or logs. |
 | Receipts, attachments, photos, cached trip data and database backups | Restrict access like the trip data they contain. Use isolated environments for restoration. |
 | OAuth or API credentials, mail credentials, session material and authentication secrets | Store in the appropriate private secret store. Keep out of Git, logs and evidence. |
 | Raw code and security reviews, private operational configuration and incident evidence | Keep private. Commit sanitized conclusions, check results and non-sensitive references. |

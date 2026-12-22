@@ -7,7 +7,7 @@ The coordinator fixes the domain contract before parallel edits. Land H01–10 f
 v0.22.0 does not wait for the operator.
 
 - v0.22.0: B24 and the account page (M02–03), which takes over the language setting from the name sheet. B24 adds optional fields and no migration; its receipt reader must not be released before its web screens.
-- v0.23.0: N, Q and R01–03, which wait for one fact from the operator. See the lanes below.
+- v0.23.0: N, Q and R01–03. Built. The release waits for one fact from the operator. See the lanes below.
 
 ## v1.0.0
 
@@ -21,13 +21,13 @@ These need the operator, a real device or the deployment. F11, the monitoring al
 
 ## The v0.23.0 split
 
-Planned as [v1.3.0](../releases/v1.3.0/plan.md).
+Built, see the [release plan](../releases/v0.23.0/plan.md).
 
 | Lane | Owns | Waits for |
 |---|---|---|
-| N bank links | The per-user link and ignore tables and their clean-up | Nothing |
+| N bank links | The per-user link table, its routes and its clean-up | Nothing |
 | Q reconciliation | The screen where transactions are matched | The shape of a link from N |
-| R01–03 Wise statement | Reading a statement file | Nothing |
+| R01–03 Wise statement | Reading a statement file in the browser | Nothing |
 | R04 Wise connection | Fetching, and whether a credential is stored at all | The operator's decision |
 
-A link holds no secret, so N and Q do not depend on the credential decision (R04). N and R both add server routes; coordinate those edits. Q changes the web router, which since v0.22.0 also has the account page (M).
+A link holds no secret, so N and Q do not depend on the credential decision (R04). Only N adds server routes. Q adds one line to the Settle tab and does not touch the router. See [decision 014](../architecture/decisions/014-bank-links.md).

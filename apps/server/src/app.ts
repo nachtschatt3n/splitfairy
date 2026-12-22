@@ -22,6 +22,7 @@ import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
+import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
@@ -140,6 +141,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   reply.status(201);return config.store.createAccessToken(user,name);
  });
  app.delete('/api/v1/me/tokens/:id',async request=>{config.store.revokeAccessToken(sessionUser(request),(request.params as {id:string}).id);return {ok:true};});
+ // Links to one's own Wise transactions: browser session only, and never under /trips, whose data every member shares.
+ app.get('/api/v1/me/wise-links',async(request,reply)=>{const user=sessionUser(request);await answers.enter(request,reply,listSize(config.store,user));return listLinks(config.store,user);});
+ app.post('/api/v1/me/wise-links',{bodyLimit:2048,config:{parts:UPLOAD_PARTS}},async(request,reply)=>{
+  const user=sessionUser(request),link=readLink(request.body);
+  // Checking the expense reads the whole trip, so this takes the same share of memory as an answer with the trip.
+  config.store.role(user,link.tripId);await answers.enter(request,reply,config.store.answerSize(link.tripId));
+  const saved=saveLink(config.store,user,link);reply.status(201);return saved;
+ });
+ app.delete('/api/v1/me/wise-links/:id',async request=>{removeLink(config.store,sessionUser(request),(request.params as {id:string}).id);return {ok:true};});
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
  app.get('/api/v1/config',async()=>({signupOpen:signupOpen()}));
