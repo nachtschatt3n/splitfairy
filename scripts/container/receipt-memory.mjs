@@ -18,26 +18,29 @@ const BOUND=448*MB;
 const DEADLINE_MS=600_000;
 const PAGES=8;
 /** Which pages each member uploads. The first upload is with the worker when the others start. */
-const SCENARIOS={ordinary:['ordinary'],long:['long'],busy:['long','long','ordinary','ordinary','long','ordinary','ordinary']};
+const SCENARIOS={ordinary:['ordinary'],long:['long'],busy:['long','long','ordinary','ordinary','long','ordinary','ordinary'],
+ // The most costly pages that are accepted: noise that no JPEG makes small, and a format that is decoded whole.
+ costly:['noise','whole','noise','whole','noise','whole','noise']};
 
 const server=name=>import(pathToFileURL(resolve('dist/server/apps/server/src',name)).href);
 const dataDir=resolve(process.env.DATA_DIR??'data'),work=join(dataDir,'memory-check');
 const [mode,scenario]=process.argv.slice(2);
 
 /** Level lines of letter-sized boxes on slightly uneven paper. */
-async function page({width,height,unit,noise,quality}){
+async function page({width,height,unit,noise,quality,format='jpeg'}){
  const {default:sharp}=await import('sharp');
  let seed=4;const next=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32;};
  const pixels=Buffer.alloc(width*height);
  for(let i=0;i<pixels.length;i++)pixels[i]=230+(next()-.5)*noise;
  for(let y=Math.ceil(60*unit);y<height-30*unit;y+=Math.ceil(52*unit))for(let x=60*unit;x<width-60*unit;x+=22*unit)if(next()>.3)
   for(let j=0;j<24*unit;j++)pixels.fill(20,(y+j)*width+Math.floor(x),(y+j)*width+Math.floor(x+(8+next()*10)*unit));
- return sharp(pixels,{raw:{width,height,channels:1}}).toColourspace('srgb').jpeg({quality}).toBuffer();
+ return sharp(pixels,{raw:{width,height,channels:1}}).toColourspace('srgb')[format]({quality}).toBuffer();
 }
 async function seed(){
  const {DatabaseSync}=await import('node:sqlite'),{Store}=await server('store.js');
  mkdirSync(work,{recursive:true});
- const kinds={ordinary:{width:1500,height:2000,unit:1500/1100,noise:30,quality:85},long:{width:455,height:65_000,unit:1,noise:0,quality:5}};
+ const kinds={ordinary:{width:1500,height:2000,unit:1500/1100,noise:30,quality:85},long:{width:455,height:65_000,unit:1,noise:0,quality:5},
+  noise:{width:1800,height:9500,unit:1,noise:200,quality:1},whole:{width:1800,height:6900,unit:1,noise:30,quality:10,format:'webp'}};
  for(const kind of new Set(SCENARIOS[scenario]))writeFileSync(join(work,kind+'.jpg'),await page(kinds[kind]));
  const db=new DatabaseSync(join(dataDir,'splitfairy.sqlite')),store=new Store(db);
  const uploads=SCENARIOS[scenario].map((kind,i)=>{

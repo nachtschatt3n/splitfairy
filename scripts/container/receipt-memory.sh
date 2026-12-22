@@ -35,5 +35,5 @@ measure() {
 }
 
 status=0
-for scenario in ordinary long busy; do measure "$scenario" || status=1; done
+for scenario in ordinary long busy costly; do measure "$scenario" || status=1; done
 exit "$status"

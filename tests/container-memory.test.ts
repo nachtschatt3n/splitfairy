@@ -26,10 +26,10 @@ esac
 it('measures each scenario in a fresh container with the limits of production, and only there',()=>{
  const {status,stdout,calls}=check();expect(status).toBe(0);
  const limited=calls.filter(call=>call.includes('--memory='));
- expect(limited).toHaveLength(3);
+ expect(limited).toHaveLength(4);
  for(const call of limited)expect(call).toMatch(/^run -d --name splitfairy-memory .*--memory=512m --memory-swap=512m --cpus=1 .*receipt-memory\.mjs:ro .*sha256:image node receipt-memory\.mjs serve$/);
- expect(calls.filter(call=>/ (seed|drive)( |$)/.test(call)).map(call=>call.split('receipt-memory.mjs ').at(-1))).toEqual(['seed ordinary','drive','seed long','drive','seed busy','drive']);
- expect(stdout.split('\n').filter(line=>line===FIGURES)).toHaveLength(3);
+ expect(calls.filter(call=>/ (seed|drive)( |$)/.test(call)).map(call=>call.split('receipt-memory.mjs ').at(-1))).toEqual(['seed ordinary','drive','seed long','drive','seed busy','drive','seed costly','drive']);
+ expect(stdout.split('\n').filter(line=>line===FIGURES)).toHaveLength(4);
 },60_000);
 it.each([
  ['an OOM kill',{state:'OOM-killed true, exit code 137'}],
