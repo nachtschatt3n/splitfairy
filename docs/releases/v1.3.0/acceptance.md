@@ -11,8 +11,8 @@ N01–05, Q01–04 and R01–03 are built. All gates below pass except **A real 
 |---|---|
 | Containment, session only, durability on the server, nothing moves, lifecycle, rollback, really deleted | [`tests/wise-links.test.ts`](../../../tests/wise-links.test.ts) |
 | The parser refuses, duplicates in a file, suggestions | [`tests/wise.test.ts`](../../../tests/wise.test.ts) |
-| Only linked rows leave the browser, many to many, duplicates on screen, degrades. 375 px and desktop | [`tests/browser/wise.spec.ts`](../../../tests/browser/wise.spec.ts) |
-| A second browser and a second family on the real server | [`tests/e2e/wise.spec.ts`](../../../tests/e2e/wise.spec.ts), run in Chromium only |
+| Only linked rows leave the browser, many to many, duplicates on screen, degrades, sign-out in another tab, change of account. 375 px and desktop | [`tests/browser/wise.spec.ts`](../../../tests/browser/wise.spec.ts) |
+| A second browser, a second family, and sign-out reaching an offline tab, on the real server | [`tests/e2e/wise.spec.ts`](../../../tests/e2e/wise.spec.ts), run in Chromium only |
 
 Gates:
 
@@ -42,10 +42,11 @@ Gates:
   back. Both verified against the real delete path. A void expense keeps its link and frees the row.
 - **Rollback.** With links present, v0.19.0 opens the database, deletes a trip, removes a member, and makes
   and restores a backup. The right links are gone and the rest are intact when the new version returns.
-- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup.
+- **Really deleted.** After a link is removed, its reference is not in the bytes of the next backup. This holds after many random changes and when the link was deleted without `secure_delete`. It does not cover the live file, volume snapshots of it or backups made by v0.19.0.
 - **The parser refuses.** Synthetic files for every refusal in the decision, including the Transactions
   export, a German header, a missing, extra or repeated column, a comma amount, 31 February, a sign that
   contradicts the direction, fee rows, a PDF and an XLSX. No message contains a cell value.
+- **Sign-out reaches every tab.** Signing out in one tab removes an open statement from the others at once, also when they are offline or cannot reload.
 - **Degrades.** Offline, after an error and after sign-out, the ledger is unaffected and the screen says
   what is unavailable. Existing links need no file. A failed link can be tried again.
 - **A real header.** Someone with a Wise account confirms that the first line of a current English CSV

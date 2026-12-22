@@ -55,7 +55,8 @@ export function App(){
  // A different tab can sign in or out while this one is still displaying a private trip.
  useEffect(()=>{
   const onStorage=(event:StorageEvent)=>{
-   if(event.key==='splitfairy-session-change')location.reload();
+   // Clear the page first, because on a bad connection the reload can take a while. Closing sheets would step back in history and stop it.
+   if(event.key==='splitfairy-session-change'){document.body.replaceChildren();location.reload();}
   };
   window.addEventListener('storage',onStorage);
   return()=>window.removeEventListener('storage',onStorage);
@@ -276,7 +277,7 @@ export function App(){
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
  const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(`Combined ${ids.length} photos into one receipt. The fairy is reading it again.`);return true;}catch(error){setMessage(error instanceof Error?error.message:'Could not combine the receipts');return false;}finally{setBusy(false);}};
  const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);setMessage(action==='retry'?'Trying that receipt again.':action==='manual'?'Enter the items and total from the receipt.':'Receipt removed from the inbox.');}catch(error){setMessage(error instanceof Error?error.message:'Could not update the receipt');}finally{setBusy(false);}};
- const logout=async()=>{const unsynced=await unsyncedCount(true);if(unsynced&&!window.confirm(`${unsynced} unsynced change${unsynced===1?'':'s'} on this device will be lost. Sign out anyway?`))return;try{await api.logout();}catch{setMessage('Reconnect to sign out safely.');return;}switchTo(null);await clearOffline();openAccount('');setTrips([]);setUser(null);setSignedOut(true);setView(null);setSelected(null);};
+ const logout=async()=>{const unsynced=await unsyncedCount(true);if(unsynced&&!window.confirm(`${unsynced} unsynced change${unsynced===1?'':'s'} on this device will be lost. Sign out anyway?`))return;try{await api.logout();}catch{setMessage('Reconnect to sign out safely.');return;}switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');setTrips([]);setUser(null);setSignedOut(true);setView(null);setSelected(null);};
 
  const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const fd=new FormData(e.currentTarget);setBusy(true);try{const t=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');setTrips(await api.trips());await selectTrip(t.id);setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not create trip');}finally{setBusy(false);}};
  const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);setMessage('Invitation sent. They must accept it before they can open this trip.');setModal(null);}catch(error){setMessage(error instanceof Error?error.message:'Could not invite');}finally{setBusy(false);}};

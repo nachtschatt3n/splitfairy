@@ -1,11 +1,13 @@
 import {afterEach,beforeEach,expect,it} from 'vitest';
 import {DatabaseSync,backup} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {Store} from '../apps/server/src/store.js';
+import {createBackup,databaseName} from '../scripts/backup.js';
+import {ensureFlock,missing} from './support/tools.js';
 
 let dir:string,db:string,copy:string,plan:string,sha:string,store:Store,tripId:string;
 const owner={id:'owner',email:'owner@example.invalid',admin:true,name:'Owner'};
@@ -62,6 +64,28 @@ it('previews privately and revokes only reviewed legacy access once',()=>{
  expect(store.members(owner,tripId)).toContainEqual({email:'pending@example.invalid',role:'viewer',joined:false});
  expect(digest(copy)).toBe(sha);
  expect(apply().status).toBe(1);
+});
+it('leaves nothing of a revoked member’s bank links in the file',async()=>{
+ const reference='CARD-777000111';
+ store.db.prepare('INSERT INTO wise_links VALUES(?,?,?,?,?,?,?,?)').run('link',tripId,legacy,'dinner',reference,'2026-10-01',-100,'EUR');
+ rmSync(copy);await backup(store.db,copy);sha=digest(copy);
+ const holds=()=>{store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return readFileSync(db).includes(reference);};
+ expect(holds()).toBe(true);
+ prepare();
+ const result=apply();
+ expect(result.status,result.stderr).toBe(0);
+ expect(store.db.prepare('SELECT * FROM wise_links').all()).toEqual([]);
+ expect(holds()).toBe(false);
+});
+it.skipIf(missing(ensureFlock(),'flock (util-linux)'))('accepts a scheduled backup as the checkpoint, also when rows were deleted before',async()=>{
+ // The comparison includes row IDs, which a plain VACUUM would renumber.
+ store.removeMember(owner,tripId,guest.email);
+ store.db.exec("DELETE FROM access_audit WHERE rowid=(SELECT min(rowid) FROM access_audit WHERE action='accept')");
+ const data=join(dir,'data');mkdirSync(data);await backup(store.db,join(data,databaseName));
+ copy=join(await createBackup(data,join(dir,'backups')),databaseName);sha=digest(copy);
+ prepare();
+ const result=apply();
+ expect(result.status,result.stderr).toBe(0);
 });
 it('records reconfirmation and excludes reconfirmed grants on subsequent runs',()=>{
  const review=prepare();

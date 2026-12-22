@@ -66,7 +66,10 @@ function readText(bytes:Uint8Array){
  let text;
  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw new StatementError('text');}
  if(text.includes('\0'))throw new StatementError('text');
- return text.replace(/[\r\n]+$/,'');
+ // A loop, because /[\r\n]+$/ takes quadratic time on a long run of line breaks that is not at the end.
+ let end=text.length;
+ while(end&&'\r\n'.includes(text[end-1]))end--;
+ return text.slice(0,end);
 }
 const isoDay=(day:string)=>{
  const [,d,m,y]=/^(\d{2})-(\d{2})-(\d{4})$/.exec(day)??[];
@@ -80,6 +83,9 @@ const hundredths=(value:string)=>{
  const n=Number(parts[2])*100+Number((parts[3]??'').padEnd(2,'0'));
  return n>MAX_WISE_AMOUNT?null:n&&parts[1]?-n:n;
 };
+
+/** Some currencies have thousandths. A link never holds the shop amount, so such an amount is left out and only costs a suggestion. */
+const THOUSANDTHS=/^-?\d{1,11}\.\d{3}$/;
 
 /** Reads the English balance statement CSV and returns only what matching needs. Anything else throws a StatementError. */
 export function parseStatement(bytes:Uint8Array):{rows:WiseRow[];skipped:number}{
@@ -98,7 +104,7 @@ export function parseStatement(bytes:Uint8Array):{rows:WiseRow[];skipped:number}
   if(!reference.safeParse(ref).success)refuse('reference');
   if(/^FEE-/i.test(ref)||/^Wise Charges for:/i.test(cell('Description')))refuse('fees');
   const date=isoDay(cell('Date'))??refuse('date'),value=hundredths(cell('Amount'))??refuse('amount');
-  const shopValue=cell('Exchange To Amount')?hundredths(cell('Exchange To Amount'))??refuse('amount'):0;
+  const shopAmount=cell('Exchange To Amount'),shopValue=!shopAmount||THOUSANDTHS.test(shopAmount)?0:hundredths(shopAmount)??refuse('amount');
   if(!currency.safeParse(code).success||(shop&&!currency.safeParse(shop).success))refuse('currency');
   if(direction!=='DEBIT'&&direction!=='CREDIT'||value&&value<0!==(direction==='DEBIT'))refuse('direction');
   if(!value||OWN.has(type)){skipped++;continue;}

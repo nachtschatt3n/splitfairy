@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { chmod, cp, lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { backup, DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { Trip } from '../packages/domain/src/model.js';
 
@@ -181,14 +181,12 @@ async function prepareSnapshot(source: string, stage: string) {
     const before = await attachments(source);
     guard.exec('BEGIN IMMEDIATE');
     const reader = new DatabaseSync(sourcePath,{readOnly:true});
-    try { await backup(reader,copiedDb); }
+    // Write the rows into a new file instead of copying pages: free space, and with it anything
+    // deleted, stays behind. Unlike VACUUM on a copy this needs no temporary files, keeps row IDs
+    // and leaves a self-contained file without WAL sidecars.
+    try { reader.prepare('VACUUM INTO ?').run(copiedDb); }
     finally { reader.close(); }
     guard.exec('ROLLBACK');
-
-    // Make the verified copy self-contained without WAL sidecar files.
-    const copy = new DatabaseSync(copiedDb);
-    try { copy.exec('PRAGMA journal_mode=DELETE'); }
-    finally { copy.close(); }
     await chmod(copiedDb, 0o600);
 
     for (const folder of attachmentFolders) {

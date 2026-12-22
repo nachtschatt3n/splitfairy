@@ -31,12 +31,30 @@ describe('reading a Wise statement',()=>{
   const {rows}=read('\ufeff'+file.replaceAll('\n','\r\n')+'\r\n');
   expect(rows.map(r=>[r.reference,r.text])).toEqual([['CARD-1001','Bar "Sol", upstairs room 2'],['CARD-1002','Tram']]);
  });
+ it('leaves out a shop amount with thousandths and keeps the file',()=>{
+  for(const amount of ['25.125','-25.125']){
+   const {rows,skipped}=read(statement({'Exchange To':'KWD','Exchange To Amount':amount},{'Exchange To':'USD','Exchange To Amount':'1.234','Transaction Details Type':'CONVERSION'},{'TransferWise ID':'CARD-1002','Exchange To':'USD','Exchange To Amount':'92.10'}));
+   expect(rows.map(r=>[r.reference,r.amount,r.other])).toEqual([['CARD-1001',-8400,null],['CARD-1002',-8400,{amount:-9210,currency:'USD'}]]);
+   expect(skipped).toBe(1);
+  }
+  // Only this one form: the charged amount stays strict, and so does everything else in the shop amount.
+  expect(refusal(statement({'Amount':'-84.125'}))).toBe('amount:2');
+  for(const amount of ['25.1255','25,125','1.025.125','25.125 KWD','25.','1e3'])expect(refusal(statement({'Exchange To':'KWD','Exchange To Amount':amount}))).toBe('amount:2');
+  expect(refusal(statement({'Exchange To':'kwd','Exchange To Amount':'25.125'}))).toBe('currency:2');
+ });
+ it('takes an exchange into the same currency as no shop amount',()=>{
+  expect(row({'Exchange To':'EUR','Exchange To Amount':'92.10'}).other).toBeNull();
+ });
+ it('makes suggestions for the four ways a person pays or is paid',()=>{
+  const types=['CARD','TRANSFER','DIRECT_DEBIT','DEPOSIT'];
+  expect(types.map(type=>row({'Transaction Details Type':type}).known)).toEqual([true,true,true,true]);
+ });
  it('reads amounts exactly',()=>{
   const {rows}=read(statement(...['-0.01','-0.1','-1234567.89','-8.29','-70'].map((amount,i)=>({'TransferWise ID':`CARD-${i}`,'Amount':amount}))));
   expect(rows.map(r=>r.amount)).toEqual([-1,-10,-123456789,-829,-7000]);
  });
  it('counts the user’s own money without listing it',()=>{
-  const own=['CONVERSION','MONEY_ADDED','INCOMING_CROSS_BALANCE','OUTGOING_CROSS_BALANCE','BALANCE_INTEREST','BALANCE_ADJUSTMENT','ACCRUAL_CHARGE','CARD_CASHBACK'];
+  const own=['CONVERSION','MONEY_ADDED','INCOMING_CROSS_BALANCE','OUTGOING_CROSS_BALANCE','BALANCE_INTEREST','BALANCE_ADJUSTMENT','ACCRUAL_CHARGE','INVESTMENT_TRADE','INVESTMENT_TRADE_ORDER','CARD_CASHBACK','CARD_ORDER','CARD_ORDER_CHECKOUT'];
   const {rows,skipped}=read(statement(...own.map(type=>({'Transaction Details Type':type})),{'Amount':'0.00'},{'TransferWise ID':'X-1','Transaction Details Type':'SOMETHING_NEW'}));
   expect(skipped).toBe(own.length+1);
   expect(rows).toMatchObject([{reference:'X-1',known:false}]);
@@ -88,6 +106,7 @@ describe('files that are refused',()=>{
   ['a sign against the direction',statement({'Amount':'84.00'}),'direction:2'],
   ['a refund marked as a payment',statement({'Transaction Type':'CREDIT'}),'direction:2'],
   ['a fee row',statement({},{'TransferWise ID':'FEE-CARD-1001'}),'fees:3'],
+  ['a fee row in small letters',statement({},{'TransferWise ID':'fee-card-1001'}),'fees:3'],
   ['an older fee row',statement({'Description':'Wise Charges for: SECRET','Merchant':''}),'fees:2'],
   ['a NUL byte',statement({'Merchant':'a\u0000b'}),'text'],
  ])('%s',(_name,file,reason)=>{expect(refusal(file)).toBe(reason);});
@@ -112,6 +131,16 @@ describe('files that are refused',()=>{
   for(const bomb of [',','"','\n','a,','""'])refusal(csv([])+bomb.repeat(Math.floor(4_900_000/bomb.length)));
   expect(performance.now()-start).toBeLessThan(5_000);
  });
+ it('long runs of line breaks, quickly, wherever they are',()=>{
+  // The short run comes first: time that grows with the square of the length fails here and does not hang on the long one.
+  for(const [breaks,limit] of [[200_000,1_000],[4_900_000,5_000]])for(const nl of ['\n','\r\n']){
+   const run=nl.repeat(breaks/nl.length),start=performance.now();
+   expect(refusal(run+'x')).toBe('columns');
+   expect(read(statement({'Merchant':`a${run}b`})).rows[0].text).toBe('a b');
+   expect(read(statement({})+run).rows).toHaveLength(1);
+   expect(performance.now()-start).toBeLessThan(limit);
+  }
+ },30_000);
 });
 
 const expense=(id:string,over:Partial<Expense>={}):Expense=>({id,title:id,date:'2026-10-03',category:'food',total:8400,payers:[{familyId:'cedar',amount:8400}],lines:[],notes:'',receiptIds:[],status:'posted',version:1,allocations:[],authorId:'u',...over});
@@ -141,6 +170,23 @@ describe('suggesting an expense',()=>{
   const theirs=expense('theirs',{payers:[{familyId:'elm',amount:8400}]});
   expect(suggested([theirs])).toEqual([]);
   expect(suggested([theirs],{},[],'someone@example.invalid')).toEqual(['theirs']);
+ });
+ it('adds up what all families of the user paid',()=>{
+  const both=trip([expense('both',{total:20000,payers:[{familyId:'cedar',amount:5000},{familyId:'elm',amount:3400},{familyId:'oak',amount:11600}]})]);
+  both.families.push({id:'oak',name:'Oak',version:1});both.people.push({...both.people[0],id:'child',familyId:'elm'});
+  expect(suggester(both,'alex@example.invalid',[])(row()).map(e=>e.id)).toEqual(['both']);
+ });
+ it('knows the user whatever the case of the address',()=>{
+  const shared=()=>trip([expense('shared',{total:20000,payers:[{familyId:'cedar',amount:8400},{familyId:'elm',amount:11600}]})]);
+  const typed=shared();typed.people[0].email='Alex@Example.invalid';
+  expect(suggester(typed,'alex@example.invalid',[])(row()).map(e=>e.id)).toEqual(['shared']);
+  expect(suggester(shared(),'ALEX@example.invalid',[])(row()).map(e=>e.id)).toEqual(['shared']);
+ });
+ it('compares in the currency of the trip',()=>{
+  const usd:Trip={...trip([expense('dinner')]),currency:'USD'},find=suggester(usd,'alex@example.invalid',[]);
+  expect(find(row({'Currency':'USD'})).map(e=>e.id)).toEqual(['dinner']);
+  expect(find(row())).toEqual([]);
+  expect(find(row({'Amount':'-77.10','Exchange To':'USD','Exchange To Amount':'84.00'})).map(e=>e.id)).toEqual(['dinner']);
  });
  it('leaves out void and already linked expenses and unknown types',()=>{
   const link:WiseLink={id:'l',tripId:'trip',expenseId:'dinner',reference:'CARD-9',date:'2026-10-03',amount:-8400,currency:'EUR'};

@@ -99,7 +99,7 @@ The whole file is refused, with a reason and a line number but never the content
 - it is over 5 MB or 20,000 rows, or is not UTF-8 text (PDF, XLSX and ZIP get their own message)
 - the column names are not exactly these 23, each once, in any order. The Transactions export and other languages get a message on how to export the right file: Statements, CSV, English, fees not shown separately.
 - a row has a different number of cells, or a quote is never closed
-- a date is not a real `DD-MM-YYYY` day, or an amount is not plain digits with a dot and at most two decimals. A comma is refused, because it can mean two things.
+- a date is not a real `DD-MM-YYYY` day, or an amount is not plain digits with a dot and at most two decimals. A comma is refused, because it can mean two things. One exception: an `Exchange To Amount` with exactly three decimals, as a currency such as KWD could have, does not refuse the file. That row is read without a shop amount and gets no suggestion from it.
 - a currency or ID does not fit the rules of the route
 - the direction is not `DEBIT` or `CREDIT`, or contradicts the sign
 - it contains separate fee rows. The same payment would then have another amount than in a normal export and would not be recognized.
@@ -143,7 +143,8 @@ Reference, date, amount and currency together identify a transaction.
 | Expense voided | The link stays, marked. It no longer counts as matched, so the row is offered for the replacement. Restoring the expense makes it count again. |
 | Expense deleted | Not possible in the app. If one is missing, the link stays visible to its owner and can be removed. |
 | Offline | Links are not cached on the device. The screen says it needs a connection. Linking is not queued. A failed link leaves the row as it was, and trying again is safe. |
-| Session ended | The screen closes and drops the file's rows. |
+| Session ended | The screen closes and drops the file's rows. Signing out in one tab clears the other tabs of that browser at once, also when they are offline. |
+| Another account signs in | Both the screen and the note on an expense start over, and a late answer for the previous account is dropped. |
 | Ledger CSV, printed statement | Contain no links. |
 | Account export | There is none today. When the account screen adds one, it must include `GET /me/wise-links`. |
 | Account deletion | There is none today. Deleting the memberships deletes the links. |
@@ -154,7 +155,12 @@ Links are in the database, so every backup has them and a restore brings them ba
 
 Someone who runs the server or holds a backup can read the links. The app cannot prevent that. The [privacy page](../../security/privacy.md) must say it when this ships. Other members see nothing, also not on a restored server.
 
-SQLite leaves deleted rows in the file, and backups copy the whole file. In the trial above, a deleted reference was still in a backup made afterwards. The store sets `PRAGMA secure_delete=ON`, which removes it. The script that revokes old memberships does the same. Older backups keep it until they expire. v0.19.0 does not set this, so what is deleted during a rollback can stay in the file.
+SQLite leaves deleted rows in the file. Two measures deal with that:
+
+- **The live file:** the store sets `PRAGMA secure_delete=ON`, and so does the script that revokes old memberships. This is not complete. When SQLite moves rows between pages, a copy of a row can stay in unused space and is no longer found when the row is deleted. In a randomized trial, about one in twenty databases kept a few deleted references.
+- **The backup:** it is written with `VACUUM INTO`, which writes the current rows into a new file. Free space is not copied, so nothing deleted gets into a new backup, whatever the live file still holds. `VACUUM` on a finished copy would also work, but it needs a temporary file as large as the database outside the backup folder, which fails on a read-only root, and it can renumber row IDs, which the membership review compares.
+
+Someone with access to the live file, or to a volume snapshot of it, can still find such leftovers. Older backups keep deleted links until they expire. v0.19.0 has neither measure: what is deleted during a rollback can stay in the live file and in the backups v0.19.0 makes. The first backup by the new version is clean again.
 
 ## Rejected
 

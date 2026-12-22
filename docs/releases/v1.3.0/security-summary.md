@@ -13,7 +13,7 @@ Directed specifically at:
 - **Ignored rows.** An earlier design stored a fingerprint for each. It could be brute-forced, so
   [decision 013](../../architecture/decisions/013-bank-links.md) stores nothing. Verify that only linked
   rows leave the browser, and that no part of the file stays on the device.
-- **Deleted links.** Verify that `secure_delete` is on, so that a removed link is not in later backups.
+- **Deleted links.** Verify that backups are written with `VACUUM INTO`, so that a removed link is not in later backups. `secure_delete` only reduces what stays in the live file.
 - **The credential.** This release has none. Verify that nothing asks for a Wise token and nothing calls
   Wise. R04 needs its own decision and review.
 - **Lifecycle.** Trip delete must clear rows for every user, not only the caller. Membership revocation

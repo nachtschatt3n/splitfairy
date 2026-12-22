@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {mkdir,mkdtemp,readFile,realpath,rm,symlink} from 'node:fs/promises';
+import {setTimeout} from 'node:timers/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -136,11 +137,15 @@ describe('containment',()=>{
    session(store,alice);const before=others();
    const {id}=(await post(alice,link())).json();
    await post(alice,link());await post(alice,link({expenseId:'none'}));
+   // Each has its own time to be heard, so an event cannot hide behind a later one.
+   const quiet=async()=>{await setTimeout(300);expect(heard).not.toContain('data:');};
+   await quiet();
    await call(alice,'DELETE',`/me/wise-links/${id}`);
+   await quiet();
    expect(others()).toBe(before);
-   // A real change arrives, and it is the first event since the stream opened.
+   // A real change arrives, once, so the silence above means something.
    command(store,trip,'family',{id:'oak',name:'Oak'});
-   await expect.poll(()=>heard).toContain('data:');
+   await expect.poll(()=>heard).toContain('data:');await setTimeout(300);
    expect(heard.match(/data:/g)).toHaveLength(1);
   }finally{abort.abort();await reading;}
  });
@@ -254,6 +259,11 @@ describe('deletion',()=>{
   store.addMember(bob,trip,alice.email,'member');store.respondToInvite(alice,store.invitations(alice)[0].id,'accept');
   expect((await links(alice)).map((l:any)=>l.tripId)).toEqual([other]);
  });
+ it('follows a membership to a new address',async()=>{
+  const {id}=(await post(alice,link())).json();
+  db.prepare('UPDATE memberships SET email=? WHERE trip_id=? AND email=?').run('new@example.invalid',trip,alice.email);
+  expect(db.prepare('SELECT id,email FROM wise_links').all()).toEqual([{id,email:'new@example.invalid'}]);
+ });
  it('clears everyone’s links with a deleted trip',async()=>{
   const other=seed(store,'Mountains');
   for(const user of [alice,bob,carol])for(const tripId of [trip,other])await post(user,link({tripId}));
@@ -281,6 +291,31 @@ describe('deletion',()=>{
   expect(await holds('GONE399')).toBe(true);
   store.removeMember(bob,trip,alice.email);
   expect(await holds('GONE')).toBe(false);
+ });
+ // secure_delete alone misses a few rows that SQLite moved between pages before they were deleted. With SQLite 3.53
+ // these three seeds each leave some in a plain copy of the file, about one seed in twenty does.
+ it.skipIf(noFlock).each([10,20,41])('takes links out of the backup after many changes, seed %i',async seed=>{
+  let state=seed*7919;
+  const random=()=>{state=Math.imul(state^state>>>15,0x2c1b3c6d)+0x9e3779b9|0;const t=Math.imul(state^state>>>13,0x297a2d39);return ((t^t>>>16)>>>0)/2**32;};
+  const name=()=>Array.from({length:4},()=>Math.floor(random()*2**32).toString(16).padStart(8,'0')).join('');
+  db.exec("INSERT INTO memberships VALUES('trip','alice@example.invalid','member')");
+  const add=db.prepare("INSERT INTO wise_links VALUES(?,'trip','alice@example.invalid',?,?,'2026-10-03',-100,'EUR')"),remove=db.prepare('DELETE FROM wise_links WHERE id=?');
+  const kept:{id:string;reference:string}[]=[],gone:string[]=[];
+  for(let round=0;round<25;round++){
+   db.exec('BEGIN');for(let i=0;i<40;i++){const l={id:name(),reference:`CARD-${name()}`};add.run(l.id,name(),l.reference);kept.push(l);}db.exec('COMMIT;BEGIN');
+   for(let n=Math.floor(kept.length*.3);n>0;n--){const [l]=kept.splice(Math.floor(random()*kept.length),1);remove.run(l.id);gone.push(l.reference);}
+   db.exec('COMMIT');
+  }
+  const bytes=await readFile(join(await createBackup(data,join(work,'backups')),databaseName),'latin1');
+  expect(gone.length).toBeGreaterThan(900);
+  expect(gone.filter(reference=>bytes.includes(reference))).toEqual([]);
+  expect(kept.filter(l=>!bytes.includes(l.reference))).toEqual([]);
+ });
+ it.skipIf(noFlock)('takes out of the backup what was deleted without secure_delete, as after a rollback',async()=>{
+  await post(alice,link());
+  db.exec('PRAGMA secure_delete=OFF');store.removeMember(bob,trip,alice.email);db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  expect((await readFile(join(data,databaseName))).includes(secret.reference)).toBe(true);
+  expect((await readFile(join(await createBackup(data,join(work,'backups')),databaseName))).includes(secret.reference)).toBe(false);
  });
 });
 

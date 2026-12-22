@@ -46,3 +46,23 @@ test('a link follows its owner to another device and stays invisible to the othe
   await expect(other.getByRole('dialog').getByText('Who pays what')).toBeVisible();await expect(other.getByRole('dialog')).not.toContainText('Wise');
  }finally{await second.context.close();await own?.context.close();}
 });
+
+test('signing out in one tab closes an offline tab with an open statement',async({page,context,browserName},info)=>{
+ await signInAsAdmin(page);
+ const name=unique(info,'Pier'),{id}=await (await page.request.post('/api/v1/trips',{data:{name,start:'2026-10-01',end:'2026-10-08'}})).json();
+ const other=await context.newPage();
+ // The second visit is served by the service worker, as in the installed app.
+ await other.goto(`/trips/${id}/settle`);await other.evaluate(async()=>{await navigator.serviceWorker.ready;});await other.reload();
+ await expect.poll(()=>other.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+ await other.getByRole('button',{name:'Match Wise transactions'}).click();
+ const sheet=other.getByRole('dialog',{name:'Wise transactions'});
+ await sheet.getByLabel('Wise statement (CSV)').setInputFiles({name:'statement.csv',mimeType:'text/csv',buffer:Buffer.from(statement({}))});
+ await sheet.getByRole('button',{name:'Show 1 other transaction'}).click();await expect(sheet).toContainText('Harbour Grill');
+ // Only Chromium can take a single tab offline; elsewhere this checks an online tab.
+ if(browserName==='chromium')await (await context.newCDPSession(other)).send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+ await page.goto(`/trips/${id}/people`);await page.locator('.account-row').getByRole('button',{name:'Sign out'}).click();
+ await expect(page.getByLabel('Email address')).toBeVisible();
+ await expect(other.getByLabel('Email address')).toBeVisible({timeout:8_000});
+ await expect(other.locator('body')).not.toContainText(/Harbour Grill|Pier/);
+ if(browserName==='chromium')expect(await other.evaluate(()=>navigator.onLine)).toBe(false);
+});

@@ -49,7 +49,7 @@ export class Store{
  notifyChange(tripId:string){this.changed(tripId);}
  private changed(tripId:string){setImmediate(()=>{for(const l of this.listeners)try{l(tripId);}catch{/* a closed stream */}});}
  constructor(public db:DatabaseSync){
-  // secure_delete: a removed bank link must not survive in the free space that backups copy along.
+  // secure_delete: keeps most of a removed bank link out of the file's free space. Backups leave all free space out (scripts/backup.ts).
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_mode=WAL;
   CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS admin_audit(user_id TEXT NOT NULL,admin INTEGER NOT NULL,at INTEGER NOT NULL);

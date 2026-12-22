@@ -5,6 +5,7 @@ import {MAX_STATEMENT_BYTES,StatementError,nearTrip,parseStatement,rowKey,sugges
 import {api,ApiError} from './api.js';
 import {Button,Sheet,fmt} from './common.js';
 import {formatCurrency} from './currency.js';
+import {localDb} from './offline.js';
 import './wise.css';
 
 const TEXT={
@@ -46,8 +47,14 @@ const PAGE=100;
 const shown=(amount:number,currency:string)=>currency==='EUR'||currency==='USD'?formatCurrency(amount,currency):`${(amount/100).toFixed(2)} ${currency}`;
 const titleOf=(expense:Expense|undefined)=>expense?.title??TEXT.gone;
 
+type MarkProps={tripId:string;expenseId:string};
+type CardProps={trip:Trip;email:string|undefined;onSignedOut:()=>void};
+// Both start over when the account changes, so nothing of one person can reach the next, not even in a late answer.
 /** On an expense, for the person who linked it. Everyone else's answer from the server has no such link. */
-export function WiseMark({tripId,expenseId}:{tripId:string;expenseId:string}){
+export const WiseMark=(props:MarkProps)=><Mark key={localDb?.owner} {...props}/>;
+export const WiseCard=(props:CardProps)=><Card key={localDb?.owner} {...props}/>;
+
+function Mark({tripId,expenseId}:MarkProps){
  const [links,setLinks]=useState<WiseLink[]>([]);
  useEffect(()=>{
   let live=true;setLinks([]);
@@ -59,7 +66,7 @@ export function WiseMark({tripId,expenseId}:{tripId:string;expenseId:string}){
  return <div className="wise-mark"><strong>{TEXT.mark}</strong>{links.map(l=><div key={l.id}>{shown(l.amount,l.currency)} · {fmt(l.date)}</div>)}<small>{TEXT.markPrivate}</small></div>;
 }
 
-export function WiseCard(props:{trip:Trip;email:string|undefined;onSignedOut:()=>void}){
+function Card(props:CardProps){
  const [open,setOpen]=useState(false);
  return <section className="card narrow-card wise-card" aria-label={TEXT.title}>
   <div className="card-head"><div><span className="eyebrow">{TEXT.eyebrow}</span><h2>{TEXT.title}</h2></div></div>
@@ -70,12 +77,12 @@ export function WiseCard(props:{trip:Trip;email:string|undefined;onSignedOut:()=
 }
 
 /** Everything here lives in memory: the file's rows, what was hidden and the links are gone when the sheet closes. */
-function WiseSheet({trip,email,onSignedOut,onClose}:{trip:Trip;email:string|undefined;onSignedOut:()=>void;onClose:()=>void}){
+function WiseSheet({trip,email,onSignedOut,onClose}:CardProps&{onClose:()=>void}){
  const [links,setLinks]=useState<WiseLink[]|null>(null),[failed,setFailed]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState('');
  const [file,setFile]=useState<{rows:WiseRow[];skipped:number}|null>(null),[problem,setProblem]=useState('');
  const [hidden,setHidden]=useState<ReadonlySet<string>>(new Set()),[touched,setTouched]=useState<ReadonlySet<string>>(new Set()),[error,setError]=useState<{key:string;text:string}|null>(null);
  const [all,setAll]=useState(false),[others,setOthers]=useState(false),[query,setQuery]=useState(''),[limit,setLimit]=useState(PAGE);
- const live=useRef(true),linkedHead=useRef<HTMLHeadingElement>(null),matchHead=useRef<HTMLHeadingElement>(null);
+ const live=useRef(true),picks=useRef(0),linkedHead=useRef<HTMLHeadingElement>(null),matchHead=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  const signedOut=(reason:unknown)=>{if(!(reason instanceof ApiError&&reason.status===401))return false;onClose();onSignedOut();return true;};
  const load=useCallback(async()=>{
@@ -106,14 +113,16 @@ function WiseSheet({trip,email,onSignedOut,onClose}:{trip:Trip;email:string|unde
 
  const pick=async(chosen:File|undefined)=>{
   if(!chosen)return;
+  // Reading can take a while, so an earlier file must not replace a later one.
+  const turn=++picks.current,latest=()=>live.current&&turn===picks.current;
   setFile(null);setProblem('');setHidden(new Set());setTouched(new Set());setError(null);setStatus('');setQuery('');setOthers(false);setLimit(PAGE);
   try{
    if(chosen.size>MAX_STATEMENT_BYTES)throw new StatementError('size');
-   const read=parseStatement(new Uint8Array(await chosen.arrayBuffer()));
-   if(live.current)setFile(read);
+   const bytes=new Uint8Array(await chosen.arrayBuffer());
+   if(latest())setFile(parseStatement(bytes));
   }catch(reason){
    const {reason:code,line}=reason instanceof StatementError?reason:new StatementError('text');
-   if(live.current)setProblem(TEXT.problems[code]+(line?TEXT.line(line):''));
+   if(latest())setProblem(TEXT.problems[code]+(line?TEXT.line(line):''));
   }
  };
  /** One change at a time; a failure leaves everything as it was. Says whether it worked. */

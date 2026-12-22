@@ -226,3 +226,79 @@ test('a viewer of an archived trip can link too',async({page})=>{
  await dialog.getByRole('button',{name:'Link Harbour Grill to Dinner at the harbour'}).click();
  await expect(rowOf(page,'Harbour Grill')).toContainText('Linked to');
 });
+
+test('signing out in one tab closes the screen in the others, also offline',async({page,context})=>{
+ for(const offline of [false,true]){
+  const first=await mount(page),other=await context.newPage(),second=await mount(other);
+  await page.evaluate(()=>localStorage.setItem('splitfairy-personal-device','alex'));
+  for(const tab of [page,other]){await tab.reload();await expect(tab.getByRole('heading',{name:'Family balances'})).toBeVisible();}
+  await open(other);await choose(other);await expect(rowOf(other,'Harbour Grill')).toBeVisible();
+  // Offline, the installed app still loads its own files; only the server is out of reach.
+  if(offline){await other.route('**/api/v1/**',route=>route.abort('internetdisconnected'));await other.evaluate(()=>Object.defineProperty(navigator,'onLine',{value:false}));}
+  second.status=401;
+  await page.getByRole('button',{name:'People & settings'}).click();await page.getByRole('button',{name:'Sign out'}).first().click();
+  await expect(page.getByLabel('Email address')).toBeVisible();first.status=401;
+  // Well before the 15 seconds after which a tab asks the server by itself.
+  await expect(other.getByLabel('Email address')).toBeVisible({timeout:8_000});
+  await expect(other.locator('body')).not.toContainText(/Harbour Grill|Dinner at the harbour|Coast/);
+  await other.close();await page.unrouteAll();
+ }
+});
+
+test('the other tab is cleared at once even if it cannot reload or this one cannot clear its copy',async({page,context})=>{
+ await mount(page);const other=await context.newPage();await mount(other);
+ await open(other);await choose(other);await expect(rowOf(other,'Harbour Grill')).toBeVisible();
+ // Says what is on screen right after the app heard of it. The page itself cannot be asked while it is reloading.
+ const seen:string[]=[];other.on('console',m=>{if(m.text().startsWith('screen:'))seen.push(m.text());});
+ await other.evaluate(()=>window.addEventListener('storage',e=>{if(e.key==='splitfairy-session-change')console.log(`screen:${document.body.innerText}`);}));
+ // A connection that never answers: the old page would stay up until the reload gives up.
+ let reloads=0;await other.route(url=>url.pathname.startsWith('/trips/'),()=>{reloads++;});
+ await page.evaluate(()=>{IDBObjectStore.prototype.clear=()=>{throw new DOMException('Broken','UnknownError');};});
+ await page.getByRole('button',{name:'People & settings'}).click();await page.getByRole('button',{name:'Sign out'}).first().click();
+ await expect.poll(()=>reloads,{timeout:8_000}).toBe(1);
+ await expect.poll(()=>seen).toEqual(['screen:']);
+});
+
+test('a file that is read late does not replace the one chosen after it',async({page})=>{
+ await mount(page);const dialog=await open(page);
+ await page.evaluate(()=>{
+  const read=File.prototype.arrayBuffer,held:(()=>void)[]=[];
+  File.prototype.arrayBuffer=async function(){if(this.name.startsWith('slow'))await new Promise<void>(done=>{held.push(done);});return read.call(this);};
+  (window as any).release=()=>{for(const done of held.splice(0))done();};
+ });
+ for(const slow of [statement({'Merchant':'Slow row'}),'%PDF-1.7']){
+  await choose(page,slow,'slow.csv');
+  await choose(page,statement({'Merchant':'Chosen row'}),'chosen.csv');
+  await expect(rowOf(page,'Chosen row')).toBeVisible();
+  await page.evaluate(async()=>{(window as any).release();await new Promise(done=>setTimeout(done,200));});
+  await expect(rowOf(page,'Chosen row')).toBeVisible();await expect(rowOf(page,'Slow row')).toHaveCount(0);await expect(dialog.getByRole('alert')).toHaveCount(0);
+ }
+});
+
+test('nothing of one account reaches the next, not even in a late answer',async({page})=>{
+ const link=(id:string,amount:number):WiseLink=>({id,tripId:'trip',expenseId:'dinner',reference:`CARD-${id}`,date:'2026-10-03',amount,currency:'EUR'});
+ const answers:Record<string,WiseLink[]>={alice:[link('ALICE',-1111)],bob:[]};let release=()=>{},asked=0;
+ await page.route('**/api/v1/**',route=>route.fulfill({json:null}));
+ await page.goto('/');await expect(page.getByLabel('Email address')).toBeVisible();
+ await page.route('**/api/v1/me/wise-links',async route=>{
+  const who=route.request().headers()['x-splitfairy-account'];
+  if(who==='carol'){asked++;await new Promise<void>(done=>{const before=release;release=()=>{before();done();};});return route.fulfill({json:[link('CAROL',-2222)]});}
+  return route.fulfill({json:answers[who]});
+ });
+ await page.evaluate(async trip=>{
+  const path='/tests/browser/support/wise-host.tsx';const {host}=await import(path);
+  document.getElementById('root')!.remove();(window as any).show=host(trip);
+ },trip());
+ const show=(account:string)=>page.evaluate(id=>(window as any).show(id),account);
+ const mark=page.locator('.wise-mark');
+ // An open screen with a file, and a link on the expense.
+ await show('alice');await expect(mark).toContainText('11.11');
+ await open(page);await choose(page);await expect(rowOf(page,'Blue Bay Boats')).toBeVisible();
+ await show('bob');await expect(sheet(page)).toHaveCount(0);await expect(mark).toHaveCount(0);
+ await expect(page.locator('main')).not.toContainText('Blue Bay Boats');
+ // An answer that is still on its way when the next person opens the same expense.
+ await show('carol');await page.getByRole('button',{name:'Match Wise transactions'}).click();await expect.poll(()=>asked).toBe(2);
+ await show('bob');release();await open(page);
+ await expect(sheet(page).getByText('Nothing linked in this trip yet.')).toBeVisible();
+ await page.waitForTimeout(200);await expect(page.locator('body')).not.toContainText(/22\.22|CAROL/);
+});
