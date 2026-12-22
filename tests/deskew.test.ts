@@ -5,10 +5,14 @@ import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {estimateTilt,MAX_PIXELS} from '../apps/server/src/deskew.js';
 import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 import {Store} from '../apps/server/src/store.js';
+
+// These tests render and measure real images, up to 33 in one case. At vitest's 5 s default a CI runner timed
+// out at 5.06 s with every measurement right, so the default measured the machine rather than the code.
+vi.setConfig({testTimeout:60_000});
 
 /** A repeatable random source, so a failure here is a failure tomorrow. */
 function random(seed:number){return()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32;};}
