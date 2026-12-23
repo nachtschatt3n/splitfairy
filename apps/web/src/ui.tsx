@@ -465,6 +465,9 @@ function Today({me,role,incomplete,trip,projected,onAdd,onTab,overdueDays=0}: {m
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name;
  return <>{overdueDays>0&&<button type="button" className="urgent-banner as-button" onClick={()=>onTab('balances')}><AlertTriangle size={22} aria-hidden="true"/><div><strong>{t.today.overdue(overdueDays)}</strong><p>{projected.transfers.map(x=>t.today.owes(family(x.from),family(x.to),formatCurrency(x.amount,trip.currency))).join(' · ')}</p></div><ArrowRight size={18} aria-hidden="true"/></button>}<TodayQuestion trip={trip} me={me} role={role} onOpen={()=>onTab('expenses')}/><div className={cover?'hero-banner with-photo':'hero-banner'}><div><span className="eyebrow">{t.today.glance}</span><h2>{t.today.slogan}</h2><p>{t.today.lead}</p><Button onClick={()=>onAdd('add-choice')}> <Plus size={18}/> {t.today.add}</Button></div>{cover?<div className="hero-photo"><img src={photoUrl(trip.id,cover.id)} alt={`${trip.stays?.find(x=>x.id===cover.stayId)?.name??trip.events.find(x=>x.id===cover.eventId)?.title??trip.name}`}/></div>:<div className="hero-graphic"><div className="hero-sun"/><div className="hero-plate"><LogoMark size={47}/></div><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/></div>}</div><div className="stat-grid"><div className="stat"><span><CalendarDays size={18}/> {t.today.comingUp}</span><strong>{coming.length}</strong><small>{t.today.planned}</small></div><button type="button" className="stat as-button" onClick={()=>onTab('shopping')} aria-label={t.today.shoppingLabel(due)}><span><ShoppingBasket size={18}/> {t.today.onList}</span><strong>{due}</strong><small>{t.today.toBuy}</small></button><button type="button" className="stat as-button" onClick={()=>onTab('expenses')} aria-label={t.today.receiptsLabel(pending.length)}><span><ReceiptText size={18}/> {t.today.needsLook}</span><strong>{pending.length}</strong><small>{t.today.toReview}</small></button></div><div className="two-column"><section className="card"><div className="card-head"><h2>{t.today.upNext}</h2><button className="text-button" onClick={()=>onTab('plan')}>{t.today.seePlan} <ArrowRight size={15}/></button></div>{coming.length?coming.map(e=><div className="list-row" key={e.id}><span className="list-icon"><CalendarDays size={19}/></span><div><strong>{e.title}</strong><small>{fmt(e.date)} · {t.today.kinds[e.kind]}</small></div><span className="row-tail">{joiningLabel(e,trip)}</span></div>):<Empty icon={<CalendarDays/>} heading={t.today.blank} body={t.today.blankHint} action={<Button kind="secondary" onClick={()=>onTab('plan')}>{t.today.planSomething}</Button>}/>}</section><section className="card"><div className="card-head"><h2>{t.today.money}</h2><button className="text-button" onClick={()=>onTab('balances')}>{t.today.viewBalances} <ArrowRight size={15}/></button></div>{projected.invalid?<p>{t.today.unavailable}</p>:incomplete?<p>{t.today.provisional}</p>:projected.transfers.length?projected.transfers.slice(0,3).map((x,i)=><div className="list-row" key={i}><span className="list-icon peach"><Wallet size={19}/></span><div><strong>{t.today.pays(family(x.from),family(x.to))}</strong><small>{t.today.suggested}</small></div><b className="row-amount">{formatCurrency(x.amount,trip.currency)}</b></div>):<Empty icon={<Wallet/>} heading={t.today.square} body={t.today.squareHint}/>}</section></div></>;
 }
+/** Only in memory, for each account and trip. */
+type UnconfirmedRepayment={id:string;mutationId:string;amount:number;day:string};
+const unconfirmed=new Map<string,Map<string,UnconfirmedRepayment>>();
 function Balances({incomplete,trip,projected,save,remove,onRefresh,user,role,busy,overdueDays=0}:{incomplete:boolean;onRefresh:()=>void;overdueDays?:number;trip:Trip;remove:import('./common.js').Remove;user:User|null|undefined;role:string;projected:{invalid:boolean;values:Record<string,number>;transfers:{from:string;to:string;amount:number}[];optimal:boolean};save:import('./common.js').Save;busy:boolean}){
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??t.balances.unknownFamily;
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
@@ -473,19 +476,20 @@ function Balances({incomplete,trip,projected,save,remove,onRefresh,user,role,bus
  /**
   * Repayments sent without an answer, one for each pair of families. The same one is sent again as the same change, so it
   * is stored once. Another amount may be a correction or one more repayment, so a stored one is never replaced here: the
-  * person is told, and decides.
+  * person is told, and decides. They are kept beside this page, which goes away when another one is opened.
   */
- const open=useRef(new Map<string,{id:string;mutationId:string;amount:number;day:string}>()),working=useRef(false);
+ const open=unconfirmed.get(`${user?.id} ${trip.id}`)??new Map<string,UnconfirmedRepayment>(),working=useRef(false);
+ unconfirmed.set(`${user?.id} ${trip.id}`,open);
  const pair=from+' '+to,form=useRef({pair,amount});form.current={pair,amount};
  const holds=(which:string,value:number)=>form.current.pair===which&&cents(form.current.amount)===value;
  const recorded=(stored:Payment)=>setPaymentError(t.balances.firstRecorded(formatCurrency(stored.amount,trip.currency)));
  useEffect(()=>{
-  for(const [which,sent] of open.current){
+  for(const [which,sent] of open){
    const stored=trip.payments.find(p=>p.id===sent.id);if(!stored)continue;
-   open.current.delete(which);
+   open.delete(which);
    if(holds(which,stored.amount)){setAmount('');setPaymentError('');}
    else if(form.current.pair===which)recorded(stored);
-   else if(!open.current.size)setPaymentError('');
+   else if(!open.size)setPaymentError(now=>now===t.balances.notConfirmed?'':now);
   }
  },[trip.payments]);
  const record=async(e:FormEvent)=>{
@@ -496,26 +500,29 @@ function Balances({incomplete,trip,projected,save,remove,onRefresh,user,role,bus
    setPaymentError(t.balances.invalid);return;
   }
   const find=async(id:string)=>(await api.trip(trip.id)).trip.payments.find(p=>p.id===id);
-  let sent=open.current.get(pair)??{id:uid(),mutationId:uid(),amount:value,day:today()},reason:unknown;
+  let sent=open.get(pair)??{id:uid(),mutationId:uid(),amount:value,day:today()},reason:unknown;
   working.current=true;setRecording(true);setPaymentError('');
   try{
    if(sent.amount!==value){
     const stored=await find(sent.id);
-    if(stored){open.current.delete(pair);onRefresh();recorded(stored);return;}
+    if(stored){open.delete(pair);onRefresh();recorded(stored);return;}
     sent={...sent,amount:value};
    }
-   open.current.set(pair,sent);
+   open.set(pair,sent);
    await save('payment',{id:sent.id,from,to,amount:value,date:sent.day,version:0},undefined,{mutationId:sent.mutationId,onFailure:error=>{reason=error;}});
-   open.current.delete(pair);
-   // Something else may have been typed meanwhile.
-   if(holds(pair,value))setAmount('');
+   // The list may have shown it already, and something else may have been typed meanwhile.
+   if(open.delete(pair)&&holds(pair,value))setAmount('');
   }catch{
+   // The list has shown it in the meantime, and the form says so.
+   if(!open.has(pair))return;
    setPaymentError(t.balances.notConfirmed);
    // The earlier amount arrived after all, so this one was not taken.
    if(ARRIVED.includes((reason as {code?:string}|undefined)?.code??'')){
-    const stored=await find(sent.id).catch(()=>undefined);
-    if(stored){open.current.delete(pair);recorded(stored);}
-   }else if(reason&&['conflict','rejected'].includes(classifyFailure(reason)))open.current.delete(pair);
+    const stored=await find(sent.id).catch(()=>null);
+    if(stored===null)return;
+    // Not there any more: somebody has removed it, so the next one is a new one.
+    open.delete(pair);if(stored)recorded(stored);
+   }else if(reason&&['conflict','rejected'].includes(classifyFailure(reason)))open.delete(pair);
   }
   finally{working.current=false;setRecording(false);}
  };

@@ -311,3 +311,40 @@ test('a repayment that arrives late is not replaced by the amount entered after 
  await expect(alert).toContainText('The first repayment of €25.00 is recorded.');
  expect(ROWS(world)).toEqual([['cedar','elm',2500]]);
 });
+test('the notice about a recorded repayment stays when another one turns up as well',async({page,world})=>{
+ const {alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.lose=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ world.state.lose=1;await fill('Fir','10');await record.click();await expect.poll(()=>world.state.lose).toBe(0);await expect(alert).toBeVisible();
+ await fill('Cedar','30');world.state.blind=false;
+ await expect(page.getByRole('button',{name:/Fir.*Elm/}).filter({hasText:'€10.00'}).last()).toBeVisible();
+ await expect(alert).toContainText('The first repayment of €25.00 is recorded.');await expect(amount).toHaveValue('30');
+ expect(ROWS(world)).toEqual([['cedar','elm',2500],['fir','elm',1000]]);
+});
+test('an unconfirmed repayment is still the same one after another page was opened',async({page,world})=>{
+ const {card,alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.lose=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ await page.getByRole('button',{name:'Expenses',exact:true}).first().click();await expect(card).toHaveCount(0);
+ await page.getByRole('button',{name:'Balances',exact:true}).first().click();await expect(card).toBeVisible();
+ await fill('Cedar','25');await record.click();await expect(amount).toHaveValue('');
+ expect(ROWS(world)).toEqual([['cedar','elm',2500]]);
+});
+test('a repayment the list shows before its answer is lost is not called unconfirmed',async({page,world})=>{
+ const {alert,amount,record,fill}=await repay(page,world);
+ let answer=()=>{};const waiting=new Promise<void>(done=>{answer=done;});
+ await page.route('**/commands',async route=>{world.store.mutate(owner,world.id,route.request().postDataJSON());await waiting;await route.abort('connectionreset');});
+ await fill('Cedar','25');const lost=page.waitForEvent('requestfailed');await record.click();
+ await expect.poll(()=>ROWS(world)).toEqual([['cedar','elm',2500]]);
+ await expect(amount).toHaveValue('',{timeout:20_000});
+ answer();await lost;await expect(record).toContainText('Record');await expect(alert).toHaveCount(0);
+});
+test('another amount can be recorded after somebody removed the unconfirmed repayment',async({page,world})=>{
+ const {alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.lose=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ const [first]=world.get().payments;world.other('payment',{id:first.id},first.version,'delete');world.state.blind=false;
+ await fill('Cedar','30');await record.click();await expect(alert).toHaveText(/Could not confirm/);await expect(record).toBeEnabled();
+ await record.click();await expect(amount).toHaveValue('');
+ expect(ROWS(world)).toEqual([['cedar','elm',3000]]);
+});
