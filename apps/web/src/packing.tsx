@@ -87,7 +87,7 @@ function PackRow({trip,item,myFamily,groupBy,save,remove,onMore}:{trip:Trip;item
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState(''),[opened,setOpened]=useState(item);
  const vehicles=routeOf(item).map(id=>(trip.transport??[]).find(v=>v.id===id)?.name).filter(Boolean).join(' → ');
  const meta=[groupBy==='transport'?familyName(trip,item.familyId)||t.nobodyYet:'',vehicles,item.note].filter(Boolean).join(' · ');
- const tick=useTick(item.id,item.packed,(_,packed)=>save('gear',{...item,packed},item,{quiet:true}));
+ const tick=useTick(item,item.packed,(from,packed)=>({...from,packed}),(next,from)=>save('gear',next,from,{quiet:true}));
  const commit=async()=>{const next=parseQuick(draft);setEditing(false);if(next.text&&(next.text!==opened.text||next.quantity!==opened.quantity))if(!await save('gear',{...opened,text:next.text,quantity:next.quantity},opened))setEditing(true);};
  if(editing)return <div className="pack-row editing">
   <input aria-label={t.rename(item.text)} value={draft} autoFocus onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void commit();}if(e.key==='Escape')setEditing(false);}} onBlur={e=>{if(!e.currentTarget.parentElement?.contains(e.relatedTarget as Node))void commit();}}/>

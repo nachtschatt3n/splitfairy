@@ -41,7 +41,7 @@ function BuyerSelect({trip,value,onChange,compact=false}:{trip:Trip;value:string
 export function ShoppingItem({trip,item,myFamily,save,onEdit,context,hideBuyer=false,cart=false}:{trip:Trip;item:Shopping;myFamily?:string|null;save:Save;onEdit:(item:Shopping)=>void;context?:string;hideBuyer?:boolean;cart?:boolean}){
  const family=(id:string|null)=>trip.families.find(f=>f.id===id)?.name;
  const buyer=hideBuyer?undefined:family(item.buyerId);
- const tick=useTick(item.id,item.done,(_,done)=>save('shopping',{...item,done,boughtBy:done?myFamily??null:null},item,{quiet:true}));
+ const tick=useTick(item,item.done,(from,done)=>({...from,done,boughtBy:done?myFamily??null:null}),(next,from)=>save('shopping',next,from,{quiet:true}));
  const by=tick.checked?family(item.done?item.boughtBy:myFamily??null):undefined;
  return <div className={`shop-row${tick.className}`}>
   <label className="shop-check"><input type="checkbox" checked={tick.checked} onChange={tick.toggle}/><span className={tick.checked?'done':''}>{item.text}
