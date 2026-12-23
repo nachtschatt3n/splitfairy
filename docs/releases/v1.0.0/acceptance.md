@@ -2,8 +2,8 @@
 
 | Criterion | Status on 23 December 2026 |
 |---|---|
-| Production observed for 24 hours | Starts again with [v0.24.1](../v0.24.1/plan.md) |
-| Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found faults, fixed in v0.24.1 |
+| Production observed for 24 hours | Running for [v0.24.1](../v0.24.1/plan.md) since 23 December, 06:36 Berlin |
+| Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
 | The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Run before the last fixes of v0.24.1, which were checked on their own |
 | The tested image is the one that runs | Open for this release. Shown for each release since v0.20.0 by comparing digests |
 | Recovery from an off-volume backup under 24 hours old, within one hour | Met |
@@ -18,7 +18,7 @@
 
 - **Recovery.** A volume backup 13.7 hours old was restored into an isolated volume on 22 December, with the released image of v0.21.0. It was ready after 1 minute 51 seconds. The ledger, the allocations and all attachments were identical to production. Access was granted and refused as it should be. Not shown: the loss of the storage that holds these backups, and switching production to a restored volume.
 - **Alert.** The deployment looks for the backup event of the app on a schedule. It found the real backup of 23 December, 01:00 Berlin. Rule tests cover a failed backup, a missing one and a check that stops running: 17 of 17 passed, and 5 of 5 rules broken on purpose were caught. One warning and one critical test alert reached the operator and were resolved.
-- **Rollback.** v0.21.0, v0.22.0 and v0.23.0 open and edit a database written by v0.24.0, from their tags. The change between v0.23.0 and v0.24.0 was also rehearsed with real builds in both directions, see the [review of v0.24.0](../v0.24.0/review-summary.md). The first use in production would be in an emergency.
+- **Rollback.** v0.21.0, v0.22.0 and v0.23.0 open and edit a database written by v0.24.0, from their tags. One database was opened and edited by v0.23.0, v0.24.0 and the candidate of v0.24.1 in turn, see the [review of v0.24.1](../v0.24.1/review-summary.md). The change between v0.23.0 and v0.24.0 was also rehearsed with real builds in both directions, see the [review of v0.24.0](../v0.24.0/review-summary.md). The first use in production would be in an emergency.
 
 ## Waived by the operator
 
