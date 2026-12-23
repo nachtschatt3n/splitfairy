@@ -365,6 +365,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  // Documents on a stay (booking confirmations and the like). The type comes from the file's content, never its name.
  const fileFolder=(tripId:string)=>join(config.dataDir,'files',tripId);
+ /** Half an emoji cannot be written into a header. Names stored by v0.24.0 and earlier may end in one. */
+ const whole=(name:string)=>name.replace(/\p{Surrogate}/gu,'\ufffd');
  const sniff=(data:Buffer):string|null=>{
   if(data.subarray(0,5).toString('latin1')==='%PDF-')return 'application/pdf';
   if(data.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'image/png';
@@ -380,7 +382,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
   const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
-  const name=body.name.replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim().slice(0,120)||'file';
+  const name=Array.from(whole(body.name).replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim()).slice(0,120).join('')||'file';
   const id=randomUUID();
   return publishFiles(config.dataDir,tripId,fileFolder(tripId),{[id]:data},place=>{
    place();const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;
@@ -390,7 +392,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
   const file=(config.store.getTrip(user,tripId).files??[]).find(f=>f.id===fileId);if(!file)throw new AccessError();
   // Always a download, never rendered inside the app's origin.
-  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(whole(file.name))}`);
   return sendStored(request,reply,join(fileFolder(tripId),file.id));
  });
  app.delete('/api/v1/trips/:tripId/files/:fileId',async(request)=>{
