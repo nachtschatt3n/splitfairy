@@ -62,6 +62,8 @@ export const t=messages({
   ended:'Ended',
   day:(day:number,of:number)=>`Day ${day} of ${of}`,
  },
+ /** Changes to the trip that are still only on this device. */
+ unsent:{waiting:(n:number)=>`${n} ${plural.en(n,'change','changes')} not sent yet`,refused:(n:number)=>`${n} ${plural.en(n,'change','changes')} to review in People`},
  groups:{overdue:'Needs settling',now:'Happening now',upcoming:'Coming up',past:'Past trips',archived:'Archived'},
  trips:'Your trips',
  hello:(name:string|undefined)=><>Hello, <em>{name??'there'}.</em></>,
@@ -144,6 +146,7 @@ export const t=messages({
   ended:'Beendet',
   day:(day,of)=>`Tag ${day} von ${of}`,
  },
+ unsent:{waiting:n=>`${n} ${plural.de(n,'Änderung','Änderungen')} noch nicht gesendet`,refused:n=>`${n} ${plural.de(n,'Änderung','Änderungen')} unter „Personen“ prüfen`},
  groups:{overdue:'Noch abzurechnen',now:'Läuft gerade',upcoming:'Steht bevor',past:'Vergangene Reisen',archived:'Archiviert'},
  trips:'Deine Reisen',
  hello:name=>name?<>Hallo, <em>{name}.</em></>:<><em>Hallo.</em></>,

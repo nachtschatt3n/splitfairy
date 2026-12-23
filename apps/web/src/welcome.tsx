@@ -1,8 +1,9 @@
 import {useEffect,useId,useState,type FormEvent} from 'react';
-import {AlertTriangle,ArrowRight,Plus,X} from 'lucide-react';
+import {AlertTriangle,ArrowRight,CloudUpload,Plus,X} from 'lucide-react';
 import type {Trip,User} from '../../../packages/domain/src/model.js';
 import {api,ApiError,photoUrl} from './api.js';
 import {Button,Logo,LogoMark,Sheet,fmt,today} from './common.js';
+import type {Unsent} from './offline.js';
 import {month} from './format.js';
 import {deviceLanguage,getLanguage} from './language.js';
 import {errorText} from './i18n/errors.js';
@@ -110,15 +111,17 @@ function status(trip:TripSummary,now:string){
 }
 const GROUPS=['overdue','now','upcoming','past','archived'] as const;
 
-function TripCard({trip,label,urgent=false,onOpen}:{trip:TripSummary;label:string;urgent?:boolean;onOpen:()=>void}){
+function TripCard({trip,label,unsent,urgent=false,onOpen}:{trip:TripSummary;label:string;unsent?:Unsent;urgent?:boolean;onOpen:()=>void}){
  return <button className={urgent?'trip-card urgent':'trip-card'} onClick={onOpen} data-trip-theme={trip.theme??'classic'}>
   <span className={trip.cover?'date-block with-photo':'date-block'} aria-hidden="true" style={trip.cover?{backgroundImage:`url(${photoUrl(trip.id,trip.cover,true)})`}:undefined}><small>{month(trip.start)}</small><strong>{Number(trip.start.slice(-2))}</strong></span>
-  <span className="trip-card-text"><strong>{trip.name}</strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span></span>
+  <span className="trip-card-text"><strong>{trip.name}</strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span>
+   {!!unsent?.waiting&&<span className="trip-status unsent"><CloudUpload size={13} aria-hidden="true"/> {t.unsent.waiting(unsent.waiting)}</span>}
+   {!!unsent&&unsent.refused+unsent.photos>0&&<span className="trip-status unsent"><AlertTriangle size={13} aria-hidden="true"/> {t.unsent.refused(unsent.refused+unsent.photos)}</span>}</span>
   <ArrowRight size={18} aria-hidden="true"/>
  </button>;
 }
 
-export function TripList({user,trips,message,onDismiss,onOpen,onCreate,onLogout,canCreate=!!user?.admin}:{canCreate?:boolean;user:User|null|undefined;trips:TripSummary[];message:string;onDismiss:()=>void;onOpen:(id:string)=>void;onCreate:()=>void;onLogout:()=>void}){
+export function TripList({user,trips,unsent={},message,onDismiss,onOpen,onCreate,onLogout,canCreate=!!user?.admin}:{canCreate?:boolean;user:User|null|undefined;trips:TripSummary[];/** What is not sent yet, by trip. */unsent?:Record<string,Unsent>;message:string;onDismiss:()=>void;onOpen:(id:string)=>void;onCreate:()=>void;onLogout:()=>void}){
  const now=today(),first=user?.name?.split(' ')[0];
  const withStatus=trips.map(trip=>({trip,...status(trip,now)}));
  const sorted=(group:string)=>withStatus.filter(x=>x.group===group).sort((a,b)=>group==='past'||group==='archived'?b.trip.start.localeCompare(a.trip.start):a.trip.start.localeCompare(b.trip.start));
@@ -128,7 +131,7 @@ export function TripList({user,trips,message,onDismiss,onOpen,onCreate,onLogout,
    <div className="trip-list-head"><div><span className="eyebrow">{t.trips}</span><h1>{t.hello(first)}</h1><p>{t.pickUp}</p></div>
     {canCreate&&<Button kind="secondary" onClick={onCreate}><Plus size={17}/> {t.create}</Button>}</div>
    {GROUPS.map(group=>{const items=sorted(group);return items.length?<div key={group} className="trip-group"><h2 className={group==='archived'?'archived-heading':undefined}>{t.groups[group]}</h2>
-    <div className={`trip-grid${group==='archived'?' archived':''}`}>{items.map(x=><TripCard key={x.trip.id} trip={x.trip} label={x.label} urgent={x.group==='overdue'} onOpen={()=>onOpen(x.trip.id)}/>)}</div></div>:null;})}
+    <div className={`trip-grid${group==='archived'?' archived':''}`}>{items.map(x=><TripCard key={x.trip.id} trip={x.trip} label={x.label} unsent={unsent[x.trip.id]} urgent={x.group==='overdue'} onOpen={()=>onOpen(x.trip.id)}/>)}</div></div>:null;})}
   </>:<div className="landing">
    <span className="landing-mark"><LogoMark size={56}/></span>
    <div className="eyebrow">{t.landingEyebrow}</div>

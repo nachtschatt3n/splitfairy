@@ -12,7 +12,7 @@ import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTim
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
 import {rateField} from './paid-in.js';
 import {builtBy,builtLike} from './overlay.js';
-import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
+import {discardPhoto,cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
 type PersonDraft={person?:Person;familyId:string};
@@ -244,18 +244,18 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  </div>;
 }
 
-export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
+export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,elsewhere,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;/** Not sent yet in other trips. */elsewhere:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}};
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
  const [refused,setRefused]=useState<{entries:Pending[];server:TripView}|null>(null);
- const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string;code?:string;params?:ErrorParams}[]>([]);
+ const [photos,setPhotos]=useState<{id:string;more?:File[];error?:string;code?:string;params?:ErrorParams}[]>([]);
  useEffect(()=>{
   let active=true;
   // Refused changes are compared with what the server last sent, not with the view that has local edits on top.
   Promise.all([pendingFor(selected),cachedTrip(selected)]).then(([items,server])=>{if(active)setRefused(server&&{entries:items.filter(i=>i.state!=='pending'),server});});
-  if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setFailedPhotos(items.filter(i=>i.error));});
+  if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setPhotos(items);});
   return()=>{active=false;};
  },[selected,pending,view]);
  const families=trip.families.filter(f=>!f.solo),solo=trip.families.filter(f=>f.solo);
@@ -296,11 +296,11 @@ export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,re
    </section>
    <section className="card">
     <div className="settings-block first account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button type="button" className="text-button" data-account-link="" onClick={onAccount}>{t.openAccount}</button><button type="button" className="text-button" onClick={onLogout}>{t.signOut}</button></span></div><p>{t.accountHint}</p></div>
-    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
-     {failedPhotos.map(photo=><div key={photo.id} className="conflict">
-      <strong>{t.sync.photoFailed}</strong><span>{errorText(photo)}</span>
-      <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>
-      <button className="text-button" onClick={async()=>{if(confirm(t.sync.confirmDiscard)){await localDb.photos.delete(photo.id);onRefresh();}}}>{t.sync.discard}</button>
+    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):elsewhere?t.sync.elsewhere(elsewhere):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
+     {photos.map(photo=><div key={photo.id} className="conflict">
+      <strong>{photo.error?t.sync.photoFailed:t.sync.photoWaiting}</strong><span>{photo.error?errorText(photo):t.sync.photoWaitingHint}</span>
+      {photo.error&&<button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>}
+      <button className="text-button" onClick={async()=>{if(!confirm(t.sync.confirmDiscard(1+(photo.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
      </div>)}
      {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}
      <Button kind="ghost" onClick={onRefresh}>{t.sync.check} <ArrowRight size={16}/></Button></div>

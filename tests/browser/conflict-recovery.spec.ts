@@ -446,6 +446,75 @@ test('trip settings saved without a change send nothing',async({page,world})=>{
  expect(state.sent).toEqual([]);
  expect(get()).toMatchObject({name:'Lake fortnight',version});
 });
+/** What the forms do offline: one save after the other, each on the screen the last one left. */
+async function offlineEdits(page:Page,world:World){
+ await world.offline();
+ const settings=async(change:(dialog:ReturnType<Page['getByRole']>)=>Promise<void>)=>{
+  await page.getByRole('button',{name:'Edit trip'}).click();
+  const dialog=page.getByRole('dialog');await change(dialog);await dialog.getByRole('button',{name:'Save trip'}).click();await expect(dialog).toHaveCount(0);
+ };
+ const rename=(name:string)=>settings(dialog=>dialog.getByLabel('Trip name').fill(name));
+ const family=async(name:string)=>{await page.getByRole('button',{name:'Add family',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('Family name').fill(name);await dialog.getByRole('button',{name:'Add family'}).click();await expect(dialog).toHaveCount(0);};
+ return {settings,rename,family};
+}
+test('WEB-X-06 settings changed offline after other changes of one’s own are all saved',async({page,world})=>{
+ const {get,state,parked}=world,{settings,rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ await settings(dialog=>dialog.getByLabel('First day').fill('2026-04-30'));
+ await rename('Lake month');
+ // Uploads raise the version of the trip as well.
+ await page.evaluate(async({id,image})=>{const path='/apps/web/src/offline.ts',client=await import(path);await client.queuePhoto(id,new File([Uint8Array.from(atob(image),c=>c.charCodeAt(0))],'r.png',{type:'image/png'}));},{id:world.id,image:(await sharp({create:{width:40,height:40,channels:3,background:'white'}}).png().toBuffer()).toString('base64')});
+ await world.online();
+ await settled(page,world);
+ await expect(parked).toHaveCount(0);
+ expect(get()).toMatchObject({name:'Lake month',start:'2026-04-30',end:'2026-05-08'});
+ expect(get().families.map(f=>f.name)).toEqual(['Cedar','Elm','Birch']);expect(get().receipts).toHaveLength(1);
+ expect(state.sent.map(c=>c.value)).toEqual([expect.objectContaining({name:'Birch'}),{name:'Lake fortnight'},{start:'2026-04-30'},{name:'Lake month'}]);
+});
+test('WEB-X-06 a setting somebody else changed in between is compared and never overwritten',async({page,world})=>{
+ const {get,other,parked,outbox}=world,{settings,rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ await settings(dialog=>dialog.getByLabel('Last day').fill('2026-05-12'));
+ other('trip',{name:'Their name'},get().version);
+ await world.online();
+ await expect(parked).toHaveCount(2);
+ await expect(parked.first()).toContainText('clashed with a newer edit');
+ expect(get()).toMatchObject({name:'Their name',end:'2026-05-08'});expect(get().families.map(f=>f.name)).toContain('Birch');
+ expect((await outbox()).map(e=>e.state)).toEqual(['conflict','conflict']);
+});
+for(const moment of ['before','after'] as const)test(`WEB-X-06 a change made right ${moment} this device reads the settings is not lost`,async({page,world})=>{
+ const {get,other,parked}=world,{rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ let reads=0;
+ await page.route(`**/api/v1/trips/${world.id}`,async route=>{
+  if(reads++)return route.fallback();
+  if(moment==='before'){other('trip',{name:'Their name'},get().version);return route.fallback();}
+  const role='organizer',trip=get();other('trip',{name:'Their name'},trip.version);
+  return route.fulfill({json:{trip,role,members:[]}});
+ });
+ await world.online();
+ await expect(parked).toHaveCount(1);
+ expect(get().name).toBe('Their name');
+});
+test('WEB-X-06 a new name whose answer was lost is saved once, and a later name of somebody else stays',async({page,world})=>{
+ const {get,other,state,parked}=world,{rename}=await offlineEdits(page,world);
+ await rename('Lake fortnight');
+ let lose=true;
+ await page.route(`**/api/v1/trips/${world.id}/commands`,async route=>{
+  if(!lose)return route.fallback();
+  lose=false;world.store.mutate(owner,world.id,route.request().postDataJSON());other('trip',{name:'Their name'},get().version);
+  await route.abort('connectionreset');
+ });
+ await world.online();
+ // The first attempt was saved without an answer, so the same change goes out once more.
+ await expect.poll(()=>lose).toBe(false);await world.online();
+ await expect.poll(()=>state.sent.length).toBe(1);
+ await settled(page,world);await expect(parked).toHaveCount(0);
+ expect(get().name).toBe('Their name');expect(state.sent).toHaveLength(1);
+});
 test('dates that no longer fit the other person’s are not sent',async({page,world})=>{
  const {state}=world,{dialog,arrive,save}=await openSettings(page,world,{start:'2026-05-06'});
  await dialog.getByLabel('Last day').fill('2026-05-04');
@@ -827,7 +896,7 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(stored).toMatchObject([{id:state.uploads[0],pages:2,version:1}]);
  // The photo is still on the device, so nothing after it has been sent.
  expect(state.sent).toEqual([]);
- const photos=()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return client.photoCount(id);},id);
+ const photos=()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return client.localDb.photos.where('tripId').equals(id).count();},id);
  expect(await photos()).toBe(1);
  state.offline=false;
  await page.reload();
@@ -841,6 +910,77 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(get().shopping).toHaveLength(1);
 });
 
+/** A receipt photo that waits on this device, the way the scan dialog leaves it. */
+const picture=async()=>(await sharp({create:{width:40,height:40,channels:3,background:'white'}}).png().toBuffer()).toString('base64');
+async function queuePhoto(page:Page,world:World){
+ await page.evaluate(async({id,image})=>{const path='/apps/web/src/offline.ts',client=await import(path);await client.queuePhoto(id,new File([Uint8Array.from(atob(image),c=>c.charCodeAt(0))],'r.png',{type:'image/png'}));},{id:world.id,image:await picture()});
+}
+const eggs={id:'eggs',text:'Eggs',eventId:null,buyerId:null,done:false,boughtBy:null,version:0};
+for(const failure of ['a gateway error','no answer'] as const)test(`WEB-X-04 a photo that keeps failing with ${failure} holds back neither the edits nor the other photos, and can be discarded`,async({page,world})=>{
+ const {get,outbox,state}=world,waiting=page.locator('.conflict');
+ await world.offline();
+ await queuePhoto(page,world);await queuePhoto(page,world);await world.queue('shopping',eggs,0);
+ // One photo never gets through; the other is fine.
+ let bad:string|undefined;const tried:string[]=[];
+ await page.route(`**/api/v1/trips/${world.id}/receipts`,async route=>{
+  const {uploadId}=route.request().postDataJSON();bad??=uploadId;tried.push(uploadId);
+  if(uploadId!==bad)return route.fallback();
+  return failure==='no answer'?route.abort('connectionreset'):route.fulfill({status:502,contentType:'text/html',body:'Bad gateway'});
+ });
+ await world.online();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Eggs']);
+ await expect.poll(()=>outbox()).toEqual([]);
+ // The server answers, so this is not "Offline", and it is not finished either.
+ await expect(page.locator('.sync-indicator')).toContainText('2 pending');
+ await world.online();
+ await expect.poll(()=>get().receipts.length).toBe(1);
+ await expect(page.locator('.sync-indicator')).toContainText('1 pending');
+ expect(tried.filter(id=>id!==bad)).toHaveLength(1);expect(state.uploads).toHaveLength(1);
+ await expect(waiting).toHaveCount(1);await expect(waiting).toContainText('Receipt waiting to be sent');
+ const kept=answer(page,false);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect.poll(()=>kept.length).toBe(1);expect(kept[0]).toBe('Discard this receipt? Its photo is deleted from this device and will not be sent.');
+ await expect(waiting).toHaveCount(1);
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(waiting).toHaveCount(0);await expect(page.getByText('All synced')).toBeVisible();
+ expect(get().receipts).toHaveLength(1);
+});
+test('WEB-X-04 a stored photo this browser can no longer read is refused with the reason',async({page,world})=>{
+ const {get,state}=world,waiting=page.locator('.conflict');
+ await world.offline();await queuePhoto(page,world);await world.queue('shopping',eggs,0);
+ await page.evaluate(()=>{FileReader.prototype.readAsDataURL=function(){Object.defineProperty(this,'error',{value:new DOMException('gone','NotReadableError')});setTimeout(()=>this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>));};});
+ await world.online();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Eggs']);
+ await expect(waiting).toContainText('Receipt upload failed');await expect(waiting).toContainText('This file can no longer be read on this device.');
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.getByText('All synced')).toBeVisible();expect(state.uploads).toEqual([]);
+});
+test('WEB-X-04 a photo that is on its way cannot be discarded',async({page,world})=>{
+ const {get}=world,waiting=page.locator('.conflict'),gate=Promise.withResolvers<void>();let arrived=false;
+ await world.offline();await queuePhoto(page,world);await redraw(page);await expect(waiting).toHaveCount(1);
+ await page.route(`**/api/v1/trips/${world.id}/receipts`,async route=>{arrived=true;await gate.promise;return route.fallback();});
+ await world.online();await expect.poll(()=>arrived).toBe(true);
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.locator('.toast')).toContainText('This photo is being sent right now.');
+ gate.resolve();
+ await expect(page.getByText('All synced')).toBeVisible();expect(get().receipts).toHaveLength(1);
+});
+for(const change of ['archived the trip','made this person a viewer'] as const)test(`WEB-X-05 with a photo waiting, everything can be discarded after someone ${change}`,async({page,world})=>{
+ const {get,outbox,state,parked}=world,archived=change==='archived the trip';
+ await world.offline();await queuePhoto(page,world);const id=await world.queue('shopping',eggs,0);
+ if(archived)world.other('trip',{archived:true},get().version);else world.store.setRole(friend,world.id,owner.email,'viewer');
+ await world.online();
+ await expect(parked).toHaveCount(2);
+ expect(await outbox()).toMatchObject([{id,state:'rejected',code:archived?'TRIP_ARCHIVED':'TRIP_READ_ONLY'}]);
+ await expect(parked.first()).toContainText('Receipt upload failed');await expect(parked.first()).toContainText(archived?'Trip is archived':'This trip is read-only.');
+ expect(state.sent).toEqual([]);expect(state.uploads).toEqual([]);
+ const asked=answer(page,true);await parked.last().getByRole('button',{name:'Discard my local change'}).click();
+ await expect(parked).toHaveCount(1);expect(asked).toHaveLength(1);
+ answer(page,true);await parked.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.getByText('All synced')).toBeVisible();
+ await page.getByRole('button',{name:'Open your account'}).click();
+ const toggle=page.getByRole('checkbox',{name:/Allow offline access/});await toggle.click();await expect(toggle).not.toBeChecked();
+ expect(get().shopping).toEqual([]);expect(get().receipts).toEqual([]);
+});
 test('refused changes are explained in German and fit a small phone',async({page,world})=>{
  await world.offline();await page.setViewportSize({width:375,height:812});
  await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});

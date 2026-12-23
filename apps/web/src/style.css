@@ -591,6 +591,8 @@ input[type=date]{min-width:150px}
 .nav-alert{position:absolute;top:8px;right:8px;width:10px;height:10px;border-radius:50%;background:#dc2626;box-shadow:0 0 0 2px var(--surface)}
 .mobile-nav .nav-alert{top:8px;right:calc(50% - 18px)}
 .trip-card.urgent{border-color:#e3a58f;box-shadow:inset 4px 0 0 #c2410c}
+.trip-status.unsent{display:inline-flex;align-items:center;gap:4px}
+.trip-status.unsent svg,.notice>svg{flex-shrink:0}
 .trip-status.urgent{display:inline-flex;align-items:center;gap:4px;background:#fdece6;color:#9a3412;font-weight:800}
 @media(prefers-color-scheme:dark){
  .urgent-banner{background:#3b1a10;border-color:#9a3412;color:#fde2d6}

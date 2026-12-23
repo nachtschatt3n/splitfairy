@@ -7,7 +7,8 @@ import {plural} from './messages.js';
 export const LOCAL_ERRORS={
  SERVER_UNREADABLE:'Unexpected server response. Reconnect and try again.',
  REFUSED_AS_TOO_LARGE:'This is too large for the server to accept.',
- SESSION_EXPIRED:'Please sign in again to sync your changes.',
+ SESSION_EXPIRED:'Please sign in again. Changes that were not sent yet are kept on this device.',
+ OTHER_ACCOUNT:'The active account changed. Reload this page.',
  BUILDS_ON_REFUSED:'It builds on an earlier change to the same item that was not saved.',
  OFFLINE_PERSONAL_ONLY:'Offline saving requires a personal device.',
  RETRY_MISMATCH:'Retry does not match the queued change.',
@@ -15,6 +16,8 @@ export const LOCAL_ERRORS={
  UPLOAD_SHARED_DEVICE:'Reconnect to upload on a shared device.',
  ALREADY_HANDLED:'Already handled. Refresh to see the latest change.',
  TRIP_READ_ONLY:'This trip is read-only.',
+ FILE_UNREADABLE:'This file can no longer be read on this device. Please choose it again.',
+ UPLOAD_RUNNING:'This photo is being sent right now. Try again in a moment.',
  COMPARE_FIRST:'This item changed. Compare it with the server first.',
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
  /** Instead of what a server that does not know these answers says about them (see `answerError`). */
@@ -33,7 +36,8 @@ type German<R>={[C in keyof R]:R[C] extends string?string:R[C]};
 const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  SERVER_UNREADABLE:'Unerwartete Antwort vom Server. Verbinde dich neu und versuch es noch einmal.',
  REFUSED_AS_TOO_LARGE:'Das ist zu groß. Der Server nimmt es nicht an.',
- SESSION_EXPIRED:'Bitte melde dich wieder an, damit deine Änderungen synchronisiert werden.',
+ SESSION_EXPIRED:'Bitte melde dich wieder an. Noch nicht gesendete Änderungen bleiben auf diesem Gerät.',
+ OTHER_ACCOUNT:'Inzwischen ist ein anderes Konto angemeldet. Lade diese Seite neu.',
  BUILDS_ON_REFUSED:'Diese Änderung baut auf einer früheren am selben Eintrag auf, die nicht gespeichert wurde.',
  OFFLINE_PERSONAL_ONLY:'Offline speichern geht nur auf einem persönlichen Gerät.',
  RETRY_MISMATCH:'Der neue Versuch passt nicht zur wartenden Änderung.',
@@ -41,6 +45,8 @@ const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  UPLOAD_SHARED_DEVICE:'Auf einem geteilten Gerät brauchst du zum Hochladen eine Verbindung.',
  ALREADY_HANDLED:'Schon erledigt. Lade neu, um den aktuellen Stand zu sehen.',
  TRIP_READ_ONLY:'Diese Reise kannst du nur ansehen.',
+ FILE_UNREADABLE:'Diese Datei kann auf diesem Gerät nicht mehr gelesen werden. Bitte wähle sie noch einmal aus.',
+ UPLOAD_RUNNING:'Dieses Foto wird gerade gesendet. Versuch es gleich noch einmal.',
  COMPARE_FIRST:'Dieser Eintrag wurde geändert. Vergleiche ihn zuerst mit dem Stand auf dem Server.',
  SYNC_BEFORE_DISABLING:'Synchronisiere erst alle Änderungen, bevor du den Offline-Zugriff ausschaltest.',
  ANSWER_NOT_TAKEN:'Der Server kann diese Antwort gerade nicht annehmen. Bitte versuch es später noch einmal.',
