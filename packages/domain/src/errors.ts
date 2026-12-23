@@ -18,6 +18,7 @@ export const ERRORS={
  SIGN_IN_NOT_ALLOWED:'This address can no longer sign in',
  SIGN_IN_LINK_USED:'This sign-in link has expired or was already used',
  SIGN_IN_LINK_ADDRESS:'This address cannot sign in: invite the address to a trip, or open sign-up',
+ /** No longer sent, because it told strangers which addresses have access. Kept for the answers of v0.24.0 and earlier. */
  SIGN_IN_MAIL_FAILED:'The sign-in email could not be sent. Please try again later.',
  TOKENS_LIMIT:({max}:{max:number})=>`You can have up to ${max} access tokens; revoke one first`,
  TOKEN_NOT_FOUND:'Token not found',

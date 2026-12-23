@@ -170,16 +170,21 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const body=z.object({signupOpen:z.boolean()}).parse(request.body);config.store.setSetting('signup_open',String(body.signupOpen));return {signupOpen:signupOpen()};
  });
  app.get('/api/v1/me',async(request)=>{try{return auth(request);}catch{return null;}});
+ /** Sign-in emails on their way. A stop waits for them, as it does for requests. */
+ const signInMails=new Set<Promise<void>>();
+ app.addHook('onClose',async()=>{await Promise.all(signInMails);});
  app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request)=>{
   const {email}=z.object({email:emailSchema}).parse(request.body);
-  // Same response whether or not the address may sign in, and whether or not the budget is spent.
+  // Same response whether or not the address may sign in, whether or not the budget is spent, and without waiting for
+  // the mail server: how long it takes, or that it fails, would tell a stranger that the address has access.
   if(config.store.canLogin(email,adminEmail,signupOpen())&&config.store.authBudget(email,'request')){
    const code=String(randomInt(0,1_000_000)).padStart(6,'0');
    // 30 minutes: some mail providers deliver slowly; attempts per code and per hour stay limited.
    config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000);
    const mail=signInEmail(code,config.store.userByEmail(email)?.language);
-   try{await config.sendMail(email,mail.subject,mail.text,mail.html);}
-   catch(error){throw Object.assign(new CodedError('SIGN_IN_MAIL_FAILED'),{statusCode:503,expose:true});}
+   const sending:Promise<void>=config.sendMail(email,mail.subject,mail.text,mail.html)
+    .catch(()=>app.log.error('sign-in email failed')).finally(()=>signInMails.delete(sending));
+   signInMails.add(sending);
   }
   return {ok:true};
  });
