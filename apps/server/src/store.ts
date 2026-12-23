@@ -13,6 +13,7 @@ import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRat
 export class ConflictError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=409;}
 export class AccessError extends CodedError<'ACCESS_DENIED'>{statusCode=403;constructor(){super('ACCESS_DENIED');}}
 export class InputError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=400;}
+export class LimitError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=429;}
 export type {Role};
 function readTrip(data:string):Trip{
  const trip:Trip=JSON.parse(data);
@@ -43,6 +44,10 @@ export function visibleTrip(trip:Trip,user:User):Trip{
  const mine=familiesOf(trip,user.email);
  return {...trip,gear:(trip.gear??[]).filter(g=>g.visibility!=='family'||(g.familyId&&mine.has(g.familyId)))};
 }
+/** Invitation emails in 24 hours: from one person, from one person to one address, and to one address from everybody.
+ *  A group of 15 relatives can be invited and reminded several times. The last limit is higher than the one before it,
+ *  so that one person alone cannot use up what others may send to an address. */
+const INVITE_LIMITS={sender:100,pair:5,recipient:20};
 export const MAX_ACCESS_TOKENS=20;
 export const FILES_PER_STAY=10;
 const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
@@ -80,6 +85,7 @@ export class Store{
   CREATE TABLE IF NOT EXISTS mutations(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,user_id TEXT NOT NULL,created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS repayment_mutations(id TEXT PRIMARY KEY REFERENCES mutations(id) ON DELETE CASCADE,digest TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS auth_throttle(email TEXT PRIMARY KEY,window_start INTEGER NOT NULL,requests INTEGER NOT NULL,failures INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS invite_throttle(kind TEXT NOT NULL,key TEXT NOT NULL,window_start INTEGER NOT NULL,sent INTEGER NOT NULL,PRIMARY KEY(kind,key));
   CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));
   CREATE TABLE IF NOT EXISTS wise_links(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,email TEXT NOT NULL,expense_id TEXT NOT NULL,reference TEXT NOT NULL,date TEXT NOT NULL,amount INTEGER NOT NULL,currency TEXT NOT NULL,
    UNIQUE(email,trip_id,expense_id,reference,date,amount,currency),FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);`);
@@ -116,7 +122,7 @@ export class Store{
    if(changes.length)this.db.prepare('DELETE FROM codes WHERE email=?').run(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);
@@ -221,6 +227,15 @@ export class Store{
   this.db.prepare('INSERT INTO access_audit(trip_id,actor_id,email,action,role,at) VALUES(?,?,?,?,?,?)').run(tripId,actor.id,email,action,role,Date.now());
   this.changed(tripId);
  }
+ /** Counts one invitation email, or refuses it. Part of the transaction that stores the invitation. */
+ private inviteBudget(sender:string,email:string,now=Date.now()){
+  this.db.prepare('DELETE FROM invite_throttle WHERE window_start<=?').run(now-86400_000);
+  for(const [kind,key] of [['sender',sender],['pair',`${sender} ${email}`],['recipient',email]] as const){
+   const {sent}=this.db.prepare(`INSERT INTO invite_throttle(kind,key,window_start,sent) VALUES(?,?,?,1)
+    ON CONFLICT(kind,key) DO UPDATE SET sent=sent+1 RETURNING sent`).get(kind,key,now) as {sent:number};
+   if(sent>INVITE_LIMITS[kind])throw new LimitError('INVITES_LIMIT');
+  }
+ }
  addMember(actor:User,tripId:string,email:string,role:Role){
   return this.accessChange(()=>{
    if(this.role(actor,tripId)!=='organizer')throw new AccessError();
@@ -228,6 +243,7 @@ export class Store{
    email=email.trim().toLowerCase();
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!ROLES.includes(role))throw new InputError('INVITATION_INVALID');
    if(this.hasMembership(email,tripId))throw new ConflictError('ALREADY_MEMBER');
+   this.inviteBudget(actor.id,email);
    const id=randomUUID();
    this.db.prepare(`INSERT INTO trip_invitations(id,trip_id,email,role,expires) VALUES(?,?,?,?,?)
     ON CONFLICT(trip_id,email) DO UPDATE SET id=excluded.id,role=excluded.role,expires=excluded.expires`).run(id,tripId,email,role,Date.now()+7*86400_000);
@@ -421,6 +437,7 @@ export class Store{
   this.db.prepare('DELETE FROM codes WHERE expires<?').run(now);
   this.db.prepare('DELETE FROM magic_links WHERE expires<?').run(now);
   this.db.prepare('DELETE FROM auth_throttle WHERE window_start<?').run(now-3600_000);
+  this.db.prepare('DELETE FROM invite_throttle WHERE window_start<=?').run(now-86400_000);
   this.db.prepare('DELETE FROM mutations WHERE created<? AND NOT EXISTS (SELECT 1 FROM repayment_mutations r WHERE r.id=mutations.id)').run(now-180*86400_000);
  }
  /** `joining`: the expense takes over the receipts of another one that was just voided for it. */

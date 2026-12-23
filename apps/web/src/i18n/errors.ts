@@ -92,6 +92,7 @@ const DE:German<typeof ERRORS>={
  RATES_VALUE:({currency})=>`Der Wechselkurs für ${currency} ist ungültig.`,
  TRIP_HAS_MONEY:'Reisen mit Ausgaben oder Rückzahlungen kannst du archivieren, aber nicht löschen.',
  INVITATION_INVALID:'Diese Einladung ist ungültig.',
+ INVITES_LIMIT:'Zu viele Einladungen per E-Mail. Bitte versuch es morgen noch einmal.',
  ALREADY_MEMBER:'Diese Person ist schon dabei.',
  NOT_A_MEMBER:'Diese Person gehört nicht zur Reise.',
  OWN_ACCESS:'Deinen eigenen Zugriff kannst du nicht entfernen.',

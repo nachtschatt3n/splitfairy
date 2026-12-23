@@ -53,6 +53,7 @@ export const ERRORS={
  RATES_VALUE:({currency}:{currency:ExtraCurrency})=>`Invalid exchange rate for ${currency}`,
  TRIP_HAS_MONEY:'Trips with expenses or repayments can be archived, not deleted',
  INVITATION_INVALID:'Invalid invitation',
+ INVITES_LIMIT:'Too many invitation emails. Please try again tomorrow.',
  ALREADY_MEMBER:'Already a member',
  NOT_A_MEMBER:'Not a member of this trip',
  OWN_ACCESS:'You cannot remove your own access',
