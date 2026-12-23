@@ -13,7 +13,7 @@ async function serve(page:Page,users:User[],signedIn:User|null=null){
   let status=200,data:unknown={ok:true};
   if(path==='/me'&&method==='PUT'){const {language,...me}=state.me!;const next=body.language===undefined?language:body.language;state.me={...me,name:body.name,...(next?{language:next}:{})};data=state.me;}
   else if(path==='/me')data=state.me;
-  else if(path==='/auth/verify'){const user=users.find(u=>u.email===body.email);if(body.code==='000000'||!user){status=401;data={error:'Invalid or expired code',code:'SIGN_IN_CODE_INVALID'};}else{state.me=user;data=user;}}
+  else if(path==='/auth/verify'){const user=users.find(u=>u.email===body.email);if(body.code==='999999'){status=401;data={error:'Too many wrong codes',code:'SIGN_IN_LOCKED'};}else if(body.code==='000000'||!user){status=401;data={error:'Invalid or expired code',code:'SIGN_IN_CODE_INVALID'};}else{state.me=user;data=user;}}
   else if(path==='/auth/request'&&body.email==='busy@example.com'){status=429;data={error:'Rate limit exceeded, retry in 15 minutes',code:'RATE_LIMITED'};}
   else if(path==='/auth/logout')state.me=null;
   else if(path==='/config')data={signupOpen:false};
@@ -52,6 +52,10 @@ test.describe('on a German device',()=>{
   await page.getByLabel('E-Mail-Adresse').fill(clara.email);await page.getByRole('button',{name:'Ich habe schon einen Code'}).click();
   await page.getByLabel('Dein sechsstelliger Code').fill('000000');await page.getByRole('button',{name:'Anmelden'}).click();
   await expect(page.getByRole('alert')).toContainText('Der Code hat nicht geklappt.');
+  await page.getByLabel('Dein sechsstelliger Code').fill('999999');await page.getByRole('button',{name:'Anmelden'}).click();
+  await expect(page.getByRole('alert')).toHaveText('Zu viele falsche Codes für diese Adresse. Warte bis zu einer Stunde oder bitte den Administrator um einen Anmeldelink.');
+  await page.getByRole('button',{name:'Neuen Code senden'}).click();
+  await expect(page.locator('.auth-content').getByRole('status')).toContainText('Wenn nichts ankommt, versuch es später noch einmal');
   await page.getByLabel('Dein sechsstelliger Code').fill('123456');await page.getByRole('button',{name:'Anmelden'}).click();
   await expect(page.getByRole('heading',{name:'Hallo, Clara.'})).toBeVisible();
   await expect(page.locator('.trip-card')).toContainText('Seit 2 Tagen überfällig · abrechnen');await expect(page.locator('.date-block small')).toHaveText('Okt');
