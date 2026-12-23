@@ -18,21 +18,22 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.21.0](../releases/v0.21.0/plan.md) | L02–06 | The app, its errors and its emails in German. The language belongs to the account. German amounts can be typed as `1.234,56`. | `99727be2` · `sha256:e4d0ca9d…` |
 | [v0.22.0](../releases/v0.22.0/plan.md) | B24, M02–03 | Nine currencies beyond EUR and USD, one rate each per trip ([decision 015](../architecture/decisions/015-more-currencies.md)). An account page. | `428fb3da` · `sha256:2398a468…` |
 | [v0.23.0](../releases/v0.23.0/plan.md) | N01–05, Q01–04, R01–03 | Link an expense to the Wise transaction that paid for it, read from a statement file ([decision 014](../architecture/decisions/014-bank-links.md)). Planned as v1.3.0 at first. Released by decision of the operator before a real statement could be compared. | `421beb14` · `sha256:21ea38b1…` |
+| [v0.24.0](../releases/v0.24.0/plan.md) | B25 | Notice when one payment was entered twice, and ask what to keep or merge ([decision 016](../architecture/decisions/016-expenses-entered-twice.md)). | `9ea2b598` · `sha256:2d954e65…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
 ## Already built
 
-A code audit in December 2026 found that these planned features already existed. They shipped without a milestone of their own and are not to be planned again: A09–12 invitations, C01–08 account isolation, B06–12 contribution editing, preview and history, D01–06 receipt correction, the statements and CSV export of lane E, and the backup and restore tools of lane F. Built does not mean accepted: the checks on real devices and the recovery drill are still open.
+A code audit in December 2026 found that these planned features already existed. They shipped without a milestone of their own and are not to be planned again: A09–12 invitations, C01–08 account isolation, B06–12 contribution editing, preview and history, D01–06 receipt correction, the statements and CSV export of lane E, and the backup and restore tools of lane F. Built does not mean accepted: the recovery drill passed on 22 December 2026, and most checks on real devices are still open.
 
 ## Planned
 
-Work that can be finished without the operator comes first. Real devices, the recovery drill and the alert need the operator, so they are together in v1.0.0. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
+Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
 
 | Version | Features | Scope |
 |---|---|---|
-| [v0.24.0](../releases/v0.24.0/plan.md) | B25 | **Next.** Notice when one payment was entered twice, and ask what to keep or merge. Designed in [decision 016](../architecture/decisions/016-expenses-entered-twice.md). |
-| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, including real devices, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
+| [v0.24.1](../releases/v0.24.1/plan.md) | H19 | **Next.** Fixes from the review of the whole app: a stalled connection, unsent changes, attachments, sign-in and invitations. |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |

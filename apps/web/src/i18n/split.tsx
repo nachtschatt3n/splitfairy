@@ -10,7 +10,7 @@ export const t=messages({
   exact:'Say exactly how much each person owes.',
   percent:'Give each person a percentage; together they make 100%.',
   shares:'Good for nights or family sizes: 2 nights → 2 shares. It starts from everyone’s trip share (adult 1, child ½).',
-  adjust:'Add what someone owes on top; the rest is shared equally.',
+  adjust:'Add what someone owes on top; everyone ticked shares the rest equally.',
   families:'Choose the families; each pays the same.',
  },
  /** The name of a person's field in each mode. */
@@ -20,6 +20,8 @@ export const t=messages({
   shares:(name:string)=>`${name}: shares`,
   adjust:(name:string)=>`${name}: adjustments`,
  },
+ /** The name of the box in front of a person when there are adjustments. */
+ sharesRest:(name:string)=>`${name} shares the rest`,
  shareUnit:'shares',
  others:'Others',
  everyone:'Everyone',
@@ -80,7 +82,7 @@ export const t=messages({
  amountsLeft:(sum:string,total:string,left:string)=>`${sum} of ${total} · ${left} left`,
  percentLeft:(sum:string,left:string)=>`${sum}% of 100% · ${left}% left`,
  totalShares:(n:number,shown:string)=>`${shown} total ${n===1?'share':'shares'}`,
- adjusted:(rest:string,extra:string)=>`${rest} shared equally, ${extra} in adjustments`,
+ adjusted:(rest:string,people:string,extra:string)=>`${rest} shared equally (${people}), ${extra} in adjustments`,
 },{
  legend:'Wie wird aufgeteilt?',
  options:'Arten der Aufteilung',
@@ -90,7 +92,7 @@ export const t=messages({
   exact:'Gib genau an, wie viel jede Person schuldet.',
   percent:'Gib jeder Person einen Prozentsatz; zusammen ergeben sie 100 %.',
   shares:'Gut für Nächte oder Familiengrößen: 2 Nächte → 2 Anteile. Vorausgefüllt sind die Anteile der Reise (Erwachsene 1, Kinder ½).',
-  adjust:'Trag ein, was jemand zusätzlich schuldet; der Rest wird gleichmäßig aufgeteilt.',
+  adjust:'Trag ein, was jemand zusätzlich schuldet; den Rest teilen sich alle Angekreuzten gleichmäßig.',
   families:'Wähle die Familien; jede zahlt gleich viel.',
  },
  field:{
@@ -99,6 +101,7 @@ export const t=messages({
   shares:name=>`${name}: Anteile`,
   adjust:name=>`${name}: Anpassung`,
  },
+ sharesRest:name=>`${name} zahlt beim Rest mit`,
  shareUnit:'Anteile',
  others:'Andere',
  everyone:'Alle',
@@ -158,5 +161,5 @@ export const t=messages({
  amountsLeft:(sum,total,left)=>`${sum} von ${total} · ${left} übrig`,
  percentLeft:(sum,left)=>`${sum} % von 100 % · ${left} % übrig`,
  totalShares:(n,shown)=>`${shown} ${n===1?'Anteil':'Anteile'} insgesamt`,
- adjusted:(rest,extra)=>`${rest} gleichmäßig aufgeteilt, ${extra} als Anpassungen`,
+ adjusted:(rest,people,extra)=>`${rest} gleichmäßig aufgeteilt (${people}), ${extra} als Anpassungen`,
 });

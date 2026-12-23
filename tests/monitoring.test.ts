@@ -192,7 +192,8 @@ it('the running server reports receipt and mail failures without trip data',{tim
  await server.until('receipt failure',()=>server.events('receipt_failed').length);
  expect(server.events('receipt_failed')[0]).toMatchObject({level:40,count:1});
  const response=await fetch(url+'/api/v1/auth/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:address})});
- expect(response.status).toBe(503);
+ // The person is told nothing, because the answer would show that the address has access. The log has it.
+ expect(response.status).toBe(200);
  await server.until('mail failure',()=>server.events('mail_failed').length);
  expect(server.events('mail_failed')).toHaveLength(1);
  expect(server.events('mail_failed')[0]).toMatchObject({level:40,reason:'ESOCKET'});

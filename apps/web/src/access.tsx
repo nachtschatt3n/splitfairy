@@ -3,7 +3,7 @@ import {errorText} from './i18n/errors.js';
 import {deviceDate} from './format.js';
 import {useEffect,useState} from 'react';
 import {api,type Invitation} from './api.js';
-import {clearOffline,localDb,saveTrip,trusted,trustedKey,lastTripKey} from './offline.js';
+import {clearOffline,enableOffline,trusted} from './offline.js';
 import type {TripView} from '../../../packages/domain/src/model.js';
 
 export function Invitations({reload}:{reload:()=>Promise<void>}){
@@ -33,8 +33,10 @@ export function Invitations({reload}:{reload:()=>Promise<void>}){
 }
 
 /** Personal or shared device. An open trip is saved right away; without one the first trip opened is. */
-export function DeviceSettings({view}:{view:TripView|null}){
+export function DeviceSettings({view,onEnabled}:{view:TripView|null;onEnabled:()=>void}){
  const [enabled,setEnabled]=useState(trusted),[error,setError]=useState('');
+ // Also turned on by the notice about unsent changes, on this same page.
+ const now=trusted();useEffect(()=>setEnabled(now),[now]);
  useEffect(()=>{
   const update=()=>setEnabled(trusted());
   window.addEventListener('storage',update);
@@ -42,18 +44,9 @@ export function DeviceSettings({view}:{view:TripView|null}){
  },[]);
  async function change(on:boolean){
   try{
-   if(on){
-    const owner=localStorage.getItem(trustedKey);
-    if(owner&&owner!==localDb.owner)throw new Error(t.accountChanged);
-    const db=localDb;
-    if(view)await saveTrip(view,true);
-    if(db!==localDb||localStorage.getItem(trustedKey)!==owner)throw new Error(t.accountChanged);
-    localStorage.setItem(trustedKey,db.owner);
-    if(view)localStorage.setItem(lastTripKey(),view.trip.id);
-   }else{
-    await clearOffline(true);
-   }
-   setEnabled(on);setError('');
+   if(on)await enableOffline(view);
+   else await clearOffline(true);
+   setEnabled(on);setError('');if(on)onEnabled();
   }catch(e){setError(errorText(e,t.couldNotUpdate));}
  }
  return <div className="settings-block first">

@@ -1,6 +1,6 @@
 # B25 handover
 
-Designed on 22 December 2026 on `release/v0.24.0`, which contains the released v0.23.0. The rule, the server, the assistants, the offline part and the screens are built. Four reviews are done, their findings are fixed, and the fixes are approved at pre-squash commit `754f902`. Only records changed after it. The check with two people was not done.
+Released on 22 December 2026, see [metrics](metrics.json). Designed on the same day on `release/v0.24.0`, which contains the released v0.23.0. The rule, the server, the assistants, the offline part and the screens are built. Four reviews are done, their findings are fixed, and the fixes are approved at pre-squash commit `754f902`. Only records changed after it. The check with two people was not done.
 
 Before choosing where to store an answer, the code of v0.21.0, v0.22.0 and v0.23.0 was run from the tags against a trip with the planned data: settings, edits, voiding, deleting a plan, a merged pair with its receipt and stay, a backup, and the first form of the new commands. The results are in [decision 016](../../architecture/decisions/016-expenses-entered-twice.md#old-and-new-together). That was a throwaway script. It did not restore a backup and did not open the web screens apart from the refused change. `tests/duplicate-rollback.test.ts` now does both.
 
@@ -35,7 +35,7 @@ To know when changing it:
 
 Four independent reviews looked at pre-squash commit `a0cdcbe`: the ledger, the web app, security, and upgrade and rollback with real builds of v0.23.0. The [code review](review-summary.md) and the [security review](security-summary.md) list what they found and how it was fixed.
 
-Next: the full matrix in CI on the final commit. Two people who did not build it (one per language) have not tried the wording. The operator is the first to use it, after the release.
+The full matrix passed in CI on the released commit. Two people who did not build it (one per language) have not tried the wording. The operator is the first to use it, after the release.
 
 Open questions for the operator, none of which blocks the work:
 

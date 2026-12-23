@@ -1,6 +1,6 @@
 # Open acceptance criteria
 
-Everything is built, and the findings of the [reviews](review-summary.md) are fixed. They were approved at pre-squash commit `754f902`. **Understandable is not met**: the release goes out without it, and the first use will show. The CI matrix runs on the final commit. These gates have tests:
+Everything is built, and the findings of the [reviews](review-summary.md) are fixed. They were approved at pre-squash commit `754f902`. **Understandable is not met**: the release goes out without it, and the first use will show. The CI matrix passed on the released commit. These gates have tests:
 
 | Gate | Test |
 |---|---|

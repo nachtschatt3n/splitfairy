@@ -1,4 +1,4 @@
-import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 
 /**
  * Ticking off a list item: the tap is saved at once (so everyone sees it), the item is struck
@@ -7,8 +7,10 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
  */
 const SETTLE=5000;
 
-type Commit=(id:string,done:boolean)=>Promise<boolean>;
-type Tick={held:(id:string)=>boolean;flashing:(id:string)=>boolean;arriving:(id:string)=>boolean;shown:(id:string,actual:boolean)=>boolean;tick:(id:string,next:boolean,commit:Commit)=>void};
+type Item={id:string;version:number};
+/** A list item as it is on screen, what a tick makes of it, and how that is saved. */
+type Row={item:Item;change:(item:Item,done:boolean)=>Item;send:(next:Item,item:Item)=>Promise<boolean>};
+type Tick={held:(id:string)=>boolean;flashing:(id:string)=>boolean;arriving:(id:string)=>boolean;shown:(id:string,actual:boolean)=>boolean;tick:(id:string,next:boolean,row:Row)=>void;rows:Map<string,Row>};
 const TickContext=createContext<Tick|null>(null);
 
 /** Open items first, then the ticked ones under a small divider such as "Bought · 3". `isDone` should come from `useSettled`. */
@@ -24,6 +26,8 @@ export function TickProvider({children}:{children:ReactNode}){
  const [arrive,setArrive]=useState<Set<string>>(()=>new Set());
  // What the box shows until the saved trip catches up with the tap.
  const [optimistic,setOptimistic]=useState<Map<string,boolean>>(()=>new Map());
+ // The rows as last drawn, what is still being saved for each item, and when the box stops showing the tap.
+ const [rows]=useState(()=>new Map<string,Row>()),saving=useRef(new Map<string,{wanted:boolean}>()),settling=useRef(new Map<string,ReturnType<typeof setTimeout>>());
  const holdRef=useRef(hold);holdRef.current=hold;
  const brief=(set:typeof setFlash,id:string,ms:number)=>{set(s=>new Set(s).add(id));setTimeout(()=>set(s=>{const n=new Set(s);n.delete(id);return n;}),ms);};
  useEffect(()=>{
@@ -36,22 +40,42 @@ export function TickProvider({children}:{children:ReactNode}){
   },250);
   return()=>clearInterval(timer);
  },[hold.size]);
- const tick=useCallback((id:string,next:boolean,commit:Commit)=>{
+ /**
+  * Saves the taps on one item one after the other, until the last one is saved. A change is refused unless it is
+  * made on the newest version, which without the queue is only on screen some time after the answer.
+  */
+ const saveTaps=async(id:string,row:Row,job:{wanted:boolean})=>{
+  for(let {item}=row;;){
+   const {change,send}=rows.get(id)??row,done=job.wanted,next=change(item,done);
+   if(!await send(next,item)||job.wanted===done)return;
+   const drawn=rows.get(id)?.item;
+   item=drawn&&drawn.version>item.version?drawn:{...next,version:item.version+1};
+  }
+ };
+ const tick=useCallback((id:string,next:boolean,row:Row)=>{
+  clearTimeout(settling.current.get(id));
   setOptimistic(o=>new Map(o).set(id,next));
   if(next){setHold(h=>new Map(h).set(id,Date.now()+SETTLE));brief(setFlash,id,750);}
   else setHold(h=>{const n=new Map(h);n.delete(id);return n;});
-  void commit(id,next).finally(()=>setTimeout(()=>setOptimistic(o=>{if(o.get(id)!==next)return o;const n=new Map(o);n.delete(id);return n;}),1500));
+  const running=saving.current.get(id);if(running){running.wanted=next;return;}
+  const job={wanted:next};saving.current.set(id,job);
+  void saveTaps(id,row,job).finally(()=>{
+   saving.current.delete(id);
+   settling.current.set(id,setTimeout(()=>{settling.current.delete(id);setOptimistic(o=>{const n=new Map(o);n.delete(id);return n;});},1500));
+  });
  },[]);
- const value:Tick={held:id=>hold.has(id),flashing:id=>flash.has(id),arriving:id=>arrive.has(id),shown:(id,actual)=>optimistic.has(id)?optimistic.get(id)!:actual,tick};
+ const value:Tick={held:id=>hold.has(id),flashing:id=>flash.has(id),arriving:id=>arrive.has(id),shown:(id,actual)=>optimistic.has(id)?optimistic.get(id)!:actual,tick,rows};
  return <TickContext.Provider value={value}>{children}</TickContext.Provider>;
 }
 
 /** For one row: what the box shows, its highlight, and the handler. Without a provider it just saves. */
-export function useTick(id:string,actual:boolean,commit:Commit){
- const ctx=useContext(TickContext);
- if(!ctx)return {checked:actual,className:'',toggle:()=>void commit(id,!actual)};
+export function useTick<T extends Item>(item:T,actual:boolean,change:(item:T,done:boolean)=>T,send:(next:T,item:T)=>Promise<boolean>){
+ const ctx=useContext(TickContext),id=item.id,rows=ctx?.rows,row={item,change,send} as unknown as Row;
+ useLayoutEffect(()=>{rows?.set(id,row);});
+ useLayoutEffect(()=>()=>{rows?.delete(id);},[rows,id]);
+ if(!ctx)return {checked:actual,className:'',toggle:()=>void send(change(item,!actual),item)};
  const checked=ctx.shown(id,actual);
- return {checked,className:ctx.flashing(id)?' just-ticked':ctx.arriving(id)?' settle-in':'',toggle:()=>ctx.tick(id,!checked,commit)};
+ return {checked,className:ctx.flashing(id)?' just-ticked':ctx.arriving(id)?' settle-in':'',toggle:()=>ctx.tick(id,!checked,row)};
 }
 
 /** Where a row belongs: ticked items stay among the open ones while they are held. */

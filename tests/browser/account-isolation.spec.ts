@@ -121,7 +121,7 @@ test('expired replay preserves the original outbox and uses account headers afte
   state.offline = false;
   // Overlapping reconnect and refresh must share a terminal authentication failure.
   await page.evaluate(() => {window.dispatchEvent(new Event('online'));window.dispatchEvent(new Event('online'));});
-  await expect(page.getByText('Sign in again to sync your changes.')).toBeVisible();
+  await expect(page.getByText('Sign in again to continue. Changes that were not sent yet are kept on this device.')).toBeVisible();
   await signInAsOther(page);
   await expect(page.getByRole('button', { name: `Switch trip, current: ${otherName}` }).first()).toBeVisible();
   await expect(page.getByText('Alice’s pending family')).toHaveCount(0);

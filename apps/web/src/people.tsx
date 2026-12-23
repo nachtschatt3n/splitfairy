@@ -8,11 +8,12 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
 import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
+import {Button,Empty,Sheet,ThemePicker,fmt,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
 import {rateField} from './paid-in.js';
 import {builtBy,builtLike} from './overlay.js';
-import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
+import {discardPhoto,cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
+import {useNewItem} from './new-item.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
 type PersonDraft={person?:Person;familyId:string};
@@ -38,17 +39,22 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
  const [target,setTarget]=useState(oldFamily?.solo?ON_OWN:draft.familyId||(trip.families.some(f=>!f.solo)?trip.families.find(f=>!f.solo)!.id:NEW_FAMILY));
  const [familyName,setFamilyName]=useState(''),[error,setError]=useState('');
  const groups=trip.families.filter(f=>!f.solo);
+ // The person this form adds, and the family it adds for them. One each, however often it is sent.
+ const added=useNewItem('person'),wallet=useNewItem('family');
  const submit=async(e:FormEvent)=>{
   e.preventDefault();setError('');
   const clean=name.trim();if(!clean){setError(t.person.nameMissing);return;}
   let familyId=target;
   // Commands replay in order, so the new wallet exists before the person who joins it.
-  if(target===NEW_FAMILY){if(!familyName.trim()){setError(t.person.familyMissing);return;}familyId=uid();if(!await save('family',{id:familyId,name:familyName.trim(),solo:false,version:0}))return;}
+  if(target===NEW_FAMILY){if(!familyName.trim()){setError(t.person.familyMissing);return;}familyId=wallet.id;if(!await wallet.save(save,{name:familyName.trim(),solo:false}))return;}
   else if(target===ON_OWN){
    if(oldFamily?.solo){familyId=oldFamily.id;if(clean!==editing?.name&&clean!==oldFamily.name)if(!await save('family',{...oldFamily,name:clean},oldFamily))return;}
-   else{familyId=uid();if(!await save('family',{id:familyId,name:clean,solo:true,version:0}))return;}
+   else{familyId=wallet.id;if(!await wallet.save(save,{name:clean,solo:true}))return;}
   }
-  if(!await save('person',{id:editing?.id??uid(),name:clean,familyId,weight:Number(weight),email:email.trim(),version:editing?.version??0},editing))return;
+  const value={name:clean,familyId,weight:Number(weight),email:email.trim()};
+  if(!await (editing?save('person',{...value,id:editing.id,version:editing.version},editing):added.save(save,value)))return;
+  // Another family was chosen after an answer was lost: the one made here is not needed.
+  if(familyId!==wallet.id)await wallet.undo(save,remove);
   // Someone who leaves their own wallet does not leave an empty one behind.
   if(oldFamily?.solo&&familyId!==oldFamily.id)await remove('family',oldFamily);
   onClose();
@@ -87,10 +93,10 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
 }
 
 function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save:Save;remove:Remove;busy:boolean;onClose:()=>void;trip:Trip}){
- const [name,setName]=useState(family?.name??'');
+ const [name,setName]=useState(family?.name??''),added=useNewItem('family');
  const empty=!!family&&!trip.people.some(p=>p.familyId===family.id);
  return <Sheet title={family?t.editName(family.name):t.family.add} eyebrow={t.section} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await save('family',family?{...family,name:name.trim()}:{id:uid(),name:name.trim(),solo:false,version:0},family))return;onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await (family?save('family',{...family,name:name.trim()},family):added.save(save,{name:name.trim(),solo:false})))return;onClose();}}>
    <label>{t.family.name}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t.family.example} autoFocus required/></label>
    <p className="helper">{t.family.hint}</p>
    <Button type="submit" disabled={busy}>{family?common.save:t.family.submit} <ArrowRight size={17}/></Button>
@@ -244,18 +250,18 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  </div>;
 }
 
-export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
+export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,elsewhere,elsewhereWaiting,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;/** Not sent yet in other trips. */elsewhere:number;/** Whether any of that is still going to be sent by itself. */elsewhereWaiting:boolean;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}};
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
  const [refused,setRefused]=useState<{entries:Pending[];server:TripView}|null>(null);
- const [failedPhotos,setFailedPhotos]=useState<{id:string;error?:string;code?:string;params?:ErrorParams}[]>([]);
+ const [photos,setPhotos]=useState<{id:string;more?:File[];held?:{error?:string;code?:string;params?:ErrorParams};error?:string;code?:string;params?:ErrorParams}[]>([]);
  useEffect(()=>{
   let active=true;
   // Refused changes are compared with what the server last sent, not with the view that has local edits on top.
   Promise.all([pendingFor(selected),cachedTrip(selected)]).then(([items,server])=>{if(active)setRefused(server&&{entries:items.filter(i=>i.state!=='pending'),server});});
-  if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setFailedPhotos(items.filter(i=>i.error));});
+  if(trusted())localDb.photos.where('tripId').equals(selected).toArray().then(items=>{if(active)setPhotos(items);});
   return()=>{active=false;};
  },[selected,pending,view]);
  const families=trip.families.filter(f=>!f.solo),solo=trip.families.filter(f=>f.solo);
@@ -296,11 +302,11 @@ export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,re
    </section>
    <section className="card">
     <div className="settings-block first account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button type="button" className="text-button" data-account-link="" onClick={onAccount}>{t.openAccount}</button><button type="button" className="text-button" onClick={onLogout}>{t.signOut}</button></span></div><p>{t.accountHint}</p></div>
-    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
-     {failedPhotos.map(photo=><div key={photo.id} className="conflict">
-      <strong>{t.sync.photoFailed}</strong><span>{errorText(photo)}</span>
-      <button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>
-      <button className="text-button" onClick={async()=>{if(confirm(t.sync.confirmDiscard)){await localDb.photos.delete(photo.id);onRefresh();}}}>{t.sync.discard}</button>
+    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):elsewhere?elsewhereWaiting?t.sync.elsewhere(elsewhere):t.sync.elsewhereRefused(elsewhere):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
+     {photos.map(photo=><div key={photo.id} className="conflict">
+      <strong>{photo.error?t.sync.photoFailed:t.sync.photoWaiting}</strong><span>{photo.error?errorText(photo):photo.held?errorText(photo.held):t.sync.photoWaitingHint}</span>
+      {photo.error&&<button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>}
+      <button className="text-button" onClick={async()=>{const now=await localDb.photos.get(photo.id);if(now&&!confirm((now.tried===false?t.sync.confirmDiscard:t.sync.confirmDiscardTried)(1+(now.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
      </div>)}
      {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}
      <Button kind="ghost" onClick={onRefresh}>{t.sync.check} <ArrowRight size={16}/></Button></div>
