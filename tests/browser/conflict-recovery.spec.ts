@@ -989,7 +989,8 @@ for(const change of ['archived the trip','made this person a viewer'] as const)t
  await expect(parked).toHaveCount(2);
  expect(await outbox()).toMatchObject([{id,state:'rejected',code:archived?'TRIP_ARCHIVED':'TRIP_READ_ONLY'}]);
  await expect(parked.first()).toContainText('Receipt upload failed');await expect(parked.first()).toContainText(archived?'Trip is archived':'This trip is read-only.');
- expect(state.sent).toEqual([]);expect(state.uploads).toEqual([]);
+ // The server is asked about the change once, and only it can say no. The photo stays here.
+ expect(state.sent.map(c=>c.mutationId)).toEqual([id]);expect(state.uploads).toEqual([]);
  const asked=answer(page,true);await parked.last().getByRole('button',{name:'Discard my local change'}).click();
  await expect(parked).toHaveCount(1);expect(asked).toHaveLength(1);
  answer(page,true);await parked.getByRole('button',{name:'Discard photo'}).click();
@@ -997,6 +998,33 @@ for(const change of ['archived the trip','made this person a viewer'] as const)t
  await page.getByRole('button',{name:'Open your account'}).click();
  const toggle=page.getByRole('checkbox',{name:/Allow offline access/});await toggle.click();await expect(toggle).not.toBeChecked();
  expect(get().shopping).toEqual([]);expect(get().receipts).toEqual([]);
+});
+test('WEB-X-05 a change that was saved before the trip was archived is not called refused',async({page,world})=>{
+ const {get,outbox,state,parked}=world;
+ await world.offline();const saved=await world.queue('shopping',eggs,0);
+ let lose=true;
+ await page.route(`**/api/v1/trips/${world.id}/commands`,async route=>{
+  if(!lose)return route.fallback();
+  lose=false;world.store.mutate(owner,world.id,route.request().postDataJSON());await route.abort('connectionreset');
+ });
+ await world.online();await expect.poll(()=>lose).toBe(false);await expect(page.locator('.sync-indicator')).toContainText('Offline');
+ await queuePhoto(page,world);const late=await world.queue('shopping',{...eggs,id:'flour',text:'Flour'},0);
+ world.other('trip',{archived:true},get().version);const {version}=get();
+ await world.online();
+ await expect(parked).toHaveCount(2);await expect(parked.first()).toContainText('Receipt upload failed');
+ // Only the one the server does not know is refused.
+ expect(await outbox()).toMatchObject([{id:late,state:'rejected',code:'TRIP_ARCHIVED'}]);
+ expect(state.sent.map(c=>c.mutationId)).toEqual([saved,late]);expect(state.uploads).toEqual([]);
+ expect(get().shopping.map(s=>s.text)).toEqual(['Eggs']);expect(get().version).toBe(version);
+});
+for(const change of ['archived the trip','made this person a viewer'] as const)test(`WEB-X-05 a photo that arrived before someone ${change} is not called refused`,async({page,world})=>{
+ const {get,state,parked}=world;
+ await world.offline();await queuePhoto(page,world);
+ state.loseUpload=true;await world.online();await expect.poll(()=>get().receipts.length).toBe(1);
+ if(change==='archived the trip')world.other('trip',{archived:true},get().version);else world.store.setRole(friend,world.id,owner.email,'viewer');
+ await expect(page.locator('.sync-indicator')).toContainText('Offline');await world.online();
+ await expect(page.getByText('All synced')).toBeVisible();await expect(parked).toHaveCount(0);
+ expect(state.uploads).toHaveLength(1);expect(get().receipts).toHaveLength(1);
 });
 test('refused changes are explained in German and fit a small phone',async({page,world})=>{
  await world.offline();await page.setViewportSize({width:375,height:812});

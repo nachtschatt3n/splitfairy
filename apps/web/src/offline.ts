@@ -279,28 +279,33 @@ async function expected({tripId,command,base}:Pending,check:()=>void):Promise<Co
  const latest=await api.trip(tripId);check();await saveTrip(latest);check();
  return touched(latest.trip,command.value)===base?{...command,expectedVersion:latest.trip.version}:command;
 }
-/** Nothing of this trip can be sent any more, so it all waits for review, where it can be read and discarded. */
-async function parkAll(tripId:string,db:OfflineDb,reason:ReturnType<typeof storedError>){
- await db.transaction('rw',db.outbox,db.photos,async()=>{
-  await db.outbox.where('tripId').equals(tripId).filter(e=>e.state==='pending').modify({state:'rejected',...reason});
-  const photos=await db.photos.where('tripId').equals(tripId).filter(p=>!p.error).modify(reason);rejected(tripId,photos);
+const READ_ONLY=storedError(new LocalError('TRIP_READ_ONLY'));
+/** No photo can be sent to this trip any more, so they wait for review. The trip shows which ones had arrived before. */
+async function parkPhotos({id:tripId,receipts}:TripView['trip'],db:OfflineDb,reason:ReturnType<typeof storedError>){
+ const arrived=new Set(receipts.map(r=>r.id));
+ await db.transaction('rw',db.photos,async()=>{
+  const waiting=()=>db.photos.where('tripId').equals(tripId).filter(p=>!p.error);
+  await waiting().filter(p=>arrived.has(p.id)).delete();
+  rejected(tripId,await waiting().modify(reason));
  });
 }
 async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
  const check=()=>{if(db!==localDb||!trusted())throw new SessionExpired();};
  try{
+  let viewer=false;
   const photos=(await db.photos.where('tripId').equals(tripId).toArray()).sort((a,b)=>(tried.get(a.id)??0)-(tried.get(b.id)??0));
   if(photos.length||(!await db.snapshots.get(tripId)&&await db.outbox.where('tripId').equals(tripId).count())){
    check();
    // Only the authoritative trip read distinguishes revocation from a refused edit.
    const permitted=await api.trip(tripId);
    check();
-   if(permitted.role==='viewer'||permitted.trip.archived&&!(await pendingFor(tripId)).some(e=>e.command.entity==='trip')){
+   viewer=permitted.role==='viewer';
+   if(viewer||permitted.trip.archived&&!(await pendingFor(tripId)).some(e=>e.command.entity==='trip')){
     await saveTrip(permitted);
     check();
-    await parkAll(tripId,db,permitted.role==='viewer'?storedError(new LocalError('TRIP_READ_ONLY')):{error:ERRORS.TRIP_ARCHIVED,code:'TRIP_ARCHIVED'});
+    // The changes still go to the server: it recognises one it has saved already, and refuses the others.
+    await parkPhotos(permitted.trip,db,viewer?READ_ONLY:{error:ERRORS.TRIP_ARCHIVED,code:'TRIP_ARCHIVED'});
     check();
-    return permitted;
    }
   }
   for(const {id} of photos){
@@ -327,7 +332,7 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
     if(outcome==='conflict'||outcome==='rejected'){
      await db.transaction('rw',db.outbox,async()=>{
       const dependent=buildingOn(entry,await db.outbox.where('tripId').equals(tripId).toArray());
-      await db.outbox.update(entry.id,{state:outcome,...NO_ERROR,...storedError(error)});
+      await db.outbox.update(entry.id,{state:outcome,...NO_ERROR,...(viewer&&outcome==='rejected'?READ_ONLY:storedError(error))});
       for(const next of dependent)await db.outbox.update(next.id,{state:'conflict',...BUILDS_ON});
      });
      continue;
