@@ -30,6 +30,7 @@ export const ERRORS={
  TOO_MANY_PARTS:'This has too many parts for the server to accept.',
  TOO_MUCH_AT_ONCE:'Too much at once. Try again in a moment.',
  REQUEST_STOPPED:'Request stopped',
+ STORAGE_FULL:'The server is running out of space and cannot take photos, receipts or documents. Tell whoever runs it.',
  INTERNAL:'Internal server error',
  NOT_FOUND:'Not found',
  ITEM_CHANGED:'This item changed on another device',

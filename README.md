@@ -83,7 +83,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `ADMIN_EMAIL` | Authoritative installation administrator. [Preview rotation](docs/operations/deployment.md) before changing this setting. |
 | `AUTH_SECRET` | Random string, at least 32 characters. Signs sign-in codes. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Outgoing mail for sign-in codes and invitations. `SMTP_SECURE=false` means STARTTLS on 587, `true` means TLS on 465. |
-| `SIGNUP_OPEN` | `true` lets anyone sign up with an email code. The default allows the administrator, current trip members and people with eligible invitations. The admin can change it under People & settings. |
+| `SIGNUP_OPEN` | `true` lets anyone sign up with an email code. The default allows the administrator, current trip members and people with eligible invitations. The admin can change it under People & settings. Open it only for a group you trust: anyone with an email address can then create trips and store files, and there is no limit per account. |
 | `PUBLIC_URL` | HTTPS origin for all links. Required in production along with SMTP_HOST. Local development defaults to localhost on the server port. |
 | `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
@@ -92,7 +92,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
 
-**Storage.** Keep one replica on block storage with SQLite WAL file locking. The server publishes a timestamped backup of SQLite and attachments each day from 01:00 Europe/Berlin and keeps the seven newest backup dates. Keep a protected copy off the volume and verify a recovery in an isolated data directory. See the [backup](docs/operations/backup.md) and [restore](docs/operations/restore.md) runbooks.
+**Storage.** Keep one replica on block storage with SQLite WAL file locking. The server publishes a timestamped backup of SQLite and attachments each day from 01:00 Europe/Berlin and keeps the seven newest backup dates. Uploads are refused once the volume has too little room for the next backup and a reserve of 200 MB. Keep a protected copy off the volume and verify a recovery in an isolated data directory. See the [backup](docs/operations/backup.md) and [restore](docs/operations/restore.md) runbooks.
 
 **Health.** `/healthz` reports that the process is up and `/readyz` that the database answers. The server shuts down cleanly on `SIGTERM`.
 

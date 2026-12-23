@@ -6,6 +6,7 @@ import {createHash,createHmac,randomBytes,randomInt,randomUUID} from 'node:crypt
 import type {ServerResponse} from 'node:http';
 import {join} from 'node:path';
 import {normalizePage,normalizePhoto,publishFiles,publishPages,removeUnlinked,recoverPages,retireSources,samePicture} from './receipt-files.js';
+import {storageRoom} from './storage.js';
 import {openRoom,uploadRoom,LARGEST} from './rooms.js';
 import {checkShape} from './body-shape.js';
 import {open,readFile,rm,stat} from 'node:fs/promises';
@@ -40,7 +41,7 @@ const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v
 /** A refusal as the app and API read it: the English text, and the code the app translates it by. */
 const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
-export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
+export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
 export async function createApp(config:Config):Promise<FastifyInstance>{
  const secure=process.env.NODE_ENV==='production'||!!config.secureCookies;
@@ -270,7 +271,14 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
  app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language:config.store.userByEmail(body.email)?.language});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
- const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:room.enter,config:{parts:UPLOAD_PARTS,small:true}};
+ const hasSpace=storageRoom(config.dataDir,config.backupDir??join(config.dataDir,'backups'),config.freeSpace);
+ /** Before the body is read. Everything but uploads goes on, so that a full disk does not stop the trip. */
+ const checkSpace=async(request:FastifyRequest)=>{
+  if(await hasSpace(Number(request.headers['content-length']??LARGEST)))return;
+  app.log.error({event:'storage_low'},'upload refused: too little free space');
+  throw Object.assign(new CodedError('STORAGE_FULL'),{statusCode:507,expose:true});
+ };
+ const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:[room.enter,checkSpace],config:{parts:UPLOAD_PARTS,small:true}};
  // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);

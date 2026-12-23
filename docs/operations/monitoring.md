@@ -4,6 +4,8 @@ The server writes structured logs to stdout, exposes `/healthz` for process live
 
 Monitor probe failures, repeated server errors, filesystem space, receipt processing failures, backup age and SMTP failures. Check the last completed backup and track when a restore was last verified. Production alert and log-sink configuration lives with the deployment. Keep trip identifiers and mail metadata within the authorized operator audience.
 
+Uploads are refused with `507` while the volume of `DATA_DIR` lacks room for them, 200 MB and, if `BACKUP_DIR` is on the same volume, one more copy of the database and attachments. The daily backup writes its new copy before it removes the oldest. Everything else goes on. Alert on free space before that point: enlarge the volume, or move old snapshots elsewhere.
+
 ## Log events for alert rules
 
 Each line is one JSON object. Match the `event` field exactly. The names are stable and the `msg` text is not. `level` 30 is info, 40 a warning and 50 an error. These events carry no trip, person, address or receipt.
@@ -17,6 +19,7 @@ Each line is one JSON object. Match the `event` field exactly. The names are sta
 | `backup_state_failed` | 50 | `reason` | A backup marker in `DATA_DIR` could not be written. |
 | `receipt_failed` | 40 | `count` | Reading failed for `count` more receipts since the last check, one minute earlier. |
 | `mail_failed` | 40 | `reason` | One email was not accepted by the SMTP server. Count the lines. |
+| `storage_low` | 50 | none | A photo, receipt or document was refused for lack of space. One line for each refusal. |
 | `monitoring_failed` | 50 | `reason` | The check behind `backup_overdue` and `receipt_failed` failed. Written once until it works again. |
 
 `reason` is an error code such as `ENOSPC` or `ESOCKET`, the exit status of the backup worker such as `Backup terminated with 1`, or `Other`. The worker prints the cause of its failure to stderr outside these events. That text can contain file paths with trip identifiers.

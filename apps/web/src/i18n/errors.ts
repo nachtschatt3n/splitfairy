@@ -69,6 +69,7 @@ const DE:German<typeof ERRORS>={
  TOO_MANY_PARTS:'Das hat zu viele Teile. Der Server nimmt es nicht an.',
  TOO_MUCH_AT_ONCE:'Das war zu viel auf einmal. Versuch es gleich noch einmal.',
  REQUEST_STOPPED:'Die Anfrage wurde abgebrochen.',
+ STORAGE_FULL:'Auf dem Server wird der Speicherplatz knapp. Er nimmt gerade keine Fotos, Belege oder Dokumente an. Sag der Person Bescheid, die ihn betreibt.',
  INTERNAL:'Auf dem Server ist etwas schiefgegangen. Bitte versuch es noch einmal.',
  NOT_FOUND:'Nicht gefunden.',
  ITEM_CHANGED:'Dieser Eintrag wurde auf einem anderen Gerät geändert.',
