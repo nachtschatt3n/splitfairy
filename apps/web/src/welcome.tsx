@@ -139,7 +139,7 @@ export function TripList({user,trips,unsent={},message,onDismiss,onOpen,onCreate
    <p>{canCreate?t.landingCreate:t.landingNone}</p>
    {canCreate&&<Button onClick={onCreate}><Plus size={18}/> {t.create}</Button>}
   </div>}
-  <div className="account-row"><span>{t.signedInAs(user?.email)}</span><button className="text-button" onClick={onLogout}>{t.signOut}</button></div>
+  <div className="account-row">{user&&<span>{t.signedInAs(user.email)}</span>}<button className="text-button" onClick={onLogout}>{t.signOut}</button></div>
  </section>;
 }
 

@@ -7,7 +7,7 @@ import {Statements} from './statements.js';
 import {TodayQuestion} from './twice.js';
 import {WiseCard} from './wise.js';
 import {Invitations} from './access.js';
-import {openAccount,classifyFailure,enableOffline,localTrips,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,queue,queuePhoto,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsentByTrip,unsentCount,unsyncedCount,type Unsent} from './offline.js';
+import {openAccount,classifyFailure,enableOffline,localTrips,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,queue,queuePhoto,savedTrips,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsentByTrip,unsentCount,unsyncedCount,type Unsent} from './offline.js';
 import {ReceiptReview} from './receipt-review.js';
 import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,whenHistorySettled} from './common.js';
 import {t} from './i18n/app.js';
@@ -80,6 +80,9 @@ export function App(){
   window.addEventListener('storage',onStorage);
   return()=>window.removeEventListener('storage',onStorage);
  },[]);
+ // Whether the list is the server's. Until then it holds the trips saved on this device, or nothing.
+ const listed=useRef(false);
+ const list=(rows:typeof trips,answered:boolean)=>{listed.current=answered;setTrips(rows);};
  /** Reads again what this account has not sent. Without readable storage there is nothing to send either. */
  const count=async()=>{const db=localDb,found=await unsentByTrip().catch(()=>({}));if(db===localDb)setUnsent(found);};
  const switchTo=(id:string|null)=>{
@@ -103,7 +106,7 @@ export function App(){
   // Only what is really here is called kept. Without readable storage nothing is.
   const kept=unsentCount(...Object.values(await unsentByTrip().catch(()=>({}))));if(leaving||db!==localDb)return;
   const lost=entry.current===db;entry.current=null;
-  openAccount('');setUser(null);setSignedOut(true);setView(null);setConfirmed(false);setTrips([]);setUnsent({});setModal(null);setNotices([]);setNaming(false);
+  openAccount('');setUser(null);setSignedOut(true);setView(null);setConfirmed(false);list([],false);setUnsent({});setModal(null);setNotices([]);setNaming(false);
   putMessage([t.signInAgain,kept&&t.unsentKept,lost&&t.entryNotKept].filter(Boolean).join(' '));
  };
  /** The server has confirmed that this trip is no longer theirs. Unsent work goes with it, and that is said. */
@@ -201,7 +204,7 @@ export function App(){
   landing.current=coldStart.current;coldStart.current=false;
   // In the same step as the screen changes, so nobody sees it in the last person's language.
   followAccount(u.language);
-  setView(null);setConfirmed(false);setTrips([]);setUnsent({});setSignedOut(false);
+  setView(null);setConfirmed(false);list([],false);setUnsent({});setSignedOut(false);
   // With a trip to reopen, the start screen stays until it is clear where to land.
   if(!last)setUser(u);
   const db=localDb;
@@ -220,7 +223,7 @@ export function App(){
    if(!rows.some(x=>x.id===last))localStorage.removeItem(lastTripKey());
    else if(!invites.length){reopening.current=last;selectedRef.current=last;setSelected(last);}
   }
-  setUser(u);setTrips(rows);
+  setUser(u);list(rows,true);
   // Nothing is saved on a shared device, so nobody waits there for storage that may not be available.
   if(trusted())await checkUnlisted(rows);else void Promise.all([count(),checkUnlisted(rows)]).catch(()=>{});
   if(db!==localDb)return;
@@ -233,18 +236,22 @@ export function App(){
  };
  useEffect(()=>{
   let live=true,shown:typeof localDb|undefined;
-  /** Opens the saved copy of the trip in the address, or of the last one. */
+  // Only these reopen the last trip. The list of trips and other addresses keep their own place.
+  const reopens=landing.current||account;
+  /** Opens the saved copy of the trip in the address, or of the last one. Without either, the list shows what is saved here. */
   const showSaved=async()=>{
    const owner=localStorage.getItem(trustedKey);if(!owner)return false;
    openAccount(owner);
-   const db=localDb,id=selectedRef.current??localStorage.getItem(lastTripKey());
-   if(!id||!await cachedTrip(id)||!live||db!==localDb||selectedRef.current&&selectedRef.current!==id)return false;
+   const db=localDb,id=selectedRef.current??(reopens?localStorage.getItem(lastTripKey()):null),saved=await savedTrips(),open=!!id&&saved.some(x=>x.id===id);
+   if(!live||db!==localDb||!trusted()||selectedRef.current&&(!open||selectedRef.current!==id))return false;
+   if(!open&&(listed.current||!saved.length))return false;
    landing.current=coldStart.current=false;
-   setSignedOut(false);selectedRef.current=id;setSelected(id);await showLocal(id);
+   setSignedOut(false);if(!listed.current)list(saved,false);
+   if(open){selectedRef.current=id;setSelected(id);await showLocal(id);}else await count();
    shown=db;return true;
   };
   // A connection that hangs is only given up after a while. The saved copy does not wait that long, and says that it is being checked.
-  const slow=setTimeout(()=>{if(live&&!magicToken&&(selectedRef.current||landing.current))void showSaved().then(done=>{if(live&&done)setUser(u=>u===undefined?null:u);}).catch(()=>{});},SLOW_START);
+  const slow=setTimeout(()=>{if(live&&!magicToken&&(selectedRef.current||!account))void showSaved().then(done=>{if(live&&done)setUser(u=>u===undefined?null:u);}).catch(()=>{});},SLOW_START);
   api.me().then(async u=>{
    // Nor when somebody has signed out or in on the saved copy meanwhile: this answer is about before.
    if(!live||shown&&shown!==localDb)return;
@@ -286,12 +293,12 @@ export function App(){
   if(selectedRef.current)return;
   await expire(db);
  };
- useEffect(()=>{const onOnline=()=>{if(user===null&&!signedOut)void reconnect();/* An open trip is back once the server has answered. */if(selected)refresh(selected);else{setOffline(false);void syncOthers();}};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
+ useEffect(()=>{const onOnline=()=>{if(user===null&&!signedOut)void reconnect();/* An open trip is back once the server has answered. */if(selected)refresh(selected);else{setOffline(false);if(user&&!listed.current)void loadTrips(true);else void syncOthers();}};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
  useEffect(()=>{if(signedOut)return;const timer=setInterval(()=>{
   if(!navigator.onLine)return;
   if(user===null)void reconnect();
-  if(!selected)void syncOthers();else if(!running.current.has(selected))void refresh(selected);
- },15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut,user===null]);
+  if(!selected)void(user&&!listed.current?loadTrips(true):syncOthers());else if(!running.current.has(selected))void refresh(selected);
+ },15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut,user===null,!user]);
  // A connection that comes back without the browser noticing: the trip got its answer, so ask who this is, too.
  useEffect(()=>{if(confirmed&&user===null&&!signedOut)void reconnect();},[confirmed,user===null,signedOut]);
  // Live: the server says when the trip changed (someone ticked, added or edited something); fetch it right away.
@@ -302,7 +309,7 @@ export function App(){
   source.onmessage=()=>{clearTimeout(wait);wait=setTimeout(()=>{if(navigator.onLine)void refresh(selected);},250);};
   return()=>{clearTimeout(wait);source.close();};
  },[selected,refresh,user?.id]);
- const loadTrips=async(check=false)=>{const db=localDb;try{const rows=await api.trips();if(db!==localDb)return;setTrips(rows);if(check)await checkUnlisted(rows);void syncOthers();}catch{}};
+ const loadTrips=async(check=false)=>{const db=localDb;try{const rows=await api.trips();if(db!==localDb)return;list(rows,true);if(check)await checkUnlisted(rows);void syncOthers();}catch{}};
  /** Offline access is on again: what was kept is sent now. */
  const onOfflineAccess=()=>{if(selectedRef.current)void refresh(selectedRef.current);void loadTrips(true);};
  const sendHeld=async()=>{try{await enableOffline(view);onOfflineAccess();}catch(error){setMessage(errorText(error,t.couldNotTurnOn));}};
@@ -413,7 +420,7 @@ export function App(){
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
  const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(t.combined(ids.length));return true;}catch(error){setMessage(errorText(error,t.couldNotCombine));return false;}finally{setBusy(false);}};
  const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);say(t.receiptAction[action],action!=='manual');}catch(error){setMessage(errorText(error,t.couldNotUpdateReceipt));}finally{setBusy(false);}};
- const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');followAccount(null);setTrips([]);setUnsent({});setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
+ const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');followAccount(null);list([],false);setUnsent({});setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
 
  const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const db=localDb,fd=new FormData(e.currentTarget);setBusy(true);try{const created=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');if(db!==localDb)return;await loadTrips();if(db!==localDb)return;await selectTrip(created.id);setModal(null);}catch(error){if(db===localDb)setMessage(errorText(error,t.couldNotCreateTrip));}finally{setBusy(false);}};
  const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);if(!here())return;say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
@@ -421,7 +428,7 @@ export function App(){
  if(user===undefined)return <Loading label={t.gathering}/>;
  if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsent changes. They are sent once offline access is on again (t.held).
- if((!user&&!view&&!(account&&localDb?.owner))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
+ if((!user&&!view&&!(localDb?.owner&&(account||trips.length&&trusted())))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  if(selected&&!account&&view?.trip.id!==selected)return <Loading label={t.loadingTrip}/>;
  const incomplete=offline||!confirmed||pending>0||trip.receipts.some(r=>['queued','processing','review','failed'].includes(r.status))||trip.expenses.some(e=>e.status==='draft');
  const viewer=view?.role==='viewer';
@@ -431,7 +438,7 @@ export function App(){
  return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={inTrip?t.switchCurrent(trip.name):t.allTrips}><span className="eyebrow">{inTrip?t.yourVacation:t.trips}</span><strong>{inTrip?trip.name:t.allTrips}</strong><small>{inTrip?t.switchTrip:t.chooseTrip}</small></button>{inTrip&&<nav className="nav">{SECTIONS.map(([key,Icon])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={t.nav[key]} title={t.nav[key]} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{t.nav[key]}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>{t.motto}</span></div><button type="button" className="text-button small-user" aria-label={t.yourAccount(user?.name??t.guest)} aria-current={account?'page':undefined} onClick={()=>setAccount(true)}><UserCog size={16} aria-hidden="true"/> {user?.name??t.guest}</button><button className="text-button" onClick={logout}>{t.signOut}</button></div></aside><div className="main-wrap"><header className={`topbar${inTrip?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{inTrip&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={t.switchCurrent(trip.name)}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{account?t.account:<>{inTrip?trip.name:t.yourVacations} <span>/</span> {t.breadcrumb[tab]}</>}</div><div className="top-actions">{inTrip&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending||elsewhere?<CloudUpload size={16}/>:!confirmed?<RefreshCw size={16}/>:<Wifi size={16}/>}<span>{offline?t.offline:conflicts?t.conflicts(conflicts):pending?t.pending(pending):!confirmed?t.checking:elsewhere?t.elsewhere(elsewhere):t.allSynced}</span></span>{!viewer&&!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> {t.addNew}</Button>}</>}{!inTrip&&!account&&user&&<button type="button" className="account-chip" data-account-link="" aria-label={t.yourAccount(user.name,user.email)} onClick={()=>setAccount(true)}><span><strong>{user.name}</strong><small>{user.email}</small></span><UserCog size={18} aria-hidden="true"/></button>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}{user&&!trusted()&&pending+elsewhere>0&&<Notice><span>{t.held(pending+elsewhere)}</span><button type="button" className="text-button" onClick={()=>void sendHeld()}>{t.sendHeld}</button></Notice>}<TickProvider>
  {account?<><div role="status" className="account-note">{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16} aria-hidden="true"/></div>}</div>
   <Account key={String(naming)} user={user} view={view} back={selected?view?.trip.name??null:null} onBack={()=>{if(selected)setAccount(false);else void showTrips();}} onRename={(name,language)=>rename(name,language,()=>say(t.saved,true))} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} onLogout={()=>void logout()} onReconnect={reconnect} onOffline={onOfflineAccess}/></>
- :!selected?<><Invitations key={user?.id} reload={loadTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} unsent={unsent} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
+ :!selected?<>{!listed.current&&trips.length>0&&<Notice>{t.savedTrips}</Notice>}{user&&<Invitations key={user.id} reload={loadTrips}/>}<TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} unsent={unsent} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
  <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:t.tripTogether}</div><h1>{tab==='today'?t.hello(user?.name?.split(' ')[0]):t.headings[tab]}</h1><p>{tab==='today'?t.happening(trip.name):t.leads[tab]}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>{t.archived}{view?.role==='organizer'?` ${t.unarchive}`:''}</Notice>}{conflicts>0&&<Notice>{t.changesRefused}</Notice>}
  {tab==='balances'&&<p className="helper">{t.checkSynced}</p>}{viewer&&<Notice>{t.viewerOnly}</Notice>}{projected.invalid&&<Notice>{t.noBalances}</Notice>}{tab==='today'&&<Today me={me} role={view?.role??'member'} incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={me} role={view?.role??'member'} save={save} resolve={resolve} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.invalid&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.invalid&&!incomplete&&<Statements key={trip.id} trip={trip}/>}
  {tab==='balances'&&view&&<WiseCard key={`wise-${trip.id}`} trip={trip} email={user?.email} onSignedOut={()=>{if(here())void refresh(trip.id);}}/>}{tab==='people'&&!view&&<p className="helper" role="status">{t.loadingTrip}</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} trip={trip} view={view} user={user} onAccount={()=>setAccount(true)} onLogout={logout} save={save} remove={remove} describeActivity={t.activity} onTripDeleted={()=>{if(!here())return;setMessage(t.tripDeleted);void showTrips();}} onMessage={say} onInvite={()=>setModal('invite')} pending={pending} elsewhere={elsewhere} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}

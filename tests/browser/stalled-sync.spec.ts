@@ -149,6 +149,48 @@ test.describe('WEB-X-01 requests that never get an answer',()=>{
   await expect(page.getByText('Lake week')).toHaveCount(0);await expect(page).toHaveURL(/\/trips$/);
   expect(await page.evaluate(()=>localStorage.getItem('splitfairy-personal-device'))).toBeNull();
  });
+ for(const failure of ['no answer','no connection'] as const)test(`with ${failure}, a start after the list of trips shows the trips saved here, and says so`,async({page,world})=>{
+  await open(page,world);await toList(page);await expect(page.locator('.trip-card')).toHaveCount(3);
+  if(failure==='no answer')world.stall();else world.state.offline=true;
+  await page.goto('/');
+  await expect(card(page,'Lake week')).toBeVisible({timeout:10_000});
+  // Only this one is on the device, and it is not called all there is.
+  await expect(page.locator('.trip-card')).toHaveCount(1);
+  const notice=page.getByText('Splitfairy cannot be reached right now. These are the trips saved on this device.');await expect(notice).toBeVisible();
+  await expect(page.getByLabel('Email address')).toHaveCount(0);await expect(page.getByText('Signed in as')).toHaveCount(0);await expect(page).toHaveURL(/\/trips$/);
+  await card(page,'Lake week').click();await expect(here(page,'Lake week')).toBeVisible({timeout:3_000});
+  await addFamily(page,'Birch');
+  await toList(page);await expect(card(page,'Lake week')).toContainText('1 change not sent yet');await expect(notice).toBeVisible();
+  if(failure==='no answer')world.answerAgain();else world.state.offline=false;
+  await expect(page.locator('.trip-card')).toHaveCount(3,{timeout:40_000});await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Olive Owner.*your account/}).first()).toBeVisible();
+  await expect.poll(()=>world.families('Lake week')).toEqual(['Birch']);await expect(page.locator('.unsent')).toHaveCount(0);
+  expect(world.state.sent).toHaveLength(1);
+ });
+ test('the saved list also comes back when only the list of trips gets no answer',async({page,world})=>{
+  await open(page,world);await toList(page);await expect(page.locator('.trip-card')).toHaveCount(3);
+  world.stall(path=>path==='/trips');await page.goto('/trips');
+  await expect(card(page,'Lake week')).toBeVisible({timeout:10_000});await expect(page.locator('.trip-card')).toHaveCount(1);
+  await expect(page.getByText('These are the trips saved on this device.')).toBeVisible();
+  // The request has failed for good by now, and nothing in the browser says that the next one would not.
+  await page.waitForTimeout(16_000);await expect(card(page,'Lake week')).toBeVisible();
+  world.answerAgain();await expect(page.locator('.trip-card')).toHaveCount(3,{timeout:40_000});
+ });
+ for(const [who,session] of [['another account',friend.id],['nobody',null]] as const)test(`the saved list goes when a late answer says that ${who} is signed in`,async({page,world})=>{
+  world.store.db.prepare('DELETE FROM memberships WHERE email=?').run(friend.email);
+  await open(page,world);await toList(page);await expect(card(page,'Lake week')).toBeVisible();
+  world.stall();await page.goto('/');await expect(card(page,'Lake week')).toBeVisible({timeout:10_000});
+  world.state.session=session;world.answerAgain();
+  if(session)await expect(page.getByRole('button',{name:/Fritz Friend/}).first()).toBeVisible();else await expect(page.getByText(signInAgain,{exact:true})).toBeVisible();
+  await expect(page.getByText('Lake week')).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('splitfairy-personal-device'))).toBeNull();
+ });
+ test('a shared device shows no list of trips without an answer',async({page,world})=>{
+  await open(page,world);await toList(page);await expect(card(page,'Lake week')).toBeVisible();
+  await page.evaluate(()=>localStorage.removeItem('splitfairy-personal-device'));
+  world.state.offline=true;await page.goto('/');
+  await expect(page.getByLabel('Email address')).toBeVisible();await expect(page.getByText('Lake week')).toHaveCount(0);
+ });
  test('on a shared device the open trip and an open form stay, and it says that there is no connection',async({page,world})=>{
   await page.addInitScript(()=>localStorage.removeItem('splitfairy-personal-device'));
   await open(page,world,'Lake week','/people');

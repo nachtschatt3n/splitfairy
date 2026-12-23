@@ -107,6 +107,12 @@ export function classifyFailure(error:unknown):'retry-later'|'conflict'|'rejecte
  if(error.status===408||error.status===429||error.status>=500)return 'retry-later';
  return 'rejected';
 }
+/** The trips that can be opened without a connection, for the list. Nothing on a shared device. */
+export async function savedTrips(){
+ const db=localDb,rows:Pick<TripView['trip'],'id'|'name'|'start'|'end'|'archived'|'theme'|'currency'>[]=[];if(!trusted())return rows;
+ await db.snapshots.each(({view:{trip:{id,name,start,end,archived,theme,currency}}})=>{rows.push({id,name,start,end,archived,theme,currency});});
+ return db===localDb&&trusted()?rows:[];
+}
 export async function cachedTrip(id:string){if(!trusted())return null;return (await localDb.snapshots.get(id))?.view??null;}
 export async function saveTrip(view:TripView,enabling=false){
  const db=localDb,trip=view.trip;
