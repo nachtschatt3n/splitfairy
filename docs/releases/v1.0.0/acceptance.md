@@ -4,7 +4,7 @@
 |---|---|
 | Production observed for 24 hours | Starts again with [v0.24.1](../v0.24.1/plan.md) |
 | Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found faults, fixed in v0.24.1 |
-| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Open |
+| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Run before the last fixes of v0.24.1, which were checked on their own |
 | The tested image is the one that runs | Open for this release. Shown for each release since v0.20.0 by comparing digests |
 | Recovery from an off-volume backup under 24 hours old, within one hour | Met |
 | Alert on a missing and on a failed backup | Met by rule tests and a delivery test. No real failure has gone through it |

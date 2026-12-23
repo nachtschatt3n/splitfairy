@@ -11,3 +11,4 @@ The coordinator owns these. Record defects and automate a regression for each re
 - A new expense that is changed after a lost answer cannot be saved from the open form. Closing the form and editing the listed expense works. Treat it like stays and repayments.
 - An unconfirmed repayment that never arrived keeps the day of the first try when the same amount is entered again later without a reload.
 - Two amounts for the same families, the second entered after leaving Balances while the first is still being checked, store only one. It needs both within 15 seconds.
+- In the sheet for repayments, a repayment whose reply was lost and which somebody then removed cannot be saved from the open sheet after an edit or with another amount. Closing the sheet and recording it again works.
