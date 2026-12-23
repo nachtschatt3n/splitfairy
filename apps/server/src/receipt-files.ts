@@ -1,4 +1,4 @@
-import {linkSync,statSync,unlinkSync} from 'node:fs';
+import {linkSync,renameSync,rmSync,statSync,unlinkSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import sharp from 'sharp';
@@ -108,6 +108,28 @@ export async function publishPages<T>(root:string,tripId:string,id:string,first:
  }finally{
   if(clean)await rm(dir,{recursive:true,force:true}).catch(()=>{/* startup recovery */});
  }
+}
+
+// Photos and documents of a stay or plan. The bytes are written elsewhere first, so a file in `folder` is either
+// linked by the trip or left over, never one still arriving: `commit` checks, calls `place` and saves the trip
+// without letting any other request run in between. What an upload that failed had placed is removed again.
+export async function publishFiles<T>(root:string,tripId:string,folder:string,files:Record<string,Buffer>,commit:(place:()=>void)=>T){
+ await mkdir(staging(root),{recursive:true,mode:0o700});
+ const dir=await mkdtemp(join(staging(root),tripId+'.')),names=Object.keys(files),placed:string[]=[];
+ try{
+  for(const name of names)await writeFile(join(dir,name),files[name],{flag:'wx',mode:0o600,flush:true});
+  await mkdir(folder,{recursive:true});
+  return commit(()=>{for(const name of names){renameSync(join(dir,name),join(folder,name));placed.push(join(folder,name));}});
+ }catch(error){
+  for(const path of placed)rmSync(path,{force:true});
+  throw error;
+ }finally{await rm(dir,{recursive:true,force:true}).catch(()=>{/* startup recovery */});}
+}
+/** Removes the files in `folder` that the trip no longer has. `kept` is asked after the folder was listed, and nothing
+ *  else runs until the rest is gone, so an upload that finished meanwhile counts. */
+export async function removeUnlinked(folder:string,kept:()=>Set<string>){
+ const names=await readdir(folder).catch(()=>[] as string[]),keep=kept();
+ for(const name of names)if(!keep.has(name.replace(/(-thumb)?\.jpg$/,'')))rmSync(join(folder,name),{force:true});
 }
 
 // Delete only the specific links this process installed. An interrupted write or a

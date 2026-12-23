@@ -5,10 +5,10 @@ import rateLimit from '@fastify/rate-limit';
 import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
 import type {ServerResponse} from 'node:http';
 import {join} from 'node:path';
-import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,samePicture} from './receipt-files.js';
+import {normalizePage,normalizePhoto,publishFiles,publishPages,removeUnlinked,recoverPages,retireSources,samePicture} from './receipt-files.js';
 import {openRoom,uploadRoom,LARGEST} from './rooms.js';
 import {checkShape} from './body-shape.js';
-import {mkdir,open,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {open,readFile,rm,stat} from 'node:fs/promises';
 import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip,TRIP_LIMIT} from './store.js';
@@ -270,8 +270,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
   const trip=config.store.mutate(user,id,command);
-  if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await prunePhotoFiles(id,trip);
-  if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
+  if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await pruneStored(id);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
  }));
  app.get('/api/v1/trips/:tripId/expenses/:expenseId/revisions',async request=>{
@@ -319,11 +318,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   }catch(error){await file.close();throw error;}
  };
  const photoFolder=(tripId:string)=>join(config.dataDir,'photos',tripId);
- /** Removes image files whose photo is no longer on the trip (after a stay was deleted). */
- const prunePhotoFiles=async(tripId:string,trip:Trip)=>{
-  const keep=new Set((trip.photos??[]).map(p=>p.id));
-  const files=await readdir(photoFolder(tripId)).catch(()=>[] as string[]);
-  await Promise.all(files.filter(f=>!keep.has(f.replace(/(-thumb)?\.jpg$/,''))).map(f=>rm(join(photoFolder(tripId),f),{force:true})));
+ /** Removes the stored photos and documents that are no longer on the trip, after something was deleted. */
+ const pruneStored=async(tripId:string)=>{
+  const kept=()=>{const row=config.store.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId),trip:Partial<Trip>=row?JSON.parse(String(row.data)):{};return new Set([...trip.photos??[],...trip.files??[]].map(entry=>entry.id));};
+  for(const folder of [photoFolder(tripId),fileFolder(tripId)])await removeUnlinked(folder,kept);
  };
  app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
@@ -334,10 +332,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');
   if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
   const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
-  const id=body.uploadId??randomUUID();await mkdir(photoFolder(tripId),{recursive:true});
-  await writeFile(join(photoFolder(tripId),`${id}.jpg`),image,{mode:0o600});await writeFile(join(photoFolder(tripId),`${id}-thumb.jpg`),thumb,{mode:0o600});
-  try{const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;}
-  catch(error){await prunePhotoFiles(tripId,config.store.getTrip(user,tripId));throw error;}
+  const id=body.uploadId??randomUUID();
+  return publishFiles(config.dataDir,tripId,photoFolder(tripId),{[`${id}.jpg`]:image,[`${id}-thumb.jpg`]:thumb},place=>{
+   // The same upload may have been sent twice at once.
+   if(!config.store.getTrip(user,tripId).photos?.some(p=>p.id===id))place();
+   const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;
+  });
  }));
  app.get('/api/v1/trips/:tripId/photos/:photoId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string},trip=config.store.getTrip(user,tripId);
@@ -347,7 +347,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.delete('/api/v1/trips/:tripId/photos/:photoId',async(request)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string};
-  const trip=config.store.removePhoto(user,tripId,photoId);await prunePhotoFiles(tripId,trip);
+  const trip=config.store.removePhoto(user,tripId,photoId);await pruneStored(tripId);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,tripId)};
  });
  // Documents on a stay (booking confirmations and the like). The type comes from the file's content, never its name.
@@ -360,11 +360,6 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!data.includes(0)){try{new TextDecoder('utf-8',{fatal:true}).decode(data);return 'text/plain; charset=utf-8';}catch{/* not text */}}
   return null;
  };
- const pruneFiles=async(tripId:string,trip:Trip)=>{
-  const keep=new Set((trip.files??[]).map(f=>f.id));
-  const names=await readdir(fileFolder(tripId)).catch(()=>[] as string[]);
-  await Promise.all(names.filter(n=>!keep.has(n)).map(n=>rm(join(fileFolder(tripId),n),{force:true})));
- };
  app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
@@ -373,9 +368,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
   const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
   const name=body.name.replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim().slice(0,120)||'file';
-  const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
-  try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
-  catch(error){await rm(join(fileFolder(tripId),id),{force:true});throw error;}
+  const id=randomUUID();
+  return publishFiles(config.dataDir,tripId,fileFolder(tripId),{[id]:data},place=>{
+   place();const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;
+  });
  }));
  app.get('/api/v1/trips/:tripId/files/:fileId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
@@ -386,7 +382,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.delete('/api/v1/trips/:tripId/files/:fileId',async(request)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
-  const trip=config.store.removeFile(user,tripId,fileId);await pruneFiles(tripId,trip);
+  const trip=config.store.removeFile(user,tripId,fileId);await pruneStored(tripId);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,tripId)};
  });
  app.delete('/api/v1/trips/:tripId',async(request)=>{
