@@ -15,7 +15,7 @@ class OfflineDb extends Dexie{
  /** refused: changes the server refused that have since left the outbox. A form may still be open on one of them. */
  snapshots!:Table<{id:string;view:TripView;refused?:string[]},string>;
  outbox!:Table<Pending,string>;
- photos!:Table<{id:string;tripId:string;file:File;more?:File[];error?:string;code?:string;params?:ErrorParams},string>;
+ photos!:Table<{id:string;tripId:string;file:File;more?:File[];/** It was sent at least once and no answer came, so the server may have it. */tried?:true;error?:string;code?:string;params?:ErrorParams},string>;
  receiptDrafts!:Table<ReceiptDraftRecord,ReceiptDraftKey>;
  constructor(readonly owner:string){super('splitfairy-user-'+owner);this.version(1).stores({snapshots:'id',outbox:'id,tripId,state'});this.version(2).stores({snapshots:'id',outbox:'id,tripId,state',photos:'id,tripId'});this.version(3).stores({snapshots:'id',outbox:'id,tripId,state,seq',photos:'id,tripId'});this.version(4).stores({receiptDrafts:'[tripId+receiptId+version],tripId'});}
 }
@@ -307,13 +307,15 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
    // Read again: it may have been discarded while an earlier one was sent.
    check();const photo=await db.photos.get(id);check();if(!photo||photo.error)continue;
    sending.add(id);
-   try{await api.receipt(tripId,photo.file,id,photo.more??[],db.owner);check();await db.photos.delete(id);tried.delete(id);}
+   // Before it leaves, because the app may be closed before the answer. A full device must not stop the upload.
+   try{if(!photo.tried)await db.photos.update(id,{tried:true}).catch(()=>{});check();await api.receipt(tripId,photo.file,id,photo.more??[],db.owner);check();await db.photos.delete(id);tried.delete(id);}
    // No photo may hold back the edits, whether the server refuses it or it does not get through this time.
    catch(error){
     const outcome=classifyFailure(error);if(outcome==='signed-out')throw error;
     check();
     if(outcome==='retry-later'){tried.set(id,Date.now());break;}
-    await db.photos.update(id,storedError(error));rejected(tripId,1);
+    // Refused at the first attempt: the server does not have it.
+    await db.photos.update(id,{...storedError(error),tried:photo.tried});rejected(tripId,1);
    }finally{sending.delete(id);}
   }
   check();for(const {id} of await pendingFor(tripId)){
