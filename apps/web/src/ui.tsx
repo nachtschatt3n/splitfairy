@@ -27,7 +27,7 @@ import {People} from './people.js';
 import {Packing} from './packing.js';
 import {RepaymentList,RepaymentSheet} from './money.js';
 import {Loading} from './recovery.js';
-import {builtBy,overlay} from './overlay.js';
+import {builtBy,overlay,touched} from './overlay.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import type {Command,Event,Expense,Payment,Person,Receipt,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 const blankTrip:Trip={id:'',name:'',start:'',end:'',version:0,archived:false,families:[],people:[],events:[],shopping:[],gear:[],transport:[],stays:[],legs:[],expenses:[],payments:[],receipts:[],activity:[]};
@@ -260,7 +260,9 @@ export function App(){
   if(!quiet){setBusy(true);setMessage('');}
   let sent=true;
   try{
-   if(trusted()){sent=await queue(id,command,shown.flatMap(item=>builtBy(item)??[]));await showLocal(id);}
+   if(trusted()){sent=await queue(id,command,shown.flatMap(item=>builtBy(item)??[]),
+     // Not for a form whose setting changed while it was open: that one names an older version, to be compared.
+     command.entity==='trip'&&command.expectedVersion===trip.version?touched(trip,command.value):undefined);await showLocal(id);}
    else{
     const next=await api.command(id,command);
     if(db!==localDb||selectedRef.current!==id)return false;

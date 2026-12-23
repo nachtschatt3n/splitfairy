@@ -446,6 +446,74 @@ test('trip settings saved without a change send nothing',async({page,world})=>{
  expect(state.sent).toEqual([]);
  expect(get()).toMatchObject({name:'Lake fortnight',version});
 });
+/** What the forms do offline: one save after the other, each on the screen the last one left. */
+async function offlineEdits(page:Page,world:World){
+ await world.offline();
+ const settings=async(change:(dialog:ReturnType<Page['getByRole']>)=>Promise<void>)=>{
+  await page.getByRole('button',{name:'Edit trip'}).click();
+  const dialog=page.getByRole('dialog');await change(dialog);await dialog.getByRole('button',{name:'Save trip'}).click();await expect(dialog).toHaveCount(0);
+ };
+ const rename=(name:string)=>settings(dialog=>dialog.getByLabel('Trip name').fill(name));
+ const family=async(name:string)=>{await page.getByRole('button',{name:'Add family',exact:true}).click();const dialog=page.getByRole('dialog');await dialog.getByLabel('Family name').fill(name);await dialog.getByRole('button',{name:'Add family'}).click();await expect(dialog).toHaveCount(0);};
+ return {settings,rename,family};
+}
+test('WEB-X-06 settings changed offline after other changes of one’s own are all saved',async({page,world})=>{
+ const {get,state,parked}=world,{settings,rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ await settings(dialog=>dialog.getByLabel('First day').fill('2026-04-30'));
+ await rename('Lake month');
+ // Uploads raise the version of the trip as well.
+ await page.evaluate(async({id,image})=>{const path='/apps/web/src/offline.ts',client=await import(path);await client.queuePhoto(id,new File([Uint8Array.from(atob(image),c=>c.charCodeAt(0))],'r.png',{type:'image/png'}));},{id:world.id,image:(await sharp({create:{width:40,height:40,channels:3,background:'white'}}).png().toBuffer()).toString('base64')});
+ await world.online();
+ await settled(page,world);
+ await expect(parked).toHaveCount(0);
+ expect(get()).toMatchObject({name:'Lake month',start:'2026-04-30',end:'2026-05-08'});
+ expect(get().families.map(f=>f.name)).toEqual(['Cedar','Elm','Birch']);expect(get().receipts).toHaveLength(1);
+ expect(state.sent.map(c=>c.value)).toEqual([expect.objectContaining({name:'Birch'}),{name:'Lake fortnight'},{start:'2026-04-30'},{name:'Lake month'}]);
+});
+test('WEB-X-06 a setting somebody else changed in between is compared and never overwritten',async({page,world})=>{
+ const {get,other,parked,outbox}=world,{settings,rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ await settings(dialog=>dialog.getByLabel('Last day').fill('2026-05-12'));
+ other('trip',{name:'Their name'},get().version);
+ await world.online();
+ await expect(parked).toHaveCount(2);
+ await expect(parked.first()).toContainText('clashed with a newer edit');
+ expect(get()).toMatchObject({name:'Their name',end:'2026-05-08'});expect(get().families.map(f=>f.name)).toContain('Birch');
+ expect((await outbox()).map(e=>e.state)).toEqual(['conflict','conflict']);
+});
+for(const moment of ['before','after'] as const)test(`WEB-X-06 a change made right ${moment} this device reads the settings is not lost`,async({page,world})=>{
+ const {get,other,parked}=world,{rename,family}=await offlineEdits(page,world);
+ await family('Birch');
+ await rename('Lake fortnight');
+ let reads=0;
+ await page.route(`**/api/v1/trips/${world.id}`,async route=>{
+  if(reads++)return route.fallback();
+  if(moment==='before'){other('trip',{name:'Their name'},get().version);return route.fallback();}
+  const role='organizer',trip=get();other('trip',{name:'Their name'},trip.version);
+  return route.fulfill({json:{trip,role,members:[]}});
+ });
+ await world.online();
+ await expect(parked).toHaveCount(1);
+ expect(get().name).toBe('Their name');
+});
+test('WEB-X-06 a new name whose answer was lost is saved once, and a later name of somebody else stays',async({page,world})=>{
+ const {get,other,state,parked}=world,{rename}=await offlineEdits(page,world);
+ await rename('Lake fortnight');
+ let lose=true;
+ await page.route(`**/api/v1/trips/${world.id}/commands`,async route=>{
+  if(!lose)return route.fallback();
+  lose=false;world.store.mutate(owner,world.id,route.request().postDataJSON());other('trip',{name:'Their name'},get().version);
+  await route.abort('connectionreset');
+ });
+ await world.online();
+ // The first attempt was saved without an answer, so the same change goes out once more.
+ await expect.poll(()=>state.sent.length).toBe(1);
+ await settled(page,world);await expect(parked).toHaveCount(0);
+ expect(get().name).toBe('Their name');expect(state.sent).toHaveLength(1);
+});
 test('dates that no longer fit the other person’s are not sent',async({page,world})=>{
  const {state}=world,{dialog,arrive,save}=await openSettings(page,world,{start:'2026-05-06'});
  await dialog.getByLabel('Last day').fill('2026-05-04');

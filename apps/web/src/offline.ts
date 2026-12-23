@@ -1,7 +1,7 @@
 import Dexie,{type Table} from 'dexie';
 import type {Command,TripView} from '../../../packages/domain/src/model.js';
 import {api,ApiError,bindAccount} from './api.js';
-import {overlay} from './overlay.js';
+import {overlay,touched} from './overlay.js';
 import {LocalError,notKept,storedError} from './i18n/errors.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import {relink} from './restored.js';
@@ -10,7 +10,7 @@ import type {ReceiptReviewState} from './receipt-draft.js';
 type ReceiptDraftKey=[tripId:string,receiptId:string,version:number];
 type ReceiptDraftRecord={tripId:string;receiptId:string;version:number;state:ReceiptReviewState};
 /** conflict: someone changed the item first, or this change builds on a refused one. It needs a comparison. rejected: the server refused the change (e.g. it depends on a change that was itself refused). */
-export type Pending={id:string;tripId:string;command:Command;state:'pending'|'conflict'|'rejected';/** English, with the code and values to show it in another language (errorText). */error?:string;code?:string;params?:ErrorParams;seq?:number};
+export type Pending={id:string;tripId:string;command:Command;state:'pending'|'conflict'|'rejected';/** English, with the code and values to show it in another language (errorText). */error?:string;code?:string;params?:ErrorParams;seq?:number;/** A change of trip settings: what they were on the screen it was made on (`touched`). */base?:string};
 class OfflineDb extends Dexie{
  /** refused: changes the server refused that have since left the outbox. A form may still be open on one of them. */
  snapshots!:Table<{id:string;view:TripView;refused?:string[]},string>;
@@ -126,9 +126,9 @@ const BUILDS_ON=storedError(new LocalError('BUILDS_ON_REFUSED'));
 /**
  * Adds a change to the outbox. `sources` are the queued changes it was made on top of. If one of them was
  * refused, its version number may by now be someone else's edit, so the change waits for review instead
- * of being sent. Returns whether it will be sent.
+ * of being sent. `base` goes with a change of trip settings (see `expected`). Returns whether it will be sent.
  */
-export async function queue(tripId:string,command:Command,sources:string[]=[]):Promise<boolean>{
+export async function queue(tripId:string,command:Command,sources:string[]=[],base?:string):Promise<boolean>{
  if(!trusted())throw new LocalError('OFFLINE_PERSONAL_ONLY');
  const db=localDb;
  return db.transaction('rw',db.outbox,db.snapshots,async()=>{
@@ -145,7 +145,7 @@ export async function queue(tripId:string,command:Command,sources:string[]=[]):P
   const retired=sources.length?(await db.snapshots.get(tripId))?.refused??[]:[];
   // A source that is no longer queued and was not refused has been saved, so its version is the server's.
   const parked=(await db.outbox.bulkGet(sources)).some((source,i)=>source?source.state!=='pending':retired.includes(sources[i]));
-  await db.outbox.add({id:command.mutationId,tripId,command,seq,...(parked?{state:'conflict',...BUILDS_ON}:{state:'pending'})});
+  await db.outbox.add({id:command.mutationId,tripId,command,seq,...(base===undefined?{}:{base}),...(parked?{state:'conflict',...BUILDS_ON}:{state:'pending'})});
   return !parked;
  }).catch(orNotKept);
 }
@@ -180,7 +180,7 @@ export const discardRefused=(id:string)=>settleRefused(id,false,retire);
  */
 export const replaceRefused=(id:string,command:Command)=>settleRefused(id,true,async(db,entry)=>{
  const mutationId=crypto.randomUUID();
- await db.outbox.add({...entry,id:mutationId,state:'pending',...NO_ERROR,command:{...command,mutationId}});
+ await db.outbox.add({...entry,id:mutationId,state:'pending',base:undefined,...NO_ERROR,command:{...command,mutationId}});
  await retire(db,entry);
  const {entity,action}=command,from=(entry.command.value as {id?:string}|null)?.id,to=(command.value as {id?:string}|null)?.id;
  if(action!=='save'||!from||!to||from===to)return;
@@ -229,6 +229,18 @@ export function syncTrip(tripId:string):Promise<TripView>{
  });
  const work=replay(tripId,db).finally(()=>{if(running.get(tripId)===work)running.delete(tripId);});running.set(tripId,work);return work;
 }
+/**
+ * The version a queued change is sent against. Every change and every upload raises the version of the trip, so after another
+ * one from this device the version a settings change was made on is out of date. Its settings are therefore looked up first:
+ * if they are still what the user saw, nobody else has changed them and it goes out against the version just read. If not, it
+ * keeps its own version, so it is refused and compared. The server takes only its exact current version, so a change that
+ * somebody makes after that reading is refused too and never overwritten.
+ */
+async function expected({tripId,command,base}:Pending,check:()=>void):Promise<Command>{
+ if(command.entity!=='trip'||base===undefined)return command;
+ const latest=await api.trip(tripId);check();await saveTrip(latest);check();
+ return touched(latest.trip,command.value)===base?{...command,expectedVersion:latest.trip.version}:command;
+}
 async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
  const check=()=>{if(db!==localDb||!trusted())throw new SessionExpired();};
  try{
@@ -252,7 +264,7 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
   check();for(const {id} of await pendingFor(tripId)){
    // Read again: an earlier refusal may have parked this one, or another tab may have handled it.
    check();const entry=await db.outbox.get(id);check();if(entry?.state!=='pending')continue;
-   try{const view=await api.command(tripId,entry.command,db.owner);check();await saveTrip(view);await db.outbox.delete(entry.id);}
+   try{const view=await api.command(tripId,await expected(entry,check),db.owner);check();await saveTrip(view);await db.outbox.delete(entry.id);}
    catch(error){
     const outcome=classifyFailure(error);
     if(outcome==='conflict'||outcome==='rejected'){

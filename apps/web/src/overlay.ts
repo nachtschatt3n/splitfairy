@@ -17,6 +17,19 @@ function answer(next:Trip,{mutationId,value,pair}:Command){
  store(other,{status:'void'});
  if(pair.answer==='merge')store(kept,{notes:(value as Partial<Expense>).notes??kept.notes,receiptIds:[...new Set([...kept.receiptIds,...other.receiptIds])]});
 }
+/**
+ * The settings a change of the trip touches, as the trip has them now. The trip is one record with one version, which every
+ * change raises, also this device's own. Comparing these instead tells whether anybody changed the same settings.
+ */
+export function touched(trip:Trip,change:unknown):string{
+ const {rates,reminders,...rest}=(change??{}) as Record<string,unknown>,now=trip as unknown as Record<string,unknown>;
+ return JSON.stringify([
+  // As the server stores a name.
+  Object.keys(rest).sort().map(key=>[key,key==='name'?trip.name.trim().slice(0,160):now[key]??null]),
+  Object.keys(rates??{}).sort().map(currency=>[currency,(trip.rates as Record<string,number>|undefined)?.[currency]??null]),
+  reminders===undefined?null:!trip.remindersOff,
+ ]);
+}
 export function overlay(trip:Trip,commands:Command[]):Trip{
  const next:Trip=structuredClone(trip);
  const changes=commands.flatMap((cmd):Command[]=>{
@@ -29,8 +42,8 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
  for(const command of changes){
   if(command.entity==='trip'){
    if(command.action!=='save')continue;
-   const {rates,...settings}=command.value as Partial<Trip>;
-   Object.assign(next,settings);sources.set(next,command.mutationId);
+   const {rates,reminders,...settings}=command.value as Partial<Trip>&{reminders?:boolean};
+   Object.assign(next,settings);if(typeof reminders==='boolean')next.remindersOff=!reminders;sources.set(next,command.mutationId);
    // As on the server: only the rates sent change, and null removes one.
    if(rates)next.rates=Object.fromEntries(Object.entries({...next.rates,...rates}).filter(([,value])=>value!==null));
    continue;
