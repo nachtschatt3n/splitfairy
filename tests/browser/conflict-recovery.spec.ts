@@ -909,6 +909,77 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(get().shopping).toHaveLength(1);
 });
 
+/** A receipt photo that waits on this device, the way the scan dialog leaves it. */
+const picture=async()=>(await sharp({create:{width:40,height:40,channels:3,background:'white'}}).png().toBuffer()).toString('base64');
+async function queuePhoto(page:Page,world:World){
+ await page.evaluate(async({id,image})=>{const path='/apps/web/src/offline.ts',client=await import(path);await client.queuePhoto(id,new File([Uint8Array.from(atob(image),c=>c.charCodeAt(0))],'r.png',{type:'image/png'}));},{id:world.id,image:await picture()});
+}
+const eggs={id:'eggs',text:'Eggs',eventId:null,buyerId:null,done:false,boughtBy:null,version:0};
+for(const failure of ['a gateway error','no answer'] as const)test(`WEB-X-04 a photo that keeps failing with ${failure} holds back neither the edits nor the other photos, and can be discarded`,async({page,world})=>{
+ const {get,outbox,state}=world,waiting=page.locator('.conflict');
+ await world.offline();
+ await queuePhoto(page,world);await queuePhoto(page,world);await world.queue('shopping',eggs,0);
+ // One photo never gets through; the other is fine.
+ let bad:string|undefined;const tried:string[]=[];
+ await page.route(`**/api/v1/trips/${world.id}/receipts`,async route=>{
+  const {uploadId}=route.request().postDataJSON();bad??=uploadId;tried.push(uploadId);
+  if(uploadId!==bad)return route.fallback();
+  return failure==='no answer'?route.abort('connectionreset'):route.fulfill({status:502,contentType:'text/html',body:'Bad gateway'});
+ });
+ await world.online();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Eggs']);
+ await expect.poll(()=>outbox()).toEqual([]);
+ // The server answers, so this is not "Offline", and it is not finished either.
+ await expect(page.locator('.sync-indicator')).toContainText('2 pending');
+ await world.online();
+ await expect.poll(()=>get().receipts.length).toBe(1);
+ await expect(page.locator('.sync-indicator')).toContainText('1 pending');
+ expect(tried.filter(id=>id!==bad)).toHaveLength(1);expect(state.uploads).toHaveLength(1);
+ await expect(waiting).toHaveCount(1);await expect(waiting).toContainText('Receipt waiting to be sent');
+ const kept=answer(page,false);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect.poll(()=>kept.length).toBe(1);expect(kept[0]).toBe('Discard this receipt? Its photo is deleted from this device and will not be sent.');
+ await expect(waiting).toHaveCount(1);
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(waiting).toHaveCount(0);await expect(page.getByText('All synced')).toBeVisible();
+ expect(get().receipts).toHaveLength(1);
+});
+test('WEB-X-04 a stored photo this browser can no longer read is refused with the reason',async({page,world})=>{
+ const {get,state}=world,waiting=page.locator('.conflict');
+ await world.offline();await queuePhoto(page,world);await world.queue('shopping',eggs,0);
+ await page.evaluate(()=>{FileReader.prototype.readAsDataURL=function(){Object.defineProperty(this,'error',{value:new DOMException('gone','NotReadableError')});setTimeout(()=>this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>));};});
+ await world.online();
+ await expect.poll(()=>get().shopping.map(s=>s.text)).toEqual(['Eggs']);
+ await expect(waiting).toContainText('Receipt upload failed');await expect(waiting).toContainText('This file can no longer be read on this device.');
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.getByText('All synced')).toBeVisible();expect(state.uploads).toEqual([]);
+});
+test('WEB-X-04 a photo that is on its way cannot be discarded',async({page,world})=>{
+ const {get}=world,waiting=page.locator('.conflict'),gate=Promise.withResolvers<void>();let arrived=false;
+ await world.offline();await queuePhoto(page,world);await redraw(page);await expect(waiting).toHaveCount(1);
+ await page.route(`**/api/v1/trips/${world.id}/receipts`,async route=>{arrived=true;await gate.promise;return route.fallback();});
+ await world.online();await expect.poll(()=>arrived).toBe(true);
+ answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.locator('.toast')).toContainText('This photo is being sent right now.');
+ gate.resolve();
+ await expect(page.getByText('All synced')).toBeVisible();expect(get().receipts).toHaveLength(1);
+});
+for(const change of ['archived the trip','made this person a viewer'] as const)test(`WEB-X-05 with a photo waiting, everything can be discarded after someone ${change}`,async({page,world})=>{
+ const {get,outbox,state,parked}=world,archived=change==='archived the trip';
+ await world.offline();await queuePhoto(page,world);const id=await world.queue('shopping',eggs,0);
+ if(archived)world.other('trip',{archived:true},get().version);else world.store.setRole(friend,world.id,owner.email,'viewer');
+ await world.online();
+ await expect(parked).toHaveCount(2);
+ expect(await outbox()).toMatchObject([{id,state:'rejected',code:archived?'TRIP_ARCHIVED':'TRIP_READ_ONLY'}]);
+ await expect(parked.first()).toContainText('Receipt upload failed');await expect(parked.first()).toContainText(archived?'Trip is archived':'This trip is read-only.');
+ expect(state.sent).toEqual([]);expect(state.uploads).toEqual([]);
+ const asked=answer(page,true);await parked.last().getByRole('button',{name:'Discard my local change'}).click();
+ await expect(parked).toHaveCount(1);expect(asked).toHaveLength(1);
+ answer(page,true);await parked.getByRole('button',{name:'Discard photo'}).click();
+ await expect(page.getByText('All synced')).toBeVisible();
+ await page.getByRole('button',{name:'Open your account'}).click();
+ const toggle=page.getByRole('checkbox',{name:/Allow offline access/});await toggle.click();await expect(toggle).not.toBeChecked();
+ expect(get().shopping).toEqual([]);expect(get().receipts).toEqual([]);
+});
 test('refused changes are explained in German and fit a small phone',async({page,world})=>{
  await world.offline();await page.setViewportSize({width:375,height:812});
  await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});

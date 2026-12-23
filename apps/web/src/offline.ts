@@ -3,7 +3,7 @@ import type {Command,TripView} from '../../../packages/domain/src/model.js';
 import {api,ApiError,bindAccount} from './api.js';
 import {overlay,touched} from './overlay.js';
 import {LocalError,notKept,storedError} from './i18n/errors.js';
-import type {ErrorParams} from '../../../packages/domain/src/errors.js';
+import {ERRORS,type ErrorParams} from '../../../packages/domain/src/errors.js';
 import {relink} from './restored.js';
 import type {ReceiptReviewState} from './receipt-draft.js';
 
@@ -76,6 +76,8 @@ export function replayOrder<T extends {seq?:number}>(entries:T[]):T[]{return [..
 const orNotKept=(error:unknown):never=>{throw notKept(error);};
 /** Decide what a failed replay means for the queue: keep for later, park for review, or stop because the session ended. */
 export function classifyFailure(error:unknown):'retry-later'|'conflict'|'rejected'|'signed-out'{
+ // The photo itself is the trouble, so it can never be sent.
+ if(error instanceof LocalError&&error.code==='FILE_UNREADABLE')return 'rejected';
  if(!(error instanceof ApiError))return 'retry-later';
  if(error.status===401)return 'signed-out';
  if(error.status===409)return 'conflict';
@@ -213,6 +215,14 @@ export function buildingOn(refused:Pending,queued:Pending[]):Pending[]{
   return true;
  });
 }
+/** The photo that is on its way, and when each was last tried, so that one that keeps failing goes behind the others. */
+const sending=new Set<string>(),tried=new Map<string,number>();
+export async function discardPhoto(id:string){
+ const db=localDb;if(!trusted())throw new SessionExpired();
+ // Once it has left, deleting it here would not take it back.
+ if(sending.has(id))throw new LocalError('UPLOAD_RUNNING');
+ await db.photos.delete(id);
+}
 export async function photoCount(tripId:string){if(!trusted())return 0;return localDb.photos.where('tripId').equals(tripId).count();}
 const running=new Map<string,Promise<TripView>>();
 /** Replays queued photos and edits, then returns the server state with anything still unsynced laid over it. */
@@ -241,10 +251,17 @@ async function expected({tripId,command,base}:Pending,check:()=>void):Promise<Co
  const latest=await api.trip(tripId);check();await saveTrip(latest);check();
  return touched(latest.trip,command.value)===base?{...command,expectedVersion:latest.trip.version}:command;
 }
+/** Nothing of this trip can be sent any more, so it all waits for review, where it can be read and discarded. */
+async function parkAll(tripId:string,db:OfflineDb,reason:ReturnType<typeof storedError>){
+ await db.transaction('rw',db.outbox,db.photos,async()=>{
+  await db.outbox.where('tripId').equals(tripId).filter(e=>e.state==='pending').modify({state:'rejected',...reason});
+  const photos=await db.photos.where('tripId').equals(tripId).filter(p=>!p.error).modify(reason);rejectedPhotos+=photos;
+ });
+}
 async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
  const check=()=>{if(db!==localDb||!trusted())throw new SessionExpired();};
  try{
-  const photos=await db.photos.where('tripId').equals(tripId).toArray();
+  const photos=(await db.photos.where('tripId').equals(tripId).toArray()).sort((a,b)=>(tried.get(a.id)??0)-(tried.get(b.id)??0));
   if(photos.length||(!await db.snapshots.get(tripId)&&await db.outbox.where('tripId').equals(tripId).count())){
    check();
    // Only the authoritative trip read distinguishes revocation from a refused edit.
@@ -253,13 +270,23 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
    if(permitted.role==='viewer'||permitted.trip.archived&&!(await pendingFor(tripId)).some(e=>e.command.entity==='trip')){
     await saveTrip(permitted);
     check();
+    await parkAll(tripId,db,permitted.role==='viewer'?storedError(new LocalError('TRIP_READ_ONLY')):{error:ERRORS.TRIP_ARCHIVED,code:'TRIP_ARCHIVED'});
+    check();
     return permitted;
    }
   }
-  for(const photo of photos){check();if(photo.error)continue;
-   try{await api.receipt(tripId,photo.file,photo.id,photo.more??[],db.owner);check();await db.photos.delete(photo.id);}
-   // A photo the server refuses (unreadable, too large) must not hold back every later edit.
-   catch(error){if(!['conflict','rejected'].includes(classifyFailure(error)))throw error;check();await db.photos.update(photo.id,storedError(error));rejectedPhotos++;}
+  for(const {id} of photos){
+   // Read again: it may have been discarded while an earlier one was sent.
+   check();const photo=await db.photos.get(id);check();if(!photo||photo.error)continue;
+   sending.add(id);
+   try{await api.receipt(tripId,photo.file,id,photo.more??[],db.owner);check();await db.photos.delete(id);tried.delete(id);}
+   // No photo may hold back the edits, whether the server refuses it or it does not get through this time.
+   catch(error){
+    const outcome=classifyFailure(error);if(outcome==='signed-out')throw error;
+    check();
+    if(outcome==='retry-later'){tried.set(id,Date.now());break;}
+    await db.photos.update(id,storedError(error));rejectedPhotos++;
+   }finally{sending.delete(id);}
   }
   check();for(const {id} of await pendingFor(tripId)){
    // Read again: an earlier refusal may have parked this one, or another tab may have handled it.

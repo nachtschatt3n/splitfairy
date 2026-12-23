@@ -15,6 +15,8 @@ export const LOCAL_ERRORS={
  UPLOAD_SHARED_DEVICE:'Reconnect to upload on a shared device.',
  ALREADY_HANDLED:'Already handled. Refresh to see the latest change.',
  TRIP_READ_ONLY:'This trip is read-only.',
+ FILE_UNREADABLE:'This file can no longer be read on this device. Please choose it again.',
+ UPLOAD_RUNNING:'This photo is being sent right now. Try again in a moment.',
  COMPARE_FIRST:'This item changed. Compare it with the server first.',
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
  /** Instead of what a server that does not know these answers says about them (see `answerError`). */
@@ -41,6 +43,8 @@ const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  UPLOAD_SHARED_DEVICE:'Auf einem geteilten Gerät brauchst du zum Hochladen eine Verbindung.',
  ALREADY_HANDLED:'Schon erledigt. Lade neu, um den aktuellen Stand zu sehen.',
  TRIP_READ_ONLY:'Diese Reise kannst du nur ansehen.',
+ FILE_UNREADABLE:'Diese Datei kann auf diesem Gerät nicht mehr gelesen werden. Bitte wähle sie noch einmal aus.',
+ UPLOAD_RUNNING:'Dieses Foto wird gerade gesendet. Versuch es gleich noch einmal.',
  COMPARE_FIRST:'Dieser Eintrag wurde geändert. Vergleiche ihn zuerst mit dem Stand auf dem Server.',
  SYNC_BEFORE_DISABLING:'Synchronisiere erst alle Änderungen, bevor du den Offline-Zugriff ausschaltest.',
  ANSWER_NOT_TAKEN:'Der Server kann diese Antwort gerade nicht annehmen. Bitte versuch es später noch einmal.',

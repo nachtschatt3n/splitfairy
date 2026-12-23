@@ -1,7 +1,7 @@
 import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import type {Language} from '../../../packages/domain/src/language.js';
-import {LOCAL_ERRORS,unreachable} from './i18n/errors.js';
+import {LOCAL_ERRORS,LocalError,unreachable} from './i18n/errors.js';
 import type {WiseLink,WiseLinkInput} from '../../../packages/domain/src/wise.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
@@ -27,7 +27,7 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
  }
  return result as T;
 }
-const base64=(file:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
+const base64=(file:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new LocalError('FILE_UNREADABLE'));reader.readAsDataURL(file);});
 /** Where a place photo is served; thumbnails are 480×360. */
 /** Download link for a stay document (served as an attachment). */
 export const fileUrl=(tripId:string,fileId:string)=>`/api/v1/trips/${tripId}/files/${fileId}`;
@@ -70,6 +70,6 @@ export const api={
  photo:async(id:string,target:{stayId?:string;eventId?:string},file:File,uploadId:string)=>request<Photo>(`/trips/${id}/photos`,{method:'POST',body:JSON.stringify({image:await base64(file),...target,uploadId})},90_000),
  deletePhoto:(id:string,photoId:string)=>request<TripView>(`/trips/${id}/photos/${photoId}`,{method:'DELETE'}),
  /** One receipt; further photos of the same long receipt go in `more`, top to bottom. */
- receipt:async(id:string,file:File,uploadId?:string,more:File[]=[],owner=account)=>{const encode=(f:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f);});const image=await encode(file),rest=[];for(const f of more)rest.push(await encode(f));return request<{id:string}>(`/trips/${id}/receipts`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify({image,uploadId,...(rest.length?{more:rest}:{})})},180_000);},
+ receipt:async(id:string,file:File,uploadId?:string,more:File[]=[],owner=account)=>{const image=await base64(file),rest=[];for(const f of more)rest.push(await base64(f));return request<{id:string}>(`/trips/${id}/receipts`,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify({image,uploadId,...(rest.length?{more:rest}:{})})},180_000);},
  mergeReceipts:(id:string,ids:string[])=>request<TripView>(`/trips/${id}/receipts/merge`,{method:'POST',body:JSON.stringify({ids})},60_000),
 };
