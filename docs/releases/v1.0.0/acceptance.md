@@ -2,7 +2,10 @@
 
 | Criterion | Status on 23 December 2026 |
 |---|---|
-| Production observed for 24 hours on v0.24.0 | Running since 22 December, 19:50 Berlin |
+| Production observed for 24 hours | Starts again with [v0.24.1](../v0.24.1/plan.md) |
+| Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found faults, fixed in v0.24.1 |
+| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Open |
+| The tested image is the one that runs | Open for this release. Shown for each release since v0.20.0 by comparing digests |
 | Recovery from an off-volume backup under 24 hours old, within one hour | Met |
 | Alert on a missing and on a failed backup | Met by rule tests and a delivery test. No real failure has gone through it |
 | Rollback | Met in tests and with real builds. **Not exercised in production** |
@@ -19,11 +22,11 @@
 
 ## Waived by the operator
 
-Decided on 22 December 2026. A waived item was **not met**. It is listed so that nobody reads it as passed.
+Decided on 22 December 2026. For the devices the operator said that their own checks are enough; reading that as a waiver is ours. They were told and can object. A waived item was **not met**. It is listed so that nobody reads it as passed.
 
 | Criterion | What was done instead | Not shown |
 |---|---|---|
 | A German reader outside the project | The operator read the German app on their own phone and accepted it. | How it reads to someone who does not know the app. |
-| The physical device matrix | The operator used one phone. A photo of a real receipt was read and posted on v0.22.0. | Two physical devices: an offline change that reaches a second phone, and conflicting edits. Automated browser tests with two people cover both. |
+| The physical device matrix | The operator used one phone. A photo of a real receipt was read and posted on v0.22.0. | Two physical devices: an offline change that reaches a second phone, and conflicting edits. An iPhone beside an Android phone, account isolation and invitations between them. Restarting the installed app, an update between two real builds, keyboard behaviour and offline use on a phone. Automated browser tests cover most of this on emulated devices. |
 
 Use the [test gates](../../testing/strategy.md) and [shared evidence](../integration.md).

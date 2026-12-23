@@ -2,9 +2,9 @@
 
 Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized disclosures, silent financial changes, lost acknowledged saves, false settlement, missing reviews or an unverified restore. Retain unresolved work through migration.
 
-## Next: v1.0.0
+## Next: v0.24.1, then v1.0.0
 
-Integrated acceptance, the backup alert and 24 hours of production observation. See the [plan](../releases/v1.0.0/plan.md).
+Fixes from the review of the whole app (H19), see the [plan](../releases/v0.24.1/plan.md). Then integrated acceptance, the backup alert and 24 hours of production observation. See its [plan](../releases/v1.0.0/plan.md).
 
 ## Open, not code
 

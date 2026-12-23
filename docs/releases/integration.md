@@ -1,5 +1,7 @@
 # Trip readiness integration
 
+**Kept as history.** This describes the joined branch of mid-December 2026. Later results, including the recovery, the alert and the deployments, are in the [release register](README.md) and the records it links.
+
 Work started on delivery/trip-ready at baf4b8f. Code from several milestones is present on the same local branch. None is promoted. The [release register](README.md) tracks independent evidence by version.
 
 ## Local verification
