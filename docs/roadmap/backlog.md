@@ -19,7 +19,7 @@ Windows and tabs opened in quick succession (H22), see the [plan](../releases/v0
 |---|---|---|
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
 | L02–06 | [German](../releases/v0.21.0/plan.md) shipped in v0.21.0. Open: the pictures of the sign-in tour still show the English app, and no native speaker outside the project has read the texts. The operator [waived that](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for v1.0.0. | Unscheduled |
-| H20 | Require `OLLAMA_URL`. Without it the server uses a built-in private address, and receipt photos would go to whatever answers there. | Next code release |
+| H20 | Require `OLLAMA_URL`. Without it the server uses a built-in private address, and receipt photos would go to whatever answers there. Two scripts for testing the model contain the same address. | Next code release |
 | H21 | A `SECURITY.md` with a private way to report a vulnerability. Needs the operator to choose the way. | Needs a decision |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
