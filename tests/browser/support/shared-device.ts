@@ -7,6 +7,7 @@ import {test as base,type Page} from '@playwright/test';
 import {createApp} from '../../../apps/server/src/app.js';
 import {Store} from '../../../apps/server/src/store.js';
 import type {Command} from '../../../packages/domain/src/model.js';
+import {settled} from './settled.js';
 
 export const owner={id:'owner',name:'Owner',email:'owner@example.invalid',admin:true};
 export const friend={id:'friend',name:'Friend',email:'friend@example.invalid',admin:false};
@@ -55,7 +56,7 @@ async function setup(page:Page,dataDir:string){
   if(command&&state.delay)await new Promise(done=>setTimeout(done,state.delay));
   await route.fulfill({status:reply.statusCode,contentType:reply.headers['content-type'] as string,body:reply.rawPayload});
  });
- return {id,state,other,app,store,get:()=>store.getTrip(owner,id),open:(section:string)=>page.goto(`/trips/${id}/${section}`)};
+ return {id,state,other,app,store,get:()=>store.getTrip(owner,id),open:async(section:string)=>{await settled(page);await page.goto(`/trips/${id}/${section}`);}};
 }
 export type World=Awaited<ReturnType<typeof setup>>;
 export const test=base.extend<{world:World}>({world:async({page},use)=>{

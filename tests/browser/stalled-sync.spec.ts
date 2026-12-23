@@ -318,9 +318,9 @@ test('WEB-X-03 a change refused in a trip that is not open is marked, and holds 
  await toList(page);await card(page,'City days').click();await expect(here(page,'City days')).toBeVisible();
  world.store.setRole(friend,world.ids['Lake week'],owner.email,'viewer');
  await world.online();
- await expect(sync(page)).toContainText('1 pending in other trips');
+ await expect(sync(page)).toContainText('1 to review in other trips');
  expect(world.families('Ski trip')).toEqual(['Elm']);expect(world.families('Lake week')).toEqual([]);
- await page.getByRole('button',{name:'People & settings'}).click();await expect(page.getByRole('heading',{name:'1 change waiting in your other trips'})).toBeVisible();
+ await page.getByRole('button',{name:'People & settings'}).click();await expect(page.getByRole('heading',{name:'1 change to review in your other trips'})).toBeVisible();
  await toList(page);await expect(card(page,'Lake week')).toContainText('1 change to review in People');
  await page.setViewportSize({width:320,height:640});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);

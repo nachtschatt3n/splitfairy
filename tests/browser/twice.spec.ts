@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {expect,test as base,type Page} from '@playwright/test';
 import {createApp} from '../../apps/server/src/app.js';
 import {Store} from '../../apps/server/src/store.js';
+import {settled} from './support/settled.js';
 import type {Command,Expense,Role,Trip} from '../../packages/domain/src/model.js';
 import {expense,scanned,sent} from '../support/currency-trip.js';
 
@@ -52,7 +53,7 @@ async function setup(page:Page,dataDir:string,{role,trusted}:Setup){
  const signal=(name:'online'|'offline')=>page.evaluate(event=>{window.dispatchEvent(new Event(event));},name);
  return {app,store,id,state,other,own,get,find,write,
   scan:(...ids:string[])=>write(trip=>{trip.receipts.push(...ids.map(id=>scanned({id,merchant:'Trattoria',total:8740,items:[{label:'Pizza',amount:8740}],authorId:me.id}) as unknown as Trip['receipts'][number]));}),
-  open:async(tab='spend')=>{await page.goto(`/trips/${id}/${tab}`);await expect(page.locator('.page-heading')).toBeVisible();},
+  open:async(tab='spend')=>{await settled(page);await page.goto(`/trips/${id}/${tab}`);await expect(page.locator('.page-heading')).toBeVisible();},
   offline:async()=>{state.offline=true;await signal('offline');await expect(page.locator('.sync-indicator.offline')).toHaveCount(1);},
   online:async()=>{state.offline=false;await signal('online');await expect(page.locator('.sync-indicator.offline')).toHaveCount(0);},
   /** The app asks again, as it does when the server says that something changed. */
@@ -103,7 +104,7 @@ test.describe('before saving',()=>{
   await expect(form).toHaveCount(0);
   await expect.poll(()=>world.get().expenses.length).toBe(2);
   expect(world.state.sent).toMatchObject([{action:'save',value:{title:'Pizza'},notDuplicateOf:[{id:'dinner',date:'2026-03-03',total:8740}]}]);
-  await page.reload();await expect(page.getByRole('button',{name:'Open Pizza'})).toBeVisible();
+  await settled(page);await page.reload();await expect(page.getByRole('button',{name:'Open Pizza'})).toBeVisible();
   await expect(card(page)).toHaveCount(0);
  });
  test('the answers check the form as saving does',async({page,world})=>{
@@ -234,7 +235,7 @@ test.describe('without a connection',()=>{
   await sheet(page).getByRole('button',{name:'One payment: keep only the left one'}).click();
   await sheet(page).getByRole('button',{name:'Void “Pizzeria”'}).click();
   await expect(card(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Show voided expenses (1)'})).toBeVisible();
-  await page.reload();await expect(page.getByRole('button',{name:'Show voided expenses (1)'})).toBeVisible();await expect(card(page)).toHaveCount(0);
+  await settled(page);await page.reload();await expect(page.getByRole('button',{name:'Show voided expenses (1)'})).toBeVisible();await expect(card(page)).toHaveCount(0);
   expect(world.state.sent).toEqual([]);
   await world.online();
   await expect.poll(()=>statuses(world).map(([,status])=>status)).toEqual(['posted','void']);
@@ -243,7 +244,7 @@ test.describe('without a connection',()=>{
  });
  test('a pair on a device that was started offline can be answered by whoever entered one of them',async({page,world})=>{
   world.other('expense',cost('dinner','Dinner'));world.own(cost('mine','Pizzeria'));
-  await world.open();await expect(card(page)).toBeVisible();await world.offline();await page.reload();
+  await world.open();await expect(card(page)).toBeVisible();await world.offline();await settled(page);await page.reload();
   await card(page).getByRole('button').click();
   await expect(sheet(page).getByRole('row',{name:/Entered by/})).toHaveText(/Someone else.*You/s);
   await sheet(page).getByRole('button',{name:'Two payments: keep both'}).click();await expect(card(page)).toHaveCount(0);
@@ -293,7 +294,7 @@ test.describe('without a connection',()=>{
   archive(true);await world.online();await expect(card(page)).toHaveCount(0);
   await world.open('people');const refused=page.locator('.conflict');
   await expect(refused).toContainText('This trip is archived');await expect(refused.getByRole('button',{name:'Retry unchanged'})).toHaveCount(0);
-  archive(false);await page.reload();
+  archive(false);await settled(page);await page.reload();
   await refused.getByRole('button',{name:'Retry unchanged'}).click();await expect(refused).toHaveCount(0);
   await expect.poll(()=>world.get().notDuplicates?.length).toBe(1);
   expect(new Set(world.answers().map(c=>c.mutationId)).size).toBe(1);
@@ -422,8 +423,8 @@ test.describe('who is asked',()=>{
    for(const id of ['a','b'])world.other('expense',cost(id,`Dinner ${id}`));
    await world.open();await expect(page.getByRole('button',{name:'Open Dinner a'})).toBeVisible();await expect(card(page)).toHaveCount(0);
    await world.open('today');await expect(page.getByText(/look alike/)).toHaveCount(0);
-   world.store.db.prepare("UPDATE memberships SET role='organizer'").run();await page.reload();await expect(page.getByText(/look alike/)).toBeVisible();
-   world.write(trip=>{trip.archived=true;});await page.reload();await expect(page.getByText(/This trip is archived/)).toBeVisible();await expect(page.getByText(/look alike/)).toHaveCount(0);
+   world.store.db.prepare("UPDATE memberships SET role='organizer'").run();await settled(page);await page.reload();await expect(page.getByText(/look alike/)).toBeVisible();
+   world.write(trip=>{trip.archived=true;});await settled(page);await page.reload();await expect(page.getByText(/This trip is archived/)).toBeVisible();await expect(page.getByText(/look alike/)).toHaveCount(0);
   });
  });
 });

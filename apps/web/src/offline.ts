@@ -15,7 +15,7 @@ class OfflineDb extends Dexie{
  /** refused: changes the server refused that have since left the outbox. A form may still be open on one of them. */
  snapshots!:Table<{id:string;view:TripView;refused?:string[]},string>;
  outbox!:Table<Pending,string>;
- photos!:Table<{id:string;tripId:string;file:File;more?:File[];/** It was sent at least once and no answer came, so the server may have it. */tried?:true;error?:string;code?:string;params?:ErrorParams},string>;
+ photos!:Table<{id:string;tripId:string;file:File;more?:File[];/** Whether it may have reached the server without an answer. Missing on photos queued before v0.24.1, where nobody knows. */tried?:boolean;/** Why the server did not take it this time. It is sent again. */held?:{error?:string;code?:string;params?:ErrorParams};error?:string;code?:string;params?:ErrorParams},string>;
  receiptDrafts!:Table<ReceiptDraftRecord,ReceiptDraftKey>;
  constructor(readonly owner:string){super('splitfairy-user-'+owner);this.version(1).stores({snapshots:'id',outbox:'id,tripId,state'});this.version(2).stores({snapshots:'id',outbox:'id,tripId,state',photos:'id,tripId'});this.version(3).stores({snapshots:'id',outbox:'id,tripId,state,seq',photos:'id,tripId'});this.version(4).stores({receiptDrafts:'[tripId+receiptId+version],tripId'});}
 }
@@ -62,6 +62,8 @@ export function takeRejectedPhotos(tripId:string){const n=rejectedPhotos.get(tri
 export async function unsyncedCount(includeReceiptDrafts=false){const db=localDb;if(!db?.owner)return 0;return (await db.outbox.count())+(await db.photos.count())+(includeReceiptDrafts?await db.receiptDrafts.count():0);}
 /** Not sent yet: waiting for its turn, or refused and waiting for a decision (changes, and receipt photos). */
 export type Unsent={waiting:number;refused:number;photos:number};
+/** Work that waits for its turn, and work that waits for a decision. */
+export const waitingCount=(...trips:(Unsent|undefined)[])=>trips.reduce((n,x)=>n+(x?.waiting??0),0);
 export const unsentCount=(...trips:(Unsent|undefined)[])=>trips.reduce((n,x)=>n+(x?x.waiting+x.refused+x.photos:0),0);
 /**
  * What this account has not sent, by trip. Only numbers, and also while offline access is off: after a session expired the
@@ -181,7 +183,7 @@ export async function queue(tripId:string,command:Command,sources:string[]=[],ba
  }).catch(orNotKept);
 }
 export async function pendingFor(tripId:string){if(!trusted())return [];return replayOrder(await localDb.outbox.where('tripId').equals(tripId).toArray());}
-export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new LocalError('UPLOAD_SHARED_DEVICE');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,...(more.length?{more}:{})});}).catch(orNotKept);}
+export async function queuePhoto(tripId:string,file:File,more:File[]=[]){if(!trusted())throw new LocalError('UPLOAD_SHARED_DEVICE');const db=localDb;await db.transaction('rw',db.photos,async()=>{if(db!==localDb||!trusted())throw new SessionExpired();await db.photos.put({id:crypto.randomUUID(),tripId,file,tried:false,...(more.length?{more}:{})});}).catch(orNotKept);}
 /** One change to a refused entry. Whatever is not refused any more was handled elsewhere, e.g. in another tab. */
 async function settleRefused(id:string,sending:boolean,work:(db:OfflineDb,entry:Pending)=>Promise<unknown>){
  const db=localDb;
@@ -313,12 +315,16 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
    check();const photo=await db.photos.get(id);check();if(!photo||photo.error)continue;
    sending.add(id);
    // Before it leaves, because the app may be closed before the answer. A full device must not stop the upload.
-   try{if(!photo.tried)await db.photos.update(id,{tried:true}).catch(()=>{});check();await api.receipt(tripId,photo.file,id,photo.more??[],db.owner);check();await db.photos.delete(id);tried.delete(id);}
+   try{if(!photo.tried||photo.held)await db.photos.update(id,{tried:true,held:undefined}).catch(()=>{});check();await api.receipt(tripId,photo.file,id,photo.more??[],db.owner);check();await db.photos.delete(id);tried.delete(id);}
    // No photo may hold back the edits, whether the server refuses it or it does not get through this time.
    catch(error){
     const outcome=classifyFailure(error);if(outcome==='signed-out')throw error;
     check();
-    if(outcome==='retry-later'){tried.set(id,Date.now());break;}
+    if(outcome==='retry-later'){
+     // Turned away before the server looked at it (too many, or no space): that is an answer, so it says why it waits.
+     if(error instanceof ApiError&&error.code&&[429,507].includes(error.status))await db.photos.update(id,{held:storedError(error),tried:photo.tried}).catch(()=>{});
+     tried.set(id,Date.now());break;
+    }
     // Refused at the first attempt: the server does not have it.
     await db.photos.update(id,{...storedError(error),tried:photo.tried});rejected(tripId,1);
    }finally{sending.delete(id);}

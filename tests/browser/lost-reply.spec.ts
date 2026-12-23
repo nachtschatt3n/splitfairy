@@ -215,22 +215,56 @@ for(const arrived of [true,false])test(`a repayment corrected after a lost answe
  await press();await expect(form).toHaveCount(0);
  expect(ROWS(world)).toEqual([['elm','cedar',2500]]);
 
- // The form under the balances stays open. A correction is the same repayment …
+ // The form under the balances stays open. Another amount may be a correction or one more repayment …
  const card=page.locator('.narrow-card form'),record=card.getByRole('button');
  await card.getByLabel('From').selectOption({label:'Elm'});await card.getByLabel('To').selectOption({label:'Cedar'});
  await card.getByLabel(/Amount/).fill('3');
  world.state.blind=true;world.state[arrived?'lose':'drop']=1;
  await record.click();await expect(card.getByRole('alert')).toBeVisible();
  await card.getByLabel(/Amount/).fill('4');
- world.state.blind=false;
- await record.click();await expect(card.getByLabel(/Amount/)).toHaveValue('');
- await expect.poll(()=>ROWS(world)).toEqual([['elm','cedar',2500],['elm','cedar',400]]);
+ // Pressed before anybody can know.
+ await record.click();world.state.blind=false;
+ if(arrived){
+  // … so a stored one is never replaced, and the person decides.
+  await expect(card.getByRole('alert')).toHaveText('The first repayment of €3.00 is recorded. To correct it, open it in the list. Press again only to record another one.');
+  expect(ROWS(world)).toEqual([['elm','cedar',2500],['elm','cedar',300]]);await expect(card.getByLabel(/Amount/)).toHaveValue('4');
+  await record.click();
+ }
+ await expect(card.getByLabel(/Amount/)).toHaveValue('');
+ const first=[['elm','cedar',2500],...(arrived?[['elm','cedar',300]]:[]),['elm','cedar',400]];
+ await expect.poll(()=>ROWS(world)).toEqual(first);
  // … and once the list shows it, the form is empty and the next one is another.
- world.state.lose=1;
+ world.state.lose=1;world.state.blind=true;
  await card.getByLabel(/Amount/).fill('1');await record.click();
  await expect(card.getByRole('alert')).toBeVisible();await expect(card.getByLabel(/Amount/)).toHaveValue('1');
- await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ world.state.blind=false;
  await expect(card.getByLabel(/Amount/)).toHaveValue('');await expect(card.getByRole('alert')).toHaveCount(0);
  await card.getByLabel(/Amount/).fill('1');await record.click();
- await expect.poll(()=>ROWS(world).map(r=>r[2])).toEqual([2500,400,100,100]);
+ await expect.poll(()=>ROWS(world).map(r=>r[2])).toEqual([...first.map(r=>r[2]),100,100]);
+});
+for(const arrived of [true,false])test(`a repayment between other families never replaces an unconfirmed one (stored before: ${arrived})`,async({page,world})=>{
+ world.other('expense',{id:'dinner',title:'Dinner',date:'2026-05-01',category:'food',total:9000,payers:[{familyId:'elm',amount:9000}],notes:'',receiptIds:[],status:'posted',version:0,
+  lines:[{id:'l',label:'Dinner',amount:9000,splits:[{amount:9000,eventId:null,weights:['alex','jordan','kim'].map(id=>({id,weight:1})),fixed:[],excludedFamilyIds:[]}]}]});
+ await world.open('settle');
+ const card=page.locator('.narrow-card form'),record=card.getByRole('button');
+ await expect(card).toBeVisible();
+ const enter=async(from:string,amount:string)=>{await card.getByLabel('From').selectOption({label:from});await card.getByLabel('To').selectOption({label:'Elm'});await card.getByLabel(/Amount/).fill(amount);};
+ world.state.blind=true;world.state[arrived?'lose':'drop']=1;
+ await enter('Cedar','25');await record.click();await expect(card.getByRole('alert')).toBeVisible();
+ await enter('Fir','10');await record.click();await expect(card.getByLabel(/Amount/)).toHaveValue('');
+ expect(ROWS(world)).toEqual([...(arrived?[['cedar','elm',2500]]:[]),['fir','elm',1000]]);
+});
+test('the list shows an unconfirmed repayment soon, and leaves the next one being typed alone',async({page,world})=>{
+ await world.open('settle');
+ const card=page.locator('.narrow-card form');await expect(card).toBeVisible();
+ world.state.blind=true;world.state.lose=1;
+ await card.getByLabel('From').selectOption({label:'Cedar'});await card.getByLabel('To').selectOption({label:'Elm'});await card.getByLabel(/Amount/).fill('25');
+ await card.getByRole('button').click();await expect(card.getByRole('alert')).toBeVisible();
+ await card.getByLabel('From').selectOption({label:'Fir'});await card.getByLabel(/Amount/).fill('10');
+ world.state.blind=false;
+ // Well before the regular check every 15 seconds.
+ await expect(page.getByRole('button',{name:/Cedar.*Elm/}).filter({hasText:'€25.00'}).last()).toBeVisible({timeout:5000});
+ await expect(card.getByLabel(/Amount/)).toHaveValue('10');await expect(card.getByRole('alert')).toHaveCount(0);
+ await card.getByRole('button').click();await expect(card.getByLabel(/Amount/)).toHaveValue('');
+ expect(ROWS(world)).toEqual([['cedar','elm',2500],['fir','elm',1000]]);
 });

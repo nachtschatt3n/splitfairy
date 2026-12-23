@@ -250,13 +250,13 @@ function SignupSetting({onChange}:{onChange?:(open:boolean)=>void}){
  </div>;
 }
 
-export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,elsewhere,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;/** Not sent yet in other trips. */elsewhere:number;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
+export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,remove,onInvite,pending,elsewhere,elsewhereWaiting,selected,onRefresh,onTripDeleted,onMessage,busy,describeActivity}:{onSignupChange?:(open:boolean)=>void;trip:Trip;view:TripView;user:User|null|undefined;onAccount:()=>void;onLogout:()=>void;save:Save;remove:Remove;onInvite:()=>void;pending:number;/** Not sent yet in other trips. */elsewhere:number;/** Whether any of that is still going to be sent by itself. */elsewhereWaiting:boolean;selected:string;onRefresh:()=>void;onTripDeleted:()=>void;onMessage:(m:string)=>void;busy:boolean;describeActivity:(s:string)=>string}){
  const [tripSheet,setTripSheet]=useState(false);
  const memberAction=async(work:()=>Promise<unknown>,done:string)=>{try{await work();onMessage(done);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}};
  const organizer=view.role==='organizer',members=view.members??[];
  const [personDraft,setPersonDraft]=useState<PersonDraft|null>(null),[familySheet,setFamilySheet]=useState<{family?:Family}|null>(null);
  const [refused,setRefused]=useState<{entries:Pending[];server:TripView}|null>(null);
- const [photos,setPhotos]=useState<{id:string;more?:File[];error?:string;code?:string;params?:ErrorParams}[]>([]);
+ const [photos,setPhotos]=useState<{id:string;more?:File[];held?:{error?:string;code?:string;params?:ErrorParams};error?:string;code?:string;params?:ErrorParams}[]>([]);
  useEffect(()=>{
   let active=true;
   // Refused changes are compared with what the server last sent, not with the view that has local edits on top.
@@ -302,11 +302,11 @@ export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,re
    </section>
    <section className="card">
     <div className="settings-block first account-block"><span className="eyebrow">{t.account}</span><div className="account-row"><span><strong>{user?.name}</strong> · {user?.email??'—'}</span><span className="account-actions"><button type="button" className="text-button" data-account-link="" onClick={onAccount}>{t.openAccount}</button><button type="button" className="text-button" onClick={onLogout}>{t.signOut}</button></span></div><p>{t.accountHint}</p></div>
-    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):elsewhere?t.sync.elsewhere(elsewhere):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
+    <div className="settings-block"><span className="eyebrow">{t.sync.title}</span><h3>{pending?t.sync.waiting(pending):elsewhere?elsewhereWaiting?t.sync.elsewhere(elsewhere):t.sync.elsewhereRefused(elsewhere):t.sync.upToDate}</h3><p>{t.sync.hint}</p>
      {photos.map(photo=><div key={photo.id} className="conflict">
-      <strong>{photo.error?t.sync.photoFailed:t.sync.photoWaiting}</strong><span>{photo.error?errorText(photo):t.sync.photoWaitingHint}</span>
+      <strong>{photo.error?t.sync.photoFailed:t.sync.photoWaiting}</strong><span>{photo.error?errorText(photo):photo.held?errorText(photo.held):t.sync.photoWaitingHint}</span>
       {photo.error&&<button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>}
-      <button className="text-button" onClick={async()=>{const now=await localDb.photos.get(photo.id);if(now&&!confirm((now.tried?t.sync.confirmDiscardTried:t.sync.confirmDiscard)(1+(now.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
+      <button className="text-button" onClick={async()=>{const now=await localDb.photos.get(photo.id);if(now&&!confirm((now.tried===false?t.sync.confirmDiscard:t.sync.confirmDiscardTried)(1+(now.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
      </div>)}
      {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}
      <Button kind="ghost" onClick={onRefresh}>{t.sync.check} <ArrowRight size={16}/></Button></div>

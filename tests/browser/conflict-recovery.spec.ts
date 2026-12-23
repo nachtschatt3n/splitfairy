@@ -939,7 +939,7 @@ for(const failure of ['a gateway error','no answer'] as const)test(`WEB-X-04 a p
  expect(tried.filter(id=>id!==bad)).toHaveLength(1);expect(state.uploads).toHaveLength(1);
  await expect(waiting).toHaveCount(1);await expect(waiting).toContainText('Receipt waiting to be sent');
  const kept=answer(page,false);await waiting.getByRole('button',{name:'Discard photo'}).click();
- await expect.poll(()=>kept.length).toBe(1);expect(kept[0]).toBe('Discard this receipt? Its photo is deleted from this device. It has been sent before without an answer, so it may already have arrived.');
+ await expect.poll(()=>kept.length).toBe(1);expect(kept[0]).toBe('Discard this receipt? Its photo is deleted from this device. It may have been sent before without an answer, so it may already have arrived.');
  await expect(waiting).toHaveCount(1);
  answer(page,true);await waiting.getByRole('button',{name:'Discard photo'}).click();
  await expect(waiting).toHaveCount(0);await expect(page.getByText('All synced')).toBeVisible();
@@ -967,7 +967,7 @@ test('WEB-X-04 discarding says that a photo sent without an answer may have arri
  await page.evaluate(async()=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage('de');});
  const asked=answer(page,true);await waiting.getByRole('button',{name:'Foto verwerfen'}).click();
  await expect(waiting).toHaveCount(0);
- expect(asked).toEqual(['Diesen Beleg verwerfen? Das Foto wird von diesem Gerät gelöscht. Es wurde schon einmal ohne Antwort gesendet und ist vielleicht bereits angekommen.']);
+ expect(asked).toEqual(['Diesen Beleg verwerfen? Das Foto wird von diesem Gerät gelöscht. Es wurde vielleicht schon einmal ohne Antwort gesendet und ist dann möglicherweise bereits angekommen.']);
  // The account follows the language of the device again.
  await world.online();await expect(page.getByText('All synced')).toBeVisible();expect(get().receipts).toHaveLength(1);
 });
@@ -980,6 +980,23 @@ test('WEB-X-04 a photo that is on its way cannot be discarded',async({page,world
  await expect(page.locator('.toast')).toContainText('This photo is being sent right now.');
  gate.resolve();
  await expect(page.getByText('All synced')).toBeVisible();expect(get().receipts).toHaveLength(1);
+});
+test('a photo the server turns away for now says why, and is not taken for one that may have arrived',async({page,world})=>{
+ const {get}=world,waiting=page.locator('.conflict');let full=true;
+ await world.offline();await queuePhoto(page,world);
+ await page.route(`**/api/v1/trips/${world.id}/receipts`,route=>full?route.fulfill({status:507,json:{code:'STORAGE_FULL',error:'The server is running out of space and cannot take photos, receipts or documents. Tell whoever runs it.'}}):route.fallback());
+ await world.online();await redraw(page);
+ await expect(waiting).toContainText('Receipt waiting to be sent');await expect(waiting).toContainText('The server is running out of space');
+ const asked=answer(page,false);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect.poll(()=>asked).toEqual([notSent]);
+ full=false;await world.online();await expect.poll(()=>get().receipts.length).toBe(1);await expect(page.getByText('All synced')).toBeVisible();
+});
+test('a photo queued by an older version may have arrived, because nobody knows',async({page,world})=>{
+ const waiting=page.locator('.conflict');
+ await world.offline();await queuePhoto(page,world);
+ await page.evaluate(async()=>{const path='/apps/web/src/offline.ts',{localDb}=await import(path);await localDb.photos.toCollection().modify((photo:{tried?:boolean})=>{delete photo.tried;});});
+ await redraw(page);const asked=answer(page,false);await waiting.getByRole('button',{name:'Discard photo'}).click();
+ await expect.poll(()=>asked).toEqual(['Discard this receipt? Its photo is deleted from this device. It may have been sent before without an answer, so it may already have arrived.']);
 });
 for(const change of ['archived the trip','made this person a viewer'] as const)test(`WEB-X-05 with a photo waiting, everything can be discarded after someone ${change}`,async({page,world})=>{
  const {get,outbox,state,parked}=world,archived=change==='archived the trip';
