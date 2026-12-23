@@ -16,6 +16,7 @@ import {bothOf} from './i18n/messages.js';
 import {t as common} from './i18n/common.js';
 import {t as packing} from './i18n/packing.js';
 import {useNewItem} from './new-item.js';
+import {newStay} from './new-stay.js';
 import {SplitEditor,compileSplit,initialSplit,restates,type SplitState} from './split.js';
 
 export const tripDays=(trip:Trip)=>!trip.start||!trip.end?[]:Array.from({length:Math.min(366,Math.max(1,Math.round((new Date(`${trip.end}T12:00:00`).getTime()-new Date(`${trip.start}T12:00:00`).getTime())/86400000)+1))},(_,i)=>{const d=new Date(`${trip.start}T12:00:00`);d.setDate(d.getDate()+i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
@@ -57,8 +58,8 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const [staying,setStaying]=useState<string[]>(stay?.guests?.length?stay.guests.map(g=>g.id):trip.people.map(p=>p.id));
  const [originalStay]=useState(stay);
  const [linked]=useState(()=>trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted'));
- const [ids]=useState(()=>({stay:stay?.id??uid(),cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
- const attempt=useRef<{payload:string;mutationId:string}|null>(null);
+ const [ids]=useState(()=>({cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
+ const attempt=useRef<{payload:string;mutationId:string}|null>(null),[added]=useState(newStay);
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  // So is one paid in another currency: a rate can be typed here for a new amount, but the recorded one
@@ -110,13 +111,13 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     bookingExpense=builtLike({...linked,status:'void' as const},linked);expenseId=null;
    }
   }
-  const value={id:ids.stay,name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense,version:originalStay?.version??0};
+  const value={name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense};
   if(submitting.current)return;
   const payload=JSON.stringify(value);
   if(attempt.current?.payload!==payload)attempt.current={payload,mutationId:uid()};
   submitting.current=true;
   try{
-   await save('stay',value,originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId});
+   await (originalStay?save('stay',{...value,id:originalStay.id,version:originalStay.version},originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId}):added.save(save,value,{requireSuccess:true}));
    onClose();
   }catch(error){setError(errorText(error,t.couldNotSaveStay));}
   finally{submitting.current=false;}

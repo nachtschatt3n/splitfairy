@@ -4,6 +4,7 @@ import {ConflictError,Store} from '../apps/server/src/store.js';
 import {ApiError} from '../apps/web/src/api.js';
 import type {Remove,Save} from '../apps/web/src/common.js';
 import {LocalError} from '../apps/web/src/i18n/errors.js';
+import {newStay} from '../apps/web/src/new-stay.js';
 import {newItem} from '../apps/web/src/new-item.js';
 
 const ana={id:'a',name:'Ana',email:'ana@example.invalid',admin:true};
@@ -136,5 +137,33 @@ describe('one item per open form',()=>{
   expect(await item.save(save,packing('everyone'))).toBe(false);
   expect(await item.save(save,packing('family'))).toBe(true);
   expect([...queue.values()].map(e=>[e.value.visibility,e.version])).toEqual([['everyone',0],['family',1]]);
+ });
+ describe('a new stay with its cost',()=>{
+  const cost=(amount:number)=>({id:'form',title:'Cabin',date:'2026-05-01',category:'stay' as const,total:amount,payers:[{familyId:'cedar',amount}],notes:'',receiptIds:[],status:'posted' as const,version:0,
+   lines:[{id:'line',label:'Cabin',amount,splits:[{amount,eventId:null,weights:[{id:'ana',weight:1}],fixed:[],excludedFamilyIds:[]}]}]});
+  const stay=(name:string,amount:number|null)=>({name,from:'2026-05-01',to:'2026-05-03',guests:[{id:'ana',weight:1}],expenseId:amount?'form':null,...(amount?{bookingExpense:cost(amount) as any}:{})});
+  const amounts=[null,20000,21000],ways=['ok','lose','drop'] as const;
+  it.each(amounts.flatMap(first=>amounts.map(second=>[first,second])))('is one stay with the last cost, whatever got lost (first %s, then %s)',async(first,second)=>{
+   for(const a of ['lose','drop'] as const)for(const b of ways)for(const c of ways)for(const third of [second,first]){
+    const w=packingWorld(),item=newStay();w.next.push(a,b,c);
+    expect(await item.save(w.save,stay('Cabin',first))).toBe(false);
+    // The second try, given up after one failure, and then the third until it is saved.
+    await item.save(w.save,stay('Hut',second));
+    let tries=0;while(!await item.save(w.save,stay('Lodge',third)))expect(++tries).toBeLessThan(5);
+    const trip=w.store.getTrip(ana,w.id),posted=trip.expenses.filter(e=>e.status==='posted');
+    expect(trip.stays!.map(s=>s.name)).toEqual(['Lodge']);
+    expect(posted.map(e=>e.total)).toEqual(third?[third]:[]);
+    expect(trip.stays![0].expenseId).toBe(posted[0]?.id??null);
+    expect(w.refused).toEqual([]);
+   }
+  });
+  it('keeps what someone else did with the cost meanwhile',async()=>{
+   const w=packingWorld(),item=newStay();w.next.push('lose');
+   await item.save(w.save,stay('Cabin',20000));
+   const {allocations:_a,authorId:_b,...there}=w.store.getTrip(ana,w.id).expenses[0];
+   w.store.mutate(ana,w.id,{mutationId:'spend',entity:'expense',action:'save',expectedVersion:1,value:{...there,notes:'deposit paid'}});
+   expect(await item.save(w.save,stay('Cabin',21000))).toBe(false);
+   expect(w.store.getTrip(ana,w.id).expenses).toMatchObject([{total:20000,notes:'deposit paid',version:2}]);
+  });
  });
 });

@@ -184,3 +184,53 @@ for(const arrived of [true,false])test(`a packing item made private is not sent 
  expect(world.state.sent.slice(before).map(c=>(c.value as {visibility:string}).visibility)).not.toContain('everyone');
  expect(seen()).toEqual([]);expect(world.state.refused).toEqual([]);
 });
+
+for(const arrived of [true,false])test(`a stay changed after a lost answer can be saved (stored before: ${arrived})`,async({page,world})=>{
+ await world.open('plan');
+ await page.getByRole('button',{name:'Add stay'}).first().click();
+ const form=dialog(page),press=()=>form.getByRole('button',{name:'Add stay'}).last().click();
+ await form.getByLabel('Name',{exact:true}).fill('Cabin');
+ await form.getByLabel(/Booking cost/).fill('200');await form.getByLabel('Paid by').selectOption({label:'Cedar'});
+ world.state.blind=true;world.state[arrived?'lose':'drop']=1;
+ await press();await expect(form.getByRole('alert')).toBeVisible();
+ await form.getByLabel('Name',{exact:true}).fill('Lake cabin');await form.getByLabel(/Booking cost/).fill('210');
+ world.state.blind=false;
+ await press();await expect(form).toHaveCount(0);
+ const trip=world.get();
+ expect(trip.stays!.map(s=>[s.name,s.expenseId])).toEqual([['Lake cabin',trip.expenses[0].id]]);
+ expect(trip.expenses.map(e=>[e.total,e.status])).toEqual([[21000,'posted']]);
+});
+
+const ROWS=(world:World)=>world.get().payments.map(p=>[p.from,p.to,p.amount]);
+for(const arrived of [true,false])test(`a repayment corrected after a lost answer is recorded once (stored before: ${arrived})`,async({page,world})=>{
+ world.other('expense',{id:'dinner',title:'Dinner',date:'2026-05-01',category:'food',total:6000,payers:[{familyId:'cedar',amount:6000}],notes:'',receiptIds:[],status:'posted',version:0,
+  lines:[{id:'l',label:'Dinner',amount:6000,splits:[{amount:6000,eventId:null,weights:[{id:'alex',weight:1},{id:'jordan',weight:1}],fixed:[],excludedFamilyIds:[]}]}]});
+ await world.open('settle');
+ await page.getByRole('button',{name:'Mark Elm to Cedar as paid'}).first().click();
+ const form=dialog(page),press=()=>form.getByRole('button',{name:/^Record/}).last().click();
+ world.state.blind=true;world.state[arrived?'lose':'drop']=1;
+ await press();await expect(form.getByRole('alert')).toBeVisible();
+ await form.getByLabel(/Amount/).fill('25');
+ world.state.blind=false;
+ await press();await expect(form).toHaveCount(0);
+ expect(ROWS(world)).toEqual([['elm','cedar',2500]]);
+
+ // The form under the balances stays open. A correction is the same repayment …
+ const card=page.locator('.narrow-card form'),record=card.getByRole('button');
+ await card.getByLabel('From').selectOption({label:'Elm'});await card.getByLabel('To').selectOption({label:'Cedar'});
+ await card.getByLabel(/Amount/).fill('3');
+ world.state.blind=true;world.state[arrived?'lose':'drop']=1;
+ await record.click();await expect(card.getByRole('alert')).toBeVisible();
+ await card.getByLabel(/Amount/).fill('4');
+ world.state.blind=false;
+ await record.click();await expect(card.getByLabel(/Amount/)).toHaveValue('');
+ await expect.poll(()=>ROWS(world)).toEqual([['elm','cedar',2500],['elm','cedar',400]]);
+ // … and once the list shows it, the form is empty and the next one is another.
+ world.state.lose=1;
+ await card.getByLabel(/Amount/).fill('1');await record.click();
+ await expect(card.getByRole('alert')).toBeVisible();await expect(card.getByLabel(/Amount/)).toHaveValue('1');
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await expect(card.getByLabel(/Amount/)).toHaveValue('');await expect(card.getByRole('alert')).toHaveCount(0);
+ await card.getByLabel(/Amount/).fill('1');await record.click();
+ await expect.poll(()=>ROWS(world).map(r=>r[2])).toEqual([2500,400,100,100]);
+});

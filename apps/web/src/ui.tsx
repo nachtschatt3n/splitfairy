@@ -21,6 +21,7 @@ import {TickProvider} from './tick.js';
 import {UpdateBanner,useAppUpdate} from './update.js';
 import {placeTarget,type PhotoActions} from './photos.js';
 import {uploadIds} from './upload-ids.js';
+import {useNextItem} from './new-item.js';
 import {Expenses} from './expenses.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {parseRoute,routePath,type Tab} from './routes.js';
@@ -372,8 +373,9 @@ function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueD
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??t.balances.unknownFamily;
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
  const [sheet,setSheet]=useState<{payment?:Payment;preset?:{from:string;to:string;amount:number}}|null>(null);
- const retry=useRef<{id:string;mutationId:string;day:string;key:string}|null>(null);
+ const retry=useRef<{day:string;key:string}|null>(null);
  const [paymentError,setPaymentError]=useState('');
+ const next=useNextItem('payment',trip.payments,()=>{setAmount('');setPaymentError('');});
  const recording=useRef(false);
  const record=async(e:FormEvent)=>{
   e.preventDefault();
@@ -383,12 +385,12 @@ function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueD
    setPaymentError(t.balances.invalid);return;
   }
   const key=JSON.stringify([from,to,value]);
-  if(!retry.current||retry.current.key!==key)retry.current={key,id:retry.current?.id??uid(),mutationId:uid(),day:today()};
-  const {id,mutationId,day}=retry.current;
+  if(!retry.current||retry.current.key!==key)retry.current={key,day:today()};
+  const {day}=retry.current;
   recording.current=true;setPaymentError('');
   try{
-   await save('payment',{id,from,to,amount:value,date:day,version:0},undefined,{mutationId});
-   retry.current=null;setAmount('');
+   await next.current().save(save,{from,to,amount:value,date:day});
+   next.done();retry.current=null;setAmount('');
   }catch{setPaymentError(t.balances.notConfirmed);}
   finally{recording.current=false;}
  };

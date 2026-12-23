@@ -94,3 +94,11 @@ export function useQuickAdd(entity:Command['entity'],items:Listed){
  };
  return {text,setText,add};
 }
+
+/** The item a form that stays open adds. Once the list shows it, `onListed` empties the form, and the next one is another item. */
+export function useNextItem(entity:Command['entity'],items:Listed,onListed:()=>void){
+ const item=useRef<NewItem>(null);
+ item.current??=newItem(entity);
+ useEffect(()=>{if(item.current?.listed(items)){item.current=null;onListed();}},[items]);
+ return {current:()=>item.current??=newItem(entity),done:()=>{item.current=null;}};
+}

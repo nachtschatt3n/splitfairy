@@ -14,6 +14,7 @@ import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
 import {convertCents,entryCurrencies,entryFields,entryOf,money as validCents,rate,tripRate,type Currency,type Expense,type ExpenseInput,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
 import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {WiseMark} from './wise.js';
+import {useNewItem} from './new-item.js';
 import {Button,Sheet,cents,fmt,list,money,today,uid,type Remove,type Save,type SaveOptions} from './common.js';
 
 const CATEGORIES:Expense['category'][]=['food','activity','transport','stay','other'];
@@ -255,7 +256,7 @@ function ExpenseChangePreview({trip,before,after}:{trip:Trip;before:Expense;afte
 
 export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{trip:Trip;payment?:Payment;preset?:{from:string;to:string;amount:number};save:Save;remove:Remove;busy:boolean;onClose:()=>void}){
  const start=payment??preset;
- const [paymentId]=useState(()=>payment?.id??uid());
+ const added=useNewItem('payment');
  const attempt=useRef<{body:string;mutationId:string}|null>(null);
  const saving=useRef(false);
  const [pending,setPending]=useState(false);
@@ -266,12 +267,12 @@ export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{t
   const value=cents(amount);
   if(!from||!to||from===to){setError(t.differentFamilies);return;}
   if(!Number.isSafeInteger(value)||value<=0){setError(t.aboveZero);return;}
-  const repayment={id:paymentId,from,to,amount:value,date,version:payment?.version??0};
+  const repayment={from,to,amount:value,date};
   const body=JSON.stringify(repayment);
   if(attempt.current?.body!==body)attempt.current={body,mutationId:uid()};
-  const options={quiet:false,mutationId:attempt.current.mutationId};
+  const {mutationId}=attempt.current;
   saving.current=true;setPending(true);setError('');
-  try{await save('payment',repayment,payment,options);onClose();}
+  try{await (payment?save('payment',{...repayment,id:payment.id,version:payment.version},payment,{mutationId}):added.save(save,repayment));onClose();}
   catch(error){
    saving.current=false;setPending(false);
    setError(errorText(error,t.couldNotSaveRepayment));
