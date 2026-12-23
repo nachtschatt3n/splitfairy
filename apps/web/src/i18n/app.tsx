@@ -13,7 +13,10 @@ const ANSWERED:Record<string,[en:string,de:string]>={'keep expense':['said that 
 export const t=messages({
  gathering:'Gathering your trip…',
  loadingTrip:'Loading the trip…',
- signInAgain:'Sign in again to continue. Changes that were not sent yet are kept on this device.',
+ signInAgain:'Sign in again to continue.',
+ unsentKept:'Changes that were not sent yet are kept on this device.',
+ entryNotKept:'Your last entry was not kept on this device. After signing in, check whether it is there.',
+ savedTrips:'Splitfairy cannot be reached right now. These are the trips saved on this device.',
  held:(n:number)=>`${n} earlier ${plural.en(n,'change','changes')} on this device ${plural.en(n,'has','have')} not been sent, because offline access is off. If this is your own device, turn it on again to send ${plural.en(n,'it','them')}.`,
  sendHeld:'Turn on and send',
  couldNotTurnOn:'Offline access could not be turned on.',
@@ -180,7 +183,10 @@ export const t=messages({
 },{
  gathering:'Deine Reise wird geladen…',
  loadingTrip:'Die Reise wird geladen…',
- signInAgain:'Melde dich wieder an, um weiterzumachen. Noch nicht gesendete Änderungen bleiben auf diesem Gerät.',
+ signInAgain:'Melde dich wieder an, um weiterzumachen.',
+ unsentKept:'Noch nicht gesendete Änderungen bleiben auf diesem Gerät.',
+ entryNotKept:'Deine letzte Eingabe wurde nicht auf diesem Gerät gespeichert. Prüfe nach dem Anmelden, ob sie da ist.',
+ savedTrips:'Splitfairy ist gerade nicht erreichbar. Das sind die Reisen, die auf diesem Gerät gespeichert sind.',
  held:n=>`${n} frühere ${plural.de(n,'Änderung','Änderungen')} auf diesem Gerät ${plural.de(n,'wurde','wurden')} noch nicht gesendet, weil der Offline-Zugriff aus ist. Ist das dein eigenes Gerät, schalte ihn wieder ein, um sie zu senden.`,
  sendHeld:'Einschalten und senden',
  couldNotTurnOn:'Der Offline-Zugriff konnte nicht eingeschaltet werden.',

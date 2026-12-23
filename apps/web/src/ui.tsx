@@ -7,7 +7,7 @@ import {Statements} from './statements.js';
 import {TodayQuestion} from './twice.js';
 import {WiseCard} from './wise.js';
 import {Invitations} from './access.js';
-import {openAccount,classifyFailure,enableOffline,localTrips,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,queue,queuePhoto,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsentByTrip,unsentCount,unsyncedCount,type Unsent} from './offline.js';
+import {openAccount,classifyFailure,enableOffline,localTrips,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,queue,queuePhoto,savedTrips,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsentByTrip,unsentCount,unsyncedCount,type Unsent} from './offline.js';
 import {ReceiptReview} from './receipt-review.js';
 import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,whenHistorySettled} from './common.js';
 import {t} from './i18n/app.js';
@@ -82,6 +82,9 @@ export function App(){
   window.addEventListener('storage',onStorage);
   return()=>window.removeEventListener('storage',onStorage);
  },[]);
+ // Whether the list is the server's. Until then it holds the trips saved on this device, or nothing.
+ const listed=useRef(false);
+ const list=(rows:typeof trips,answered:boolean)=>{listed.current=answered;setTrips(rows);};
  /** Reads again what this account has not sent. Without readable storage there is nothing to send either. */
  const count=async()=>{const db=localDb,found=await unsentByTrip().catch(()=>({}));if(db===localDb)setUnsent(found);};
  const switchTo=(id:string|null)=>{
@@ -97,11 +100,16 @@ export function App(){
   if(cached){const saved={...cached,trip:overlay(cached.trip,commands)};setView(prev=>first&&prev?.trip.id===id?prev:saved);}
   await count();return !!cached;
  };
+ /** The account whose entry is being saved, or was refused because the session had ended. Nothing else on this device has it. */
+ const entry=useRef<typeof localDb|null>(null);
  /** The session is over. What was not sent stays on the device, locked, until its owner has signed in and turned offline access on again. */
  const expire=async(db:typeof localDb)=>{
   await lockDevice(db.owner).catch(()=>{});if(leaving||db!==localDb)return;
-  openAccount('');setUser(null);setSignedOut(true);setView(null);setConfirmed(false);setTrips([]);setUnsent({});setModal(null);setNotices([]);setNaming(false);
-  putMessage(t.signInAgain);
+  // Only what is really here is called kept. Without readable storage nothing is.
+  const kept=unsentCount(...Object.values(await unsentByTrip().catch(()=>({}))));if(leaving||db!==localDb)return;
+  const lost=entry.current===db;entry.current=null;
+  openAccount('');setUser(null);setSignedOut(true);setView(null);setConfirmed(false);list([],false);setUnsent({});setModal(null);setNotices([]);setNaming(false);
+  putMessage([t.signInAgain,kept&&t.unsentKept,lost&&t.entryNotKept].filter(Boolean).join(' '));
  };
  /** The server has confirmed that this trip is no longer theirs. Unsent work goes with it, and that is said. */
  const forget=async(id:string,open:boolean)=>{
@@ -198,7 +206,7 @@ export function App(){
   landing.current=coldStart.current;coldStart.current=false;
   // In the same step as the screen changes, so nobody sees it in the last person's language.
   followAccount(u.language);
-  setView(null);setConfirmed(false);setTrips([]);setUnsent({});setSignedOut(false);
+  setView(null);setConfirmed(false);list([],false);setUnsent({});setSignedOut(false);
   // With a trip to reopen, the start screen stays until it is clear where to land.
   if(!last)setUser(u);
   const db=localDb;
@@ -217,7 +225,7 @@ export function App(){
    if(!rows.some(x=>x.id===last))localStorage.removeItem(lastTripKey());
    else if(!invites.length){reopening.current=last;selectedRef.current=last;setSelected(last);}
   }
-  setUser(u);setTrips(rows);
+  setUser(u);list(rows,true);
   // Nothing is saved on a shared device, so nobody waits there for storage that may not be available.
   if(trusted())await checkUnlisted(rows);else void Promise.all([count(),checkUnlisted(rows)]).catch(()=>{});
   if(db!==localDb)return;
@@ -230,25 +238,30 @@ export function App(){
  };
  useEffect(()=>{
   let live=true,shown:typeof localDb|undefined;
-  /** Opens the saved copy of the trip in the address, or of the last one. */
+  // Only these reopen the last trip. The list of trips and other addresses keep their own place.
+  const reopens=landing.current||account;
+  /** Opens the saved copy of the trip in the address, or of the last one. Without either, the list shows what is saved here. */
   const showSaved=async()=>{
    const owner=localStorage.getItem(trustedKey);if(!owner)return false;
    openAccount(owner);
-   const db=localDb,id=selectedRef.current??localStorage.getItem(lastTripKey());
-   if(!id||!await cachedTrip(id)||!live||db!==localDb||selectedRef.current&&selectedRef.current!==id)return false;
+   const db=localDb,id=selectedRef.current??(reopens?localStorage.getItem(lastTripKey()):null),saved=await savedTrips(),open=!!id&&saved.some(x=>x.id===id);
+   if(!live||db!==localDb||!trusted()||selectedRef.current&&(!open||selectedRef.current!==id))return false;
+   if(!open&&(listed.current||!saved.length))return false;
    landing.current=coldStart.current=false;
-   setSignedOut(false);selectedRef.current=id;setSelected(id);await showLocal(id);
+   setSignedOut(false);if(!listed.current)list(saved,false);
+   if(open){selectedRef.current=id;setSelected(id);await showLocal(id);}else await count();
    shown=db;return true;
   };
   // A connection that hangs is only given up after a while. The saved copy does not wait that long, and says that it is being checked.
-  const slow=setTimeout(()=>{if(live&&!magicToken&&(selectedRef.current||landing.current))void showSaved().then(done=>{if(live&&done)setUser(u=>u===undefined?null:u);}).catch(()=>{});},SLOW_START);
+  const slow=setTimeout(()=>{if(live&&!magicToken&&(selectedRef.current||!account))void showSaved().then(done=>{if(live&&done)setUser(u=>u===undefined?null:u);}).catch(()=>{});},SLOW_START);
   api.me().then(async u=>{
    // Nor when somebody has signed out or in on the saved copy meanwhile: this answer is about before.
    if(!live||shown&&shown!==localDb)return;
    // Their saved trip is open already: what they do in it must not be interrupted.
    if(u&&u.id===shown?.owner){followAccount(u.language);setUser(u);await settle(u,null);}
    else if(u)await enter(u);
-   else{await lockDevice(localStorage.getItem(trustedKey)??'');openAccount('');setView(null);setUnsent({});setUser(null);setSignedOut(true);if(shown)putMessage(t.signInAgain);}
+   else if(shown)await expire(shown);
+   else{await lockDevice(localStorage.getItem(trustedKey)??'');openAccount('');setView(null);setUnsent({});setUser(null);setSignedOut(true);}
   }).catch(async()=>{
    if(!live||shown&&shown!==localDb)return;
    // A later request may have got through already, and then it is known who this is.
@@ -280,14 +293,14 @@ export function App(){
   if(me){followAccount(me.language);setUser(me);if(!selectedRef.current)setOffline(false);await loadTrips(true);return;}
   // An open trip finds out by itself.
   if(selectedRef.current)return;
-  await lockDevice(db.owner);if(db!==localDb)return;openAccount('');setSignedOut(true);setNaming(false);putMessage(t.signInAgain);
+  await expire(db);
  };
- useEffect(()=>{const onOnline=()=>{if(user===null&&!signedOut)void reconnect();/* An open trip is back once the server has answered. */if(selected)refresh(selected);else{setOffline(false);void syncOthers();}};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
+ useEffect(()=>{const onOnline=()=>{if(user===null&&!signedOut)void reconnect();/* An open trip is back once the server has answered. */if(selected)refresh(selected);else{setOffline(false);if(user&&!listed.current)void loadTrips(true);else void syncOthers();}};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
  useEffect(()=>{if(signedOut)return;const timer=setInterval(()=>{
   if(!navigator.onLine)return;
   if(user===null)void reconnect();
-  if(!selected)void syncOthers();else if(!running.current.has(selected))void refresh(selected);
- },15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut,user===null]);
+  if(!selected)void(user&&!listed.current?loadTrips(true):syncOthers());else if(!running.current.has(selected))void refresh(selected);
+ },15_000);return()=>clearInterval(timer);},[selected,refresh,signedOut,user===null,!user]);
  // A connection that comes back without the browser noticing: the trip got its answer, so ask who this is, too.
  useEffect(()=>{if(confirmed&&user===null&&!signedOut)void reconnect();},[confirmed,user===null,signedOut]);
  // Live: the server says when the trip changed (someone ticked, added or edited something); fetch it right away.
@@ -298,7 +311,7 @@ export function App(){
   source.onmessage=()=>{clearTimeout(wait);wait=setTimeout(()=>{if(navigator.onLine)void refresh(selected);},250);};
   return()=>{clearTimeout(wait);source.close();};
  },[selected,refresh,user?.id]);
- const loadTrips=async(check=false)=>{const db=localDb;try{const rows=await api.trips();if(db!==localDb)return;setTrips(rows);if(check)await checkUnlisted(rows);void syncOthers();}catch{}};
+ const loadTrips=async(check=false)=>{const db=localDb;try{const rows=await api.trips();if(db!==localDb)return;list(rows,true);if(check)await checkUnlisted(rows);void syncOthers();}catch{}};
  /** Offline access is on again: what was kept is sent now. */
  const onOfflineAccess=()=>{if(selectedRef.current)void refresh(selectedRef.current);void loadTrips(true);};
  const sendHeld=async()=>{try{await enableOffline(view);onOfflineAccess();}catch(error){setMessage(errorText(error,t.couldNotTurnOn));}};
@@ -334,13 +347,13 @@ export function App(){
   if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable(t.resolveBalances);
   const id=selected,db=localDb;
   if(!quiet){setBusy(true);setMessage('');}
-  let sent=true;
+  let sent=true;entry.current=trusted()?null:db;
   try{
    if(trusted()){sent=await queue(id,command,shown.flatMap(item=>builtBy(item)??[]),
      // Not for a form whose setting changed while it was open: that one names an older version, to be compared.
      command.entity==='trip'&&command.expectedVersion===trip.version?touched(trip,command.value):undefined);await showLocal(id);}
    else{
-    const next=await api.command(id,command);
+    const next=await api.command(id,command);if(entry.current===db)entry.current=null;
     if(db!==localDb||selectedRef.current!==id)return false;
     setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
    }
@@ -349,6 +362,8 @@ export function App(){
    else{const only=trusted()&&(offline||!confirmed);if(!quiet||only)say(only?t.savedHere:t.saved,true);}
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
+   // Any other refusal leaves the form open, and says so there.
+   entry.current=error instanceof SessionExpired||error instanceof ApiError&&error.status===401?db:null;
    setMessage(errorText(error,common.couldNotSave));
    onFailure?.(error);
    if(mustConfirm)throw error;
@@ -410,7 +425,7 @@ export function App(){
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
  const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(t.combined(ids.length));return true;}catch(error){setMessage(errorText(error,t.couldNotCombine));return false;}finally{setBusy(false);}};
  const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);say(t.receiptAction[action],action!=='manual');}catch(error){setMessage(errorText(error,t.couldNotUpdateReceipt));}finally{setBusy(false);}};
- const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');followAccount(null);setTrips([]);setUnsent({});setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
+ const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');followAccount(null);list([],false);setUnsent({});setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
 
  const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const db=localDb,fd=new FormData(e.currentTarget);setBusy(true);try{const created=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');if(db!==localDb)return;await loadTrips();if(db!==localDb)return;await selectTrip(created.id);setModal(null);}catch(error){if(db===localDb)setMessage(errorText(error,t.couldNotCreateTrip));}finally{setBusy(false);}};
  const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);if(!here())return;say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
@@ -418,7 +433,7 @@ export function App(){
  if(user===undefined)return <Loading label={t.gathering}/>;
  if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsent changes. They are sent once offline access is on again (t.held).
- if((!user&&!view&&!(account&&localDb?.owner))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
+ if((!user&&!view&&!(localDb?.owner&&(account||trips.length&&trusted())))||signedOut)return <SignIn initialNotice={message||undefined} onSignedIn={async u=>{const {isNew,...plain}=u;setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  if(selected&&!account&&view?.trip.id!==selected)return <Loading label={t.loadingTrip}/>;
  const incomplete=offline||!confirmed||pending>0||trip.receipts.some(r=>['queued','processing','review','failed'].includes(r.status))||trip.expenses.some(e=>e.status==='draft');
  const viewer=view?.role==='viewer';
@@ -428,12 +443,12 @@ export function App(){
  return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={inTrip?t.switchCurrent(trip.name):t.allTrips}><span className="eyebrow">{inTrip?t.yourVacation:t.trips}</span><strong>{inTrip?trip.name:t.allTrips}</strong><small>{inTrip?t.switchTrip:t.chooseTrip}</small></button>{inTrip&&<nav className="nav">{SECTIONS.map(([key,Icon])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={t.nav[key]} title={t.nav[key]} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{t.nav[key]}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>{t.motto}</span></div><button type="button" className="text-button small-user" aria-label={t.yourAccount(user?.name??t.guest)} aria-current={account?'page':undefined} onClick={()=>setAccount(true)}><UserCog size={16} aria-hidden="true"/> {user?.name??t.guest}</button><button className="text-button" onClick={logout}>{t.signOut}</button></div></aside><div className="main-wrap"><header className={`topbar${inTrip?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{inTrip&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={t.switchCurrent(trip.name)}><span>{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{account?t.account:<>{inTrip?trip.name:t.yourVacations} <span>/</span> {t.breadcrumb[tab]}</>}</div><div className="top-actions">{inTrip&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending||elsewhere?<CloudUpload size={16}/>:!confirmed?<RefreshCw size={16}/>:<Wifi size={16}/>}<span>{offline?t.offline:conflicts?t.conflicts(conflicts):pending?t.pending(pending):!confirmed?t.checking:elsewhere?t.elsewhere(elsewhere):t.allSynced}</span></span>{!viewer&&!trip.archived&&<Button onClick={()=>setModal('add-choice')}> <Plus size={18}/> {t.addNew}</Button>}</>}{!inTrip&&!account&&user&&<button type="button" className="account-chip" data-account-link="" aria-label={t.yourAccount(user.name,user.email)} onClick={()=>setAccount(true)}><span><strong>{user.name}</strong><small>{user.email}</small></span><UserCog size={18} aria-hidden="true"/></button>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}{user&&!trusted()&&pending+elsewhere>0&&<Notice><span>{t.held(pending+elsewhere)}</span><button type="button" className="text-button" onClick={()=>void sendHeld()}>{t.sendHeld}</button></Notice>}<TickProvider>
  {account?<><div role="status" className="account-note">{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16} aria-hidden="true"/></div>}</div>
   <Account key={String(naming)} user={user} view={view} back={selected?view?.trip.name??null:null} onBack={()=>{if(selected)setAccount(false);else void showTrips();}} onRename={(name,language)=>rename(name,language,()=>say(t.saved,true))} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} onLogout={()=>void logout()} onReconnect={reconnect} onOffline={onOfflineAccess}/></>
- :!selected?<><Invitations key={user?.id} reload={loadTrips}/><TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} unsent={unsent} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
+ :!selected?<>{!listed.current&&trips.length>0&&<Notice>{t.savedTrips}</Notice>}{user&&<Invitations key={user.id} reload={loadTrips}/>}<TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} unsent={unsent} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}/></>:
  <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:t.tripTogether}</div><h1>{tab==='today'?t.hello(user?.name?.split(' ')[0]):t.headings[tab]}</h1><p>{tab==='today'?t.happening(trip.name):t.leads[tab]}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>{t.archived}{view?.role==='organizer'?` ${t.unarchive}`:''}</Notice>}{conflicts>0&&<Notice>{t.changesRefused}</Notice>}
  {tab==='balances'&&<p className="helper">{t.checkSynced}</p>}{viewer&&<Notice>{t.viewerOnly}</Notice>}{projected.invalid&&<Notice>{t.noBalances}</Notice>}{tab==='today'&&<Today me={me} role={view?.role??'member'} incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={me} role={view?.role??'member'} save={save} resolve={resolve} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.invalid&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.invalid&&!incomplete&&<Statements key={trip.id} trip={trip}/>}
  {tab==='balances'&&view&&<WiseCard key={`wise-${trip.id}`} trip={trip} email={user?.email} onSignedOut={()=>{if(here())void refresh(trip.id);}}/>}{tab==='people'&&!view&&<p className="helper" role="status">{t.loadingTrip}</p>}{tab==='people'&&view&&<People onSignupChange={setSignupOpen} trip={trip} view={view} user={user} onAccount={()=>setAccount(true)} onLogout={logout} save={save} remove={remove} describeActivity={t.activity} onTripDeleted={()=>{if(!here())return;setMessage(t.tripDeleted);void showTrips();}} onMessage={say} onInvite={()=>setModal('invite')} pending={pending} elsewhere={elsewhere} selected={selected!} onRefresh={()=>refresh(selected!)} busy={busy}/>}</>}
  </TickProvider></main><LiveNotices notices={account?[]:notices} onDismiss={id=>setNotices(n=>n.filter(x=>x.id!==id))}/>{inTrip&&<nav className="mobile-nav" aria-label={t.sections}>{SECTIONS.map(([key,Icon])=><button key={key} className={onList(key)?'active':''} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{t.tabs[key]}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}</div>
- {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?t.dialogs.trip:modal==='invite'?t.dialogs.invite:modal==='scan'?t.dialogs.scan:t.dialogs.add}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label={common.close}><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>{t.newTrip.where}<input name="name" placeholder={t.newTrip.example} required autoFocus/></label><div className="form-row"><label>{t.newTrip.firstDay}<input type="date" name="start" defaultValue={today()} required/></label><label>{t.newTrip.lastDay}<input type="date" name="end" defaultValue={today()} required/></label></div><label>{t.newTrip.currency}<select name="currency" defaultValue="EUR"><option value="EUR">{t.newTrip.euro} (EUR)</option><option value="USD">{t.newTrip.dollar} (USD)</option></select></label><p className="helper">{t.newTrip.currencyFixed}</p><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>{t.newTrip.create} <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>{t.invite.lead}</p><label>{t.invite.access}<select name="role"><option value="member">{t.invite.member}</option><option value="viewer">{t.invite.viewer}</option></select></label><label>{t.invite.email}<input type="email" name="email" required placeholder={t.invite.example}/></label><Button type="submit" disabled={busy}>{t.invite.send} <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onDone={()=>{if(!here())return;setModal(null);refresh(selected!);setTab('expenses');}} onMessage={say}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><Choice text={t.choices.expense}/></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><Choice text={t.choices.scan}/></button><button onClick={()=>openPlan('event')}><CalendarDays/><Choice text={t.choices.event}/></button><button onClick={()=>openPlan('leg')}><Plane/><Choice text={t.choices.leg}/></button><button onClick={()=>openPlan('stay')}><BedDouble/><Choice text={t.choices.stay}/></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><Choice text={t.choices.shopping}/></button></div>}</div></div>}
+ {modal&&<div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)setModal(null);}}><BackToClose onClose={()=>setModal(null)}/><div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-head"><div><span className="eyebrow">Splitfairy</span><h2 id="modal-title">{modal==='new-trip'?t.dialogs.trip:modal==='invite'?t.dialogs.invite:modal==='scan'?t.dialogs.scan:t.dialogs.add}</h2></div><button className="icon-button" onClick={()=>setModal(null)} aria-label={common.close}><X/></button></div>{modal==='new-trip'?<form className="form-stack" onSubmit={onTrip}><label>{t.newTrip.where}<input name="name" placeholder={t.newTrip.example} required autoFocus/></label><div className="form-row"><label>{t.newTrip.firstDay}<input type="date" name="start" defaultValue={today()} required/></label><label>{t.newTrip.lastDay}<input type="date" name="end" defaultValue={today()} required/></label></div><label>{t.newTrip.currency}<select name="currency" defaultValue="EUR"><option value="EUR">{t.newTrip.euro} (EUR)</option><option value="USD">{t.newTrip.dollar} (USD)</option></select></label><p className="helper">{t.newTrip.currencyFixed}</p><ThemePicker value={newTheme} onChange={setNewTheme}/><Button type="submit" disabled={busy}>{t.newTrip.create} <ArrowRight size={17}/></Button></form>:modal==='invite'?<form className="form-stack" onSubmit={onInvite}><p>{t.invite.lead}</p><label>{t.invite.access}<select name="role"><option value="member">{t.invite.member}</option><option value="viewer">{t.invite.viewer}</option></select></label><label>{t.invite.email}<input type="email" name="email" required placeholder={t.invite.example}/></label><Button type="submit" disabled={busy}>{t.invite.send} <Mail size={17}/></Button></form>:modal==='scan'?<Scan trip={trip} selected={selected!} onQueued={count} onDone={()=>{if(!here())return;setModal(null);refresh(selected!);setTab('expenses');}} onMessage={say}/>:<div className="choice-grid"><button onClick={()=>{setTab('expenses');setModal(null);setAddExpense({});}}><Coins/><Choice text={t.choices.expense}/></button><button onClick={()=>{setModal('scan');}}><ImagePlus/><Choice text={t.choices.scan}/></button><button onClick={()=>openPlan('event')}><CalendarDays/><Choice text={t.choices.event}/></button><button onClick={()=>openPlan('leg')}><Plane/><Choice text={t.choices.leg}/></button><button onClick={()=>openPlan('stay')}><BedDouble/><Choice text={t.choices.stay}/></button><button onClick={()=>{setTab('shopping');setModal(null);}}><ShoppingBasket/><Choice text={t.choices.shopping}/></button></div>}</div></div>}
  {naming&&user&&<NameSheet user={user} onClose={()=>setNaming(false)} onRename={(name,language)=>rename(name,language,u=>{setNaming(false);say(t.welcome(u.name.split(' ')[0]),true);})}/>}
  </div>;
 }
@@ -474,7 +489,7 @@ function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueD
  const summary=projected.transfers.length?projected.transfers.map(x=>t.balances.pays(family(x.from),family(x.to),`${formatCurrency(x.amount,trip.currency)} ${trip.currency??'EUR'}`)).join('\n'):t.balances.settled;
  return <>{overdueDays>0&&<div className="urgent-banner" role="alert"><AlertTriangle size={22} aria-hidden="true"/><div><strong>{t.balances.overdueFor(overdueDays)}</strong><p>{t.balances.stillOpen(trip.name,fmt(trip.end),projected.transfers.length)} {trip.remindersOff?t.balances.remindersPaused:t.balances.remindersWeekly} {t.balances.recordEach}</p></div></div>}<div className="balance-banner"><div><span className="eyebrow">{t.balances.fairWay}</span><h2>{incomplete?t.balances.incomplete:projected.transfers.length?t.balances.ready:t.balances.settled}</h2><p>{incomplete?t.balances.incompleteHint:projected.optimal?t.balances.fewest:t.balances.simplified}</p></div><Wallet size={58}/></div><div className="two-column"><section className="card"><div className="card-head"><h2>{t.balances.who}</h2><button className="text-button" onClick={async()=>{await navigator.clipboard.writeText(summary);}}>{t.balances.copy}</button></div>{projected.transfers.length?projected.transfers.map((x,i)=><div className="transfer-row" key={i}><span className="number-badge">{i+1}</span><div><strong>{family(x.from)}</strong><small>{t.balances.paysTo(family(x.to))}</small>{overdueDays>0&&<span className="overdue-badge">{t.balances.overdue(overdueDays)}</span>}</div><b>{formatCurrency(x.amount,trip.currency)}</b><button type="button" disabled={incomplete||role==='viewer'} className="text-button row-action" onClick={()=>setSheet({preset:x})} aria-label={t.balances.markLabel(family(x.from),family(x.to))}>{t.balances.markPaid}</button></div>):<Empty icon={<Check/>} heading={incomplete?t.balances.provisional:t.balances.nothing} body={incomplete?t.balances.mayBeMissing:t.balances.even}/>}</section><section className="card"><div className="card-head"><h2>{t.balances.families}</h2></div>{trip.families.map(f=><div className="balance-row" key={f.id}><span className="avatar">{f.name.slice(0,1).toUpperCase()}</span><div><strong>{f.name}</strong><small>{projected.values[f.id]>0?t.balances.state.owed:projected.values[f.id]<0?t.balances.state.owes:incomplete?t.balances.state.provisional:t.balances.state.settled}</small></div><b className={(projected.values[f.id]??0)>=0?'positive':'negative'}>{formatCurrency(Math.abs(projected.values[f.id]??0),trip.currency)}</b></div>)}{!trip.families.length&&<Empty icon={<Users/>} heading={t.balances.addFamilies} body={t.balances.addFamiliesHint}/>}</section></div><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadyPaid}</span><h2>{t.balances.record}</h2></div></div><form className="inline-form" onSubmit={record}>{paymentError&&<p role="alert">{paymentError}</p>}<div className="form-row"><label>{t.balances.from}<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.to}<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.amountIn(trip.currency??'EUR')}<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="decimal" placeholder={money(2500)} required/></label></div><AmountRead value={amount} currency={trip.currency}/><Button type="submit" disabled={busy||incomplete||role==='viewer'}>{t.balances.recordPayment} <Check size={17}/></Button></form></section><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadySettled}</span><h2>{t.balances.recorded}</h2></div></div><RepaymentList trip={trip} user={user} role={role} onOpen={p=>setSheet({payment:p})}/></section>{sheet&&<RepaymentSheet trip={trip} payment={sheet.payment} preset={sheet.preset} save={save} remove={remove} busy={busy} onClose={()=>setSheet(null)}/>}</>;
 }
-function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone:()=>void;/** `fades` is for a plain confirmation; a problem stays until tapped. */onMessage:(s:string,fades?:boolean)=>void}){
+function Scan({trip,selected,onQueued,onDone,onMessage}:{trip:Trip;selected:string;/** A photo waits on this device now. */onQueued:()=>Promise<void>;onDone:()=>void;/** `fades` is for a plain confirmation; a problem stays until tapped. */onMessage:(s:string,fades?:boolean)=>void}){
  // Photos from the camera (one at a time, as often as needed) and from the library or Files (several at once); each becomes its own receipt.
  const [files,setFiles]=useState<{id:string;file:File;url:string}[]>([]),[busy,setBusy]=useState(''),[failed,setFailed]=useState(0);
  // Copy the picked files right away: the input is cleared after each pick so the same button can be used again.
@@ -495,13 +510,13 @@ function Scan({trip,selected,onDone,onMessage}:{trip:Trip;selected:string;onDone
   if(one){
    setBusy(t.scan.uploadingPhotos(files.length));
    try{const photos:File[]=[];for(const item of files)photos.push(await shrinkPhoto(item.file));if(db!==localDb)return;const [first,...more]=photos;
-    if(trusted()){await queuePhoto(selected,first,more);setBusy('');onMessage(t.scan.savedOne);onDone();return;}
+    if(trusted()){await queuePhoto(selected,first,more);await onQueued();setBusy('');onMessage(t.scan.savedOne);onDone();return;}
     await api.receipt(selected,first,files[0].id,more);setBusy('');onMessage(t.scan.uploadedOne(files.length),true);onDone();}
    catch(error){setBusy('');setFailed(files.length);onMessage(errorText(error,t.scan.couldNotUpload));}
    return;
   }
   for(const [i,item] of files.entries()){setBusy(t.scan.uploadingOf(i+1,files.length));
-   try{const photo=await shrinkPhoto(item.file);if(db!==localDb)return;if(trusted()){await queuePhoto(selected,photo);queued++;}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
+   try{const photo=await shrinkPhoto(item.file);if(db!==localDb)return;if(trusted()){await queuePhoto(selected,photo);queued++;await onQueued();}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
   setBusy('');
   if(left.length){setFiles(left);setFailed(left.length);onMessage(t.scan.someFailed(sent+queued,left.length));return;}
   onMessage(queued?t.scan.saved(queued):t.scan.uploaded(sent));onDone();};

@@ -306,7 +306,7 @@ export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,re
      {photos.map(photo=><div key={photo.id} className="conflict">
       <strong>{photo.error?t.sync.photoFailed:t.sync.photoWaiting}</strong><span>{photo.error?errorText(photo):t.sync.photoWaitingHint}</span>
       {photo.error&&<button className="text-button" onClick={async()=>{await localDb.photos.update(photo.id,{error:undefined,code:undefined,params:undefined});onRefresh();}}>{t.sync.retry}</button>}
-      <button className="text-button" onClick={async()=>{if(!confirm(t.sync.confirmDiscard(1+(photo.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
+      <button className="text-button" onClick={async()=>{const now=await localDb.photos.get(photo.id);if(now&&!confirm((now.tried?t.sync.confirmDiscardTried:t.sync.confirmDiscard)(1+(now.more?.length??0))))return;try{await discardPhoto(photo.id);onRefresh();}catch(error){onMessage(errorText(error,t.failed));}}}>{t.sync.discard}</button>
      </div>)}
      {refused?.entries.map(entry=><RefusedChange key={entry.id} entry={entry} server={refused.server} shown={trip} refresh={onRefresh}/>)}
      <Button kind="ghost" onClick={onRefresh}>{t.sync.check} <ArrowRight size={16}/></Button></div>
