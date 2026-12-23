@@ -95,11 +95,16 @@ export function App(){
   if(cached){const saved={...cached,trip:overlay(cached.trip,commands)};setView(prev=>first&&prev?.trip.id===id?prev:saved);}
   await count();return !!cached;
  };
+ /** The account whose entry is being saved, or was refused because the session had ended. Nothing else on this device has it. */
+ const entry=useRef<typeof localDb|null>(null);
  /** The session is over. What was not sent stays on the device, locked, until its owner has signed in and turned offline access on again. */
  const expire=async(db:typeof localDb)=>{
   await lockDevice(db.owner).catch(()=>{});if(leaving||db!==localDb)return;
+  // Only what is really here is called kept. Without readable storage nothing is.
+  const kept=unsentCount(...Object.values(await unsentByTrip().catch(()=>({}))));if(leaving||db!==localDb)return;
+  const lost=entry.current===db;entry.current=null;
   openAccount('');setUser(null);setSignedOut(true);setView(null);setConfirmed(false);setTrips([]);setUnsent({});setModal(null);setNotices([]);setNaming(false);
-  putMessage(t.signInAgain);
+  putMessage([t.signInAgain,kept&&t.unsentKept,lost&&t.entryNotKept].filter(Boolean).join(' '));
  };
  /** The server has confirmed that this trip is no longer theirs. Unsent work goes with it, and that is said. */
  const forget=async(id:string,open:boolean)=>{
@@ -246,7 +251,8 @@ export function App(){
    // Their saved trip is open already: what they do in it must not be interrupted.
    if(u&&u.id===shown?.owner){followAccount(u.language);setUser(u);await settle(u,null);}
    else if(u)await enter(u);
-   else{await lockDevice(localStorage.getItem(trustedKey)??'');openAccount('');setView(null);setUnsent({});setUser(null);setSignedOut(true);if(shown)putMessage(t.signInAgain);}
+   else if(shown)await expire(shown);
+   else{await lockDevice(localStorage.getItem(trustedKey)??'');openAccount('');setView(null);setUnsent({});setUser(null);setSignedOut(true);}
   }).catch(async()=>{
    if(!live||shown&&shown!==localDb)return;
    // A later request may have got through already, and then it is known who this is.
@@ -278,7 +284,7 @@ export function App(){
   if(me){followAccount(me.language);setUser(me);if(!selectedRef.current)setOffline(false);await loadTrips(true);return;}
   // An open trip finds out by itself.
   if(selectedRef.current)return;
-  await lockDevice(db.owner);if(db!==localDb)return;openAccount('');setSignedOut(true);setNaming(false);putMessage(t.signInAgain);
+  await expire(db);
  };
  useEffect(()=>{const onOnline=()=>{if(user===null&&!signedOut)void reconnect();/* An open trip is back once the server has answered. */if(selected)refresh(selected);else{setOffline(false);void syncOthers();}};const onOffline=()=>setOffline(true);window.addEventListener('online',onOnline);window.addEventListener('offline',onOffline);return()=>{window.removeEventListener('online',onOnline);window.removeEventListener('offline',onOffline);};},[selected,refresh,user,signedOut]);
  useEffect(()=>{if(signedOut)return;const timer=setInterval(()=>{
@@ -332,13 +338,13 @@ export function App(){
   if(command.entity==='payment'&&command.action==='save'&&!status.valid)return unavailable(t.resolveBalances);
   const id=selected,db=localDb;
   if(!quiet){setBusy(true);setMessage('');}
-  let sent=true;
+  let sent=true;entry.current=trusted()?null:db;
   try{
    if(trusted()){sent=await queue(id,command,shown.flatMap(item=>builtBy(item)??[]),
      // Not for a form whose setting changed while it was open: that one names an older version, to be compared.
      command.entity==='trip'&&command.expectedVersion===trip.version?touched(trip,command.value):undefined);await showLocal(id);}
    else{
-    const next=await api.command(id,command);
+    const next=await api.command(id,command);if(entry.current===db)entry.current=null;
     if(db!==localDb||selectedRef.current!==id)return false;
     setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
    }
@@ -347,6 +353,8 @@ export function App(){
    else{const only=trusted()&&(offline||!confirmed);if(!quiet||only)say(only?t.savedHere:t.saved,true);}
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
+   // Any other refusal leaves the form open, and says so there.
+   entry.current=error instanceof SessionExpired||error instanceof ApiError&&error.status===401?db:null;
    setMessage(errorText(error,common.couldNotSave));
    if(mustConfirm)throw error;
    void refresh(id);return false;

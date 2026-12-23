@@ -82,12 +82,14 @@ async function signIn(page:Page,email:string){
  await page.getByLabel('Email address').fill(email);await page.getByRole('button',{name:'I already have a code'}).click();
  await page.getByLabel('Your six-digit code').fill('123456');await page.getByRole('button',{name:'Sign in',exact:true}).click();
 }
+const signInAgain='Sign in again to continue.';
+const shared=(page:Page)=>page.addInitScript(()=>localStorage.removeItem('splitfairy-personal-device'));
 /** A change that waits in Lake week when the session is found to be over. */
 async function expireWithWork(page:Page,world:World){
  await open(page,world);
  await world.offline();await addFamily(page,'Birch');
  world.state.session=null;await world.online();
- await expect(page.getByText(/^Sign in again to/)).toBeVisible();
+ await expect(page.getByText(`${signInAgain} Changes that were not sent yet are kept on this device.`,{exact:true})).toBeVisible();
  expect(await world.unsent()).toEqual(['pending']);
 }
 
@@ -175,6 +177,32 @@ test('WEB-X-02 a scanned receipt counts as unsent from the moment it is on this 
  world.answerAgain();
  await expect(sync(page)).toContainText('All synced');await expect(page.getByText('Everything is up to date')).toBeVisible();
  expect(world.store.getTrip(owner,world.ids['Lake week']).receipts).toHaveLength(1);
+});
+test('WEB-X-02 on a shared device an entry that was cut off by the end of the session is not called kept',async({page,world})=>{
+ await shared(page);await open(page,world,'Lake week','/people');
+ await page.getByRole('button',{name:'Add family',exact:true}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByLabel('Family name').fill('Birch');
+ world.state.session=null;await dialog.getByRole('button',{name:'Add family'}).click();
+ await expect(page.getByText(`${signInAgain} Your last entry was not kept on this device. After signing in, check whether it is there.`,{exact:true})).toBeVisible();
+ expect(await world.unsent()).toEqual([]);expect(world.families('Lake week')).toEqual([]);
+ // Signed in again, and the next time there is nothing left to say about it.
+ await signIn(page,owner.email);await expect(sync(page)).toContainText('All synced');
+ world.state.session=null;await world.online();
+ await expect(page.getByText(signInAgain,{exact:true})).toBeVisible();
+});
+for(const device of ['personal','shared'] as const)for(const [language,text] of [['en',signInAgain],['de','Melde dich wieder an, um weiterzumachen.']] as const)test(`WEB-X-02 with nothing unsent on a ${device} device, the end of a session promises nothing (${language})`,async({page,world})=>{
+ if(device==='shared')await shared(page);
+ await open(page,world);
+ await page.evaluate(async language=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage(language);},language);
+ world.state.session=null;await world.online();
+ await expect(page.getByText(text,{exact:true})).toBeVisible();
+});
+test('WEB-X-02 a session that has ended before a slow start still names the work that is kept',async({page,world})=>{
+ await open(page,world);await world.offline();await addFamily(page,'Birch');world.state.offline=false;
+ world.stall();await page.goto('/');await expect(here(page,'Lake week')).toBeVisible({timeout:10_000});
+ world.state.session=null;world.answerAgain();
+ await expect(page.getByText(`${signInAgain} Changes that were not sent yet are kept on this device.`,{exact:true})).toBeVisible();
+ expect(await world.unsent()).toEqual(['pending']);
 });
 test('WEB-X-02 after signing in again, unsent work is named and sent on request',async({page,world})=>{
  const {state}=world;

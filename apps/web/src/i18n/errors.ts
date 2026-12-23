@@ -7,7 +7,7 @@ import {plural} from './messages.js';
 export const LOCAL_ERRORS={
  SERVER_UNREADABLE:'Unexpected server response. Reconnect and try again.',
  REFUSED_AS_TOO_LARGE:'This is too large for the server to accept.',
- SESSION_EXPIRED:'Please sign in again. Changes that were not sent yet are kept on this device.',
+ SESSION_EXPIRED:'Sign in again to continue.',
  OTHER_ACCOUNT:'The active account changed. Reload this page.',
  BUILDS_ON_REFUSED:'It builds on an earlier change to the same item that was not saved.',
  OFFLINE_PERSONAL_ONLY:'Offline saving requires a personal device.',
@@ -36,7 +36,7 @@ type German<R>={[C in keyof R]:R[C] extends string?string:R[C]};
 const LOCAL_DE:German<typeof LOCAL_ERRORS>={
  SERVER_UNREADABLE:'Unerwartete Antwort vom Server. Verbinde dich neu und versuch es noch einmal.',
  REFUSED_AS_TOO_LARGE:'Das ist zu groß. Der Server nimmt es nicht an.',
- SESSION_EXPIRED:'Bitte melde dich wieder an. Noch nicht gesendete Änderungen bleiben auf diesem Gerät.',
+ SESSION_EXPIRED:'Melde dich wieder an, um weiterzumachen.',
  OTHER_ACCOUNT:'Inzwischen ist ein anderes Konto angemeldet. Lade diese Seite neu.',
  BUILDS_ON_REFUSED:'Diese Änderung baut auf einer früheren am selben Eintrag auf, die nicht gespeichert wurde.',
  OFFLINE_PERSONAL_ONLY:'Offline speichern geht nur auf einem persönlichen Gerät.',
