@@ -75,11 +75,13 @@ export function useBackToClose(onClose:()=>void){
   if(pending!==undefined){pending.cancelled=true;pendingBack.delete(id);}
   // A sheet that replaces one just closed (e.g. "Add new" → "Add stay") takes over its history entry.
   else if(closing!==undefined){pendingBack.get(closing)!.cancelled=true;pendingBack.delete(closing);history.replaceState({...(history.state??{}),sheet:id},'');}
-  else if(history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');
+  // Opened while a closed sheet is still stepping back: that step must not close this one, so its entry comes after it.
+  let open=true;
+  whenHistorySettled(()=>{if(open&&history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');});
   const onPop=()=>{if(history.state?.sheet!==id)close.current();};
   window.addEventListener('popstate',onPop);
   // React re-mounts within the same commit, so a microtask is late enough to tell a close from a re-mount.
-  return()=>{window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
+  return()=>{open=false;window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
  },[id]);
 }
 /** For dialogs that are not a Sheet: back closes them too. */
