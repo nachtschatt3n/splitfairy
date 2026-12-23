@@ -1,7 +1,7 @@
 import {recordUsage} from './usage.js';
 import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {answered,rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
@@ -76,6 +76,7 @@ export class Store{
   CREATE INDEX IF NOT EXISTS invitation_recipient ON trip_invitations(email,expires);
   CREATE TABLE IF NOT EXISTS access_audit(trip_id TEXT NOT NULL,actor_id TEXT NOT NULL,email TEXT NOT NULL,action TEXT NOT NULL,role TEXT,at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS codes(email TEXT PRIMARY KEY,hash TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS browser_codes(email TEXT NOT NULL,browser TEXT NOT NULL,hash TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL,PRIMARY KEY(email,browser));
   CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS magic_links(email TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL,created_by TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS daily_usage(day INTEGER PRIMARY KEY,trips INTEGER NOT NULL,invitations INTEGER NOT NULL,expenses INTEGER NOT NULL,receipts INTEGER NOT NULL);
@@ -115,14 +116,14 @@ export class Store{
     this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.id);
     this.db.prepare('DELETE FROM access_tokens WHERE user_id=?').run(row.id);
     this.db.prepare('DELETE FROM magic_links WHERE created_by=? OR email=?').run(row.id,row.email);
-    this.db.prepare('DELETE FROM codes WHERE email=?').run(row.email);
+    this.forgetCodes(row.email);
     this.db.prepare('UPDATE users SET admin=? WHERE id=?').run(row.promote,row.id);
     this.db.prepare('INSERT INTO admin_audit VALUES(?,?,?)').run(row.id,row.promote,Date.now());
    }
-   if(changes.length)this.db.prepare('DELETE FROM codes WHERE email=?').run(email);
+   if(changes.length)this.forgetCodes(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM browser_codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);
@@ -316,7 +317,7 @@ export class Store{
    this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;
   }catch(error){this.db.exec('ROLLBACK');throw error;}
  }
- /** Per-email sign-in budget that survives new codes and spoofed client IPs: 5 codes and 10 wrong guesses per hour. */
+ /** Per-email sign-in budget that survives new codes and spoofed client IPs: 5 codes and 10 wrong guesses per hour (see takeCode). */
  authBudget(email:string,kind:'request'|'failure',now=Date.now()):boolean{
   const hour=3600_000,limits={request:5,failure:10};
   let row=this.db.prepare('SELECT window_start,requests,failures FROM auth_throttle WHERE email=?').get(email) as {window_start:number;requests:number;failures:number}|undefined;
@@ -328,8 +329,30 @@ export class Store{
   return true;
  }
  authLocked(email:string,now=Date.now()){const row=this.db.prepare('SELECT window_start,failures FROM auth_throttle WHERE email=?').get(email) as {window_start:number;failures:number}|undefined;return !!row&&now-row.window_start<3600_000&&row.failures>=10;}
- /** Stores a sign-in code hash for an address, replacing any earlier code. */
- issueCode(email:string,hash:string,expires:number){this.db.prepare('INSERT INTO codes(email,hash,expires,attempts) VALUES(?,?,?,0) ON CONFLICT(email) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,attempts=0').run(email,hash,expires);}
+ /** Stores the hash of a sign-in code. It replaces the earlier code of the address, which any browser may enter, and the
+  *  one of the browser that asked. A code an operator made (without a browser) replaces all of them. */
+ issueCode(email:string,hash:string,expires:number,browser?:string){
+  this.db.prepare('INSERT INTO codes(email,hash,expires,attempts) VALUES(?,?,?,0) ON CONFLICT(email) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,attempts=0').run(email,hash,expires);
+  if(browser)this.db.prepare('INSERT INTO browser_codes(email,browser,hash,expires,attempts) VALUES(?,?,?,?,0) ON CONFLICT(email,browser) DO UPDATE SET hash=excluded.hash,expires=excluded.expires,attempts=0').run(email,browser,hash,expires);
+  else this.db.prepare('DELETE FROM browser_codes WHERE email=?').run(email);
+ }
+ /**
+  * Uses up a sign-in code. Ten wrong ones in an hour lock an address, whoever entered them, so that nobody can go on
+  * guessing. The browser that asked for a code has a copy of its own, which a stranger can neither replace nor use up,
+  * and two tries at it even while the address is locked. An hour has at most five codes, so that allows ten more tries
+  * at most. Every wrong code counts, also where there is none: the answers must not tell who has access.
+  */
+ takeCode(email:string,hash:string,browser?:string,now=Date.now()):'right'|'wrong'|'locked'{
+  const locked=this.authLocked(email,now),supplied=Buffer.from(hash,'hex');
+  const same=(row:Record<string,unknown>|undefined)=>{const expected=Buffer.from(String(row?.hash??''),'hex');return expected.length===supplied.length&&timingSafeEqual(expected,supplied);};
+  const own=!!browser&&same(this.db.prepare('UPDATE browser_codes SET attempts=attempts+1 WHERE email=? AND browser=? AND expires>=? AND attempts<? RETURNING hash').get(email,browser,now,locked?2:5));
+  if(own||!locked&&same(this.db.prepare('UPDATE codes SET attempts=attempts+1 WHERE email=? AND expires>=? AND attempts<5 RETURNING hash').get(email,now))){
+   this.forgetCodes(email);return 'right';
+  }
+  if(locked)return 'locked';
+  this.authBudget(email,'failure',now);return 'wrong';
+ }
+ private forgetCodes(email:string){for(const table of ['codes','browser_codes'])this.db.prepare(`DELETE FROM ${table} WHERE email=?`).run(email);}
  /** Organizers can revoke access; nobody removes themselves, so a trip always keeps an organizer. */
  removeMember(actor:User,tripId:string,email:string){
   this.accessChange(()=>{
@@ -435,6 +458,7 @@ export class Store{
  prune(now=Date.now()){
   this.db.prepare('DELETE FROM sessions WHERE expires<?').run(now);
   this.db.prepare('DELETE FROM codes WHERE expires<?').run(now);
+  this.db.prepare('DELETE FROM browser_codes WHERE expires<?').run(now);
   this.db.prepare('DELETE FROM magic_links WHERE expires<?').run(now);
   this.db.prepare('DELETE FROM auth_throttle WHERE window_start<?').run(now-3600_000);
   this.db.prepare('DELETE FROM invite_throttle WHERE window_start<=?').run(now-86400_000);

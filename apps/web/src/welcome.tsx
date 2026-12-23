@@ -13,7 +13,7 @@ import {LANGUAGES,type Language} from '../../../packages/domain/src/language.js'
 type Notice={kind:'info'|'error';text:string};
 const validEmail=(v:string)=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 const digits=(v:string)=>v.replace(/\D/g,'');
-const failure=(error:unknown):Notice=>({kind:'error',text:error instanceof ApiError&&error.status===401?t.codeRefused:errorText(error,t.signInFailed)});
+const failure=(error:unknown):Notice=>({kind:'error',text:error instanceof ApiError&&error.status===401&&error.code!=='SIGN_IN_LOCKED'?t.codeRefused:errorText(error,t.signInFailed)});
 
 const SLIDES=['today','plan','packing','receipt','settle'] as const;
 const shot=(slide:string)=>`/tour/${slide}.png`;

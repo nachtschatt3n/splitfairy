@@ -2,7 +2,7 @@ import {pruneUsage,recordUsage,usageTotals} from './usage.js';
 import Fastify,{LogController,type FastifyInstance,type FastifyReply,type FastifyRequest} from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
-import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomBytes,randomInt,randomUUID} from 'node:crypto';
 import type {ServerResponse} from 'node:http';
 import {join} from 'node:path';
 import {normalizePage,normalizePhoto,publishFiles,publishPages,removeUnlinked,recoverPages,retireSources,samePicture} from './receipt-files.js';
@@ -170,17 +170,21 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const body=z.object({signupOpen:z.boolean()}).parse(request.body);config.store.setSetting('signup_open',String(body.signupOpen));return {signupOpen:signupOpen()};
  });
  app.get('/api/v1/me',async(request)=>{try{return auth(request);}catch{return null;}});
+ /** Tells apart the browsers that asked for a code (see Store.takeCode). A random value for an hour, not a session. */
+ const browserOf=(request:FastifyRequest)=>{const value=request.cookies.splitfairy_browser;return value?sha(value):undefined;};
  /** Sign-in emails on their way. A stop waits for them, as it does for requests. */
  const signInMails=new Set<Promise<void>>();
  app.addHook('onClose',async()=>{await Promise.all(signInMails);});
- app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request)=>{
+ app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const {email}=z.object({email:emailSchema}).parse(request.body);
+  const browser=request.cookies.splitfairy_browser?.match(/^[\w-]{43}$/)?.[0]??randomBytes(32).toString('base64url');
+  reply.setCookie('splitfairy_browser',browser,{httpOnly:true,sameSite:'strict',secure,path:'/api/v1/auth',maxAge:3600});
   // Same response whether or not the address may sign in, whether or not the budget is spent, and without waiting for
   // the mail server: how long it takes, or that it fails, would tell a stranger that the address has access.
   if(config.store.canLogin(email,adminEmail,signupOpen())&&config.store.authBudget(email,'request')){
    const code=String(randomInt(0,1_000_000)).padStart(6,'0');
    // 30 minutes: some mail providers deliver slowly; attempts per code and per hour stay limited.
-   config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000);
+   config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000,sha(browser));
    const mail=signInEmail(code,config.store.userByEmail(email)?.language);
    const sending:Promise<void>=config.sendMail(email,mail.subject,mail.text,mail.html)
     .catch(()=>app.log.error('sign-in email failed')).finally(()=>signInMails.delete(sending));
@@ -199,12 +203,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.post('/api/v1/auth/verify',{config:{rateLimit:{max:10*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const input=codeSchema.parse(request.body);
-  const row=config.store.db.prepare('SELECT hash,expires,attempts FROM codes WHERE email=?').get(input.email) as {hash:string;expires:number;attempts:number}|undefined;
-  if(!row||row.expires<Date.now()||row.attempts>=5||config.store.authLocked(input.email)){reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
-  config.store.db.prepare('UPDATE codes SET attempts=attempts+1 WHERE email=?').run(input.email);
-  const supplied=Buffer.from(codeHash(config.secret,input.email,input.code),'hex'),expected=Buffer.from(row.hash,'hex');
-  if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){config.store.authBudget(input.email,'failure');reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
-  config.store.db.prepare('DELETE FROM codes WHERE email=?').run(input.email);
+  const result=config.store.takeCode(input.email,codeHash(config.secret,input.email,input.code),browserOf(request));
+  if(result!=='right'){reply.status(401);return failed(result==='locked'?'SIGN_IN_LOCKED':'SIGN_IN_CODE_INVALID');}
   if(!config.store.canLogin(input.email,adminEmail,signupOpen())){reply.status(401);return failed('SIGN_IN_NOT_ALLOWED');}
   return startSession(input.email,reply,input.name);
  });

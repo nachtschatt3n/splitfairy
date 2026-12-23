@@ -15,6 +15,7 @@ export const ERRORS={
  CROSS_ORIGIN_WRITE:'Cross-origin write denied',
  ORIGIN_INVALID:'Invalid origin',
  SIGN_IN_CODE_INVALID:'Invalid or expired code',
+ SIGN_IN_LOCKED:'Too many wrong codes for this address. Wait up to an hour, or ask the administrator for a sign-in link.',
  SIGN_IN_NOT_ALLOWED:'This address can no longer sign in',
  SIGN_IN_LINK_USED:'This sign-in link has expired or was already used',
  SIGN_IN_LINK_ADDRESS:'This address cannot sign in: invite the address to a trip, or open sign-up',

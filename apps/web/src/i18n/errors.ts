@@ -56,6 +56,7 @@ const DE:German<typeof ERRORS>={
  CROSS_ORIGIN_WRITE:'Diese Änderung kam von einer fremden Seite und wurde abgelehnt.',
  ORIGIN_INVALID:'Die Herkunft der Anfrage ist ungültig.',
  SIGN_IN_CODE_INVALID:'Der Code ist ungültig oder abgelaufen.',
+ SIGN_IN_LOCKED:'Zu viele falsche Codes für diese Adresse. Warte bis zu einer Stunde oder bitte den Administrator um einen Anmeldelink.',
  SIGN_IN_NOT_ALLOWED:'Mit dieser Adresse kannst du dich nicht mehr anmelden.',
  SIGN_IN_LINK_USED:'Dieser Anmeldelink ist abgelaufen oder wurde schon benutzt.',
  SIGN_IN_LINK_ADDRESS:'Diese Adresse kann sich nicht anmelden: Lade sie zu einer Reise ein oder erlaube die Registrierung.',
