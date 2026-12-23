@@ -2,13 +2,14 @@ import {pruneUsage,recordUsage,usageTotals} from './usage.js';
 import Fastify,{LogController,type FastifyInstance,type FastifyReply,type FastifyRequest} from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
-import {createHash,createHmac,randomBytes,randomInt,randomUUID,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomBytes,randomInt,randomUUID} from 'node:crypto';
 import type {ServerResponse} from 'node:http';
 import {join} from 'node:path';
-import {normalizePage,normalizePhoto,publishPages,recoverPages,retireSources,samePicture} from './receipt-files.js';
+import {normalizePage,normalizePhoto,publishFiles,publishPages,removeUnlinked,recoverPages,retireSources,samePicture} from './receipt-files.js';
+import {storageRoom} from './storage.js';
 import {openRoom,uploadRoom,LARGEST} from './rooms.js';
 import {checkShape} from './body-shape.js';
-import {mkdir,open,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {open,readFile,rm,stat} from 'node:fs/promises';
 import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip,TRIP_LIMIT} from './store.js';
@@ -40,7 +41,7 @@ const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v
 /** A refusal as the app and API read it: the English text, and the code the app translates it by. */
 const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
-export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
+export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
 export async function createApp(config:Config):Promise<FastifyInstance>{
  const secure=process.env.NODE_ENV==='production'||!!config.secureCookies;
@@ -170,16 +171,25 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const body=z.object({signupOpen:z.boolean()}).parse(request.body);config.store.setSetting('signup_open',String(body.signupOpen));return {signupOpen:signupOpen()};
  });
  app.get('/api/v1/me',async(request)=>{try{return auth(request);}catch{return null;}});
- app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request)=>{
+ /** Tells apart the browsers that asked for a code (see Store.takeCode). A random value for an hour, not a session. */
+ const browserOf=(request:FastifyRequest)=>{const value=request.cookies.splitfairy_browser;return value?sha(value):undefined;};
+ /** Sign-in emails on their way. A stop waits for them, as it does for requests. */
+ const signInMails=new Set<Promise<void>>();
+ app.addHook('onClose',async()=>{await Promise.all(signInMails);});
+ app.post('/api/v1/auth/request',{config:{rateLimit:{max:5*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const {email}=z.object({email:emailSchema}).parse(request.body);
-  // Same response whether or not the address may sign in, and whether or not the budget is spent.
+  const browser=request.cookies.splitfairy_browser?.match(/^[\w-]{43}$/)?.[0]??randomBytes(32).toString('base64url');
+  reply.setCookie('splitfairy_browser',browser,{httpOnly:true,sameSite:'strict',secure,path:'/api/v1/auth',maxAge:3600});
+  // Same response whether or not the address may sign in, whether or not the budget is spent, and without waiting for
+  // the mail server: how long it takes, or that it fails, would tell a stranger that the address has access.
   if(config.store.canLogin(email,adminEmail,signupOpen())&&config.store.authBudget(email,'request')){
    const code=String(randomInt(0,1_000_000)).padStart(6,'0');
    // 30 minutes: some mail providers deliver slowly; attempts per code and per hour stay limited.
-   config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000);
+   config.store.issueCode(email,codeHash(config.secret,email,code),Date.now()+30*60_000,sha(browser));
    const mail=signInEmail(code,config.store.userByEmail(email)?.language);
-   try{await config.sendMail(email,mail.subject,mail.text,mail.html);}
-   catch(error){throw Object.assign(new CodedError('SIGN_IN_MAIL_FAILED'),{statusCode:503,expose:true});}
+   const sending:Promise<void>=config.sendMail(email,mail.subject,mail.text,mail.html)
+    .catch(()=>app.log.error('sign-in email failed')).finally(()=>signInMails.delete(sending));
+   signInMails.add(sending);
   }
   return {ok:true};
  });
@@ -194,12 +204,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.post('/api/v1/auth/verify',{config:{rateLimit:{max:10*(config.authRateLimitFactor??1),timeWindow:'15 minutes'}}},async(request,reply)=>{
   const input=codeSchema.parse(request.body);
-  const row=config.store.db.prepare('SELECT hash,expires,attempts FROM codes WHERE email=?').get(input.email) as {hash:string;expires:number;attempts:number}|undefined;
-  if(!row||row.expires<Date.now()||row.attempts>=5||config.store.authLocked(input.email)){reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
-  config.store.db.prepare('UPDATE codes SET attempts=attempts+1 WHERE email=?').run(input.email);
-  const supplied=Buffer.from(codeHash(config.secret,input.email,input.code),'hex'),expected=Buffer.from(row.hash,'hex');
-  if(expected.length!==supplied.length||!timingSafeEqual(expected,supplied)){config.store.authBudget(input.email,'failure');reply.status(401);return failed('SIGN_IN_CODE_INVALID');}
-  config.store.db.prepare('DELETE FROM codes WHERE email=?').run(input.email);
+  const result=config.store.takeCode(input.email,codeHash(config.secret,input.email,input.code),browserOf(request));
+  if(result!=='right'){reply.status(401);return failed(result==='locked'?'SIGN_IN_LOCKED':'SIGN_IN_CODE_INVALID');}
   if(!config.store.canLogin(input.email,adminEmail,signupOpen())){reply.status(401);return failed('SIGN_IN_NOT_ALLOWED');}
   return startSession(input.email,reply,input.name);
  });
@@ -265,13 +271,19 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
  app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language:config.store.userByEmail(body.email)?.language});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
- const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:room.enter,config:{parts:UPLOAD_PARTS,small:true}};
+ const hasSpace=storageRoom(config.dataDir,config.backupDir??join(config.dataDir,'backups'),config.freeSpace);
+ /** Before the body is read. Everything but uploads goes on, so that a full disk does not stop the trip. */
+ const checkSpace=async(request:FastifyRequest)=>{
+  if(await hasSpace(Number(request.headers['content-length']??LARGEST)))return;
+  app.log.error({event:'storage_low'},'upload refused: too little free space');
+  throw Object.assign(new CodedError('STORAGE_FULL'),{statusCode:507,expose:true});
+ };
+ const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:[room.enter,checkSpace],config:{parts:UPLOAD_PARTS,small:true}};
  // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
   const trip=config.store.mutate(user,id,command);
-  if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await prunePhotoFiles(id,trip);
-  if(command.entity==='stay'&&command.action==='delete')await pruneFiles(id,trip);
+  if((command.entity==='stay'||command.entity==='event')&&command.action==='delete')await pruneStored(id);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,id),members:config.store.members(user,id)};
  }));
  app.get('/api/v1/trips/:tripId/expenses/:expenseId/revisions',async request=>{
@@ -319,11 +331,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   }catch(error){await file.close();throw error;}
  };
  const photoFolder=(tripId:string)=>join(config.dataDir,'photos',tripId);
- /** Removes image files whose photo is no longer on the trip (after a stay was deleted). */
- const prunePhotoFiles=async(tripId:string,trip:Trip)=>{
-  const keep=new Set((trip.photos??[]).map(p=>p.id));
-  const files=await readdir(photoFolder(tripId)).catch(()=>[] as string[]);
-  await Promise.all(files.filter(f=>!keep.has(f.replace(/(-thumb)?\.jpg$/,''))).map(f=>rm(join(photoFolder(tripId),f),{force:true})));
+ /** Removes the stored photos and documents that are no longer on the trip, after something was deleted. */
+ const pruneStored=async(tripId:string)=>{
+  const kept=()=>{const row=config.store.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId),trip:Partial<Trip>=row?JSON.parse(String(row.data)):{};return new Set([...trip.photos??[],...trip.files??[]].map(entry=>entry.id));};
+  for(const folder of [photoFolder(tripId),fileFolder(tripId)])await removeUnlinked(folder,kept);
  };
  app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
@@ -334,10 +345,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');
   if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
   const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
-  const id=body.uploadId??randomUUID();await mkdir(photoFolder(tripId),{recursive:true});
-  await writeFile(join(photoFolder(tripId),`${id}.jpg`),image,{mode:0o600});await writeFile(join(photoFolder(tripId),`${id}-thumb.jpg`),thumb,{mode:0o600});
-  try{const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;}
-  catch(error){await prunePhotoFiles(tripId,config.store.getTrip(user,tripId));throw error;}
+  const id=body.uploadId??randomUUID();
+  return publishFiles(config.dataDir,tripId,photoFolder(tripId),{[`${id}.jpg`]:image,[`${id}-thumb.jpg`]:thumb},place=>{
+   // The same upload may have been sent twice at once.
+   if(!config.store.getTrip(user,tripId).photos?.some(p=>p.id===id))place();
+   const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;
+  });
  }));
  app.get('/api/v1/trips/:tripId/photos/:photoId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string},trip=config.store.getTrip(user,tripId);
@@ -347,11 +360,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.delete('/api/v1/trips/:tripId/photos/:photoId',async(request)=>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string};
-  const trip=config.store.removePhoto(user,tripId,photoId);await prunePhotoFiles(tripId,trip);
+  const trip=config.store.removePhoto(user,tripId,photoId);await pruneStored(tripId);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,tripId)};
  });
  // Documents on a stay (booking confirmations and the like). The type comes from the file's content, never its name.
  const fileFolder=(tripId:string)=>join(config.dataDir,'files',tripId);
+ /** Half an emoji cannot be written into a header. Names stored by v0.24.0 and earlier may end in one. */
+ const whole=(name:string)=>name.replace(/\p{Surrogate}/gu,'\ufffd');
  const sniff=(data:Buffer):string|null=>{
   if(data.subarray(0,5).toString('latin1')==='%PDF-')return 'application/pdf';
   if(data.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'image/png';
@@ -360,11 +375,6 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!data.includes(0)){try{new TextDecoder('utf-8',{fatal:true}).decode(data);return 'text/plain; charset=utf-8';}catch{/* not text */}}
   return null;
  };
- const pruneFiles=async(tripId:string,trip:Trip)=>{
-  const keep=new Set((trip.files??[]).map(f=>f.id));
-  const names=await readdir(fileFolder(tripId)).catch(()=>[] as string[]);
-  await Promise.all(names.filter(n=>!keep.has(n)).map(n=>rm(join(fileFolder(tripId),n),{force:true})));
- };
  app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
@@ -372,21 +382,22 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
   const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
-  const name=body.name.replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim().slice(0,120)||'file';
-  const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
-  try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
-  catch(error){await rm(join(fileFolder(tripId),id),{force:true});throw error;}
+  const name=Array.from(whole(body.name).replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim()).slice(0,120).join('')||'file';
+  const id=randomUUID();
+  return publishFiles(config.dataDir,tripId,fileFolder(tripId),{[id]:data},place=>{
+   place();const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;
+  });
  }));
  app.get('/api/v1/trips/:tripId/files/:fileId',{config:{small:true}},async(request,reply)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
   const file=(config.store.getTrip(user,tripId).files??[]).find(f=>f.id===fileId);if(!file)throw new AccessError();
   // Always a download, never rendered inside the app's origin.
-  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  reply.header('Content-Type',file.mime).header('Content-Disposition',`attachment; filename="${file.name.replace(/[^\x20-\x7e]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(whole(file.name))}`);
   return sendStored(request,reply,join(fileFolder(tripId),file.id));
  });
  app.delete('/api/v1/trips/:tripId/files/:fileId',async(request)=>{
   const user=auth(request),{tripId,fileId}=request.params as {tripId:string;fileId:string};
-  const trip=config.store.removeFile(user,tripId,fileId);await pruneFiles(tripId,trip);
+  const trip=config.store.removeFile(user,tripId,fileId);await pruneStored(tripId);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,tripId)};
  });
  app.delete('/api/v1/trips/:tripId',async(request)=>{

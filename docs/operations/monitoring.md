@@ -4,6 +4,8 @@ The server writes structured logs to stdout, exposes `/healthz` for process live
 
 Monitor probe failures, repeated server errors, filesystem space, receipt processing failures, backup age and SMTP failures. Check the last completed backup and track when a restore was last verified. Production alert and log-sink configuration lives with the deployment. Keep trip identifiers and mail metadata within the authorized operator audience.
 
+Uploads are refused with `507` while the volume of `DATA_DIR` lacks room for them, 200 MB and, if `BACKUP_DIR` is on the same volume, one more copy of the database and attachments. The daily backup writes its new copy before it removes the oldest. Everything else goes on. Alert on free space before that point: enlarge the volume, or move old snapshots elsewhere.
+
 ## Log events for alert rules
 
 Each line is one JSON object. Match the `event` field exactly. The names are stable and the `msg` text is not. `level` 30 is info, 40 a warning and 50 an error. These events carry no trip, person, address or receipt.
@@ -17,6 +19,7 @@ Each line is one JSON object. Match the `event` field exactly. The names are sta
 | `backup_state_failed` | 50 | `reason` | A backup marker in `DATA_DIR` could not be written. |
 | `receipt_failed` | 40 | `count` | Reading failed for `count` more receipts since the last check, one minute earlier. |
 | `mail_failed` | 40 | `reason` | One email was not accepted by the SMTP server. Count the lines. |
+| `storage_low` | 50 | none | A photo, receipt or document was refused for lack of space. One line for each refusal. |
 | `monitoring_failed` | 50 | `reason` | The check behind `backup_overdue` and `receipt_failed` failed. Written once until it works again. |
 
 `reason` is an error code such as `ENOSPC` or `ESOCKET`, the exit status of the backup worker such as `Backup terminated with 1`, or `Other`. The worker prints the cause of its failure to stderr outside these events. That text can contain file paths with trip identifiers.
@@ -25,4 +28,4 @@ Alert on any `backup_overdue`. The server checks at startup and every minute. It
 
 A stopped server or a broken log pipeline writes nothing. Pair the rule with one for no `backup_succeeded` in 26 hours. Backup problems never change `/readyz`, because restarting or removing the server would not repair them.
 
-`receipt_failed` excludes receipts that had failed before the server started. A failure in the last minute before a shutdown is not reported. Two lines without an `event` cover faults outside a single receipt or email and are matched by `msg`: `receipt processing failed` and `settle reminders failed`. The backup worker writes `Backup published, but retention failed` as plain text to stderr.
+`receipt_failed` excludes receipts that had failed before the server started. A failure in the last minute before a shutdown is not reported. Three lines without an `event` are matched by `msg`: `receipt processing failed`, `settle reminders failed`, and `sign-in email failed`, which follows the `mail_failed` of a sign-in code. The person who asked for that code gets no error, because it would tell a stranger that the address has access. Alert on `mail_failed`, or nobody notices an outage. The backup worker writes `Backup published, but retention failed` as plain text to stderr.

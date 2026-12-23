@@ -49,12 +49,12 @@ describe('API hardening',()=>{
   expect((await app.inject({method:'POST',url:`/api/v1/trips/${trip.id}/receipts/nope/dismiss`,headers:{cookie:`splitfairy_session=${cookie}`},payload:{}})).statusCode).toBe(400);
   expect((await app.inject({method:'POST',url:`/api/v1/trips/${trip.id}/receipts/nope/explode`,headers:{cookie:`splitfairy_session=${cookie}`},payload:{}})).statusCode).toBe(404);
  });
- it('tells the user when the sign-in email cannot be sent',async()=>{
+ it('answers the same when the sign-in email cannot be sent',async()=>{
   const store=new Store(new DatabaseSync(':memory:'));
   const failing=await createApp({store,adminEmail:'admin@example.com',secret:'a very long integration test secret',sendMail:async()=>{throw new Error('smtp down');},dataDir:'/tmp/splitfairy-api-tests',startWorker:false});
   const failed=await failing.inject({method:'POST',url:'/api/v1/auth/request',payload:{email:'admin@example.com'}});
-  // 503, not 502: Cloudflare replaces 502 answers with its own page, which the app cannot read.
-  expect(failed.statusCode).toBe(503);expect(failed.json().error).toMatch(/sign-in email could not be sent/);
+  const unknown=await failing.inject({method:'POST',url:'/api/v1/auth/request',payload:{email:'stranger@example.com'}});
+  expect([failed.statusCode,failed.json()]).toEqual([200,{ok:true}]);expect([unknown.statusCode,unknown.json()]).toEqual([200,{ok:true}]);
  });
 });
 describe('sign-in throttling per email',()=>{
