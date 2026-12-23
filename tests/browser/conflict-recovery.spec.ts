@@ -510,6 +510,7 @@ test('WEB-X-06 a new name whose answer was lost is saved once, and a later name 
  });
  await world.online();
  // The first attempt was saved without an answer, so the same change goes out once more.
+ await expect.poll(()=>lose).toBe(false);await world.online();
  await expect.poll(()=>state.sent.length).toBe(1);
  await settled(page,world);await expect(parked).toHaveCount(0);
  expect(get().name).toBe('Their name');expect(state.sent).toHaveLength(1);
@@ -895,7 +896,7 @@ test('a receipt photo whose upload was cut off after the server stored it is sen
  expect(stored).toMatchObject([{id:state.uploads[0],pages:2,version:1}]);
  // The photo is still on the device, so nothing after it has been sent.
  expect(state.sent).toEqual([]);
- const photos=()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return client.photoCount(id);},id);
+ const photos=()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts',client=await import(path);return client.localDb.photos.where('tripId').equals(id).count();},id);
  expect(await photos()).toBe(1);
  state.offline=false;
  await page.reload();

@@ -4,9 +4,25 @@ The service worker provides the app shell. On a device marked personal, Dexie op
 
 The PWA overlays pending commands onto the latest snapshot. The browser publishes personal-device trust after the initial snapshot commits. Packing and shopping choices on a trusted device are scoped by account and trip. Shared browsers keep them in memory. An IndexedDB write transaction assigns the next sequence across tabs, even after clock rollback. Replay sends photos first and then commands in sequence order. Commands carry a stable mutation ID and expected entity version. Receipt uploads carry a stable upload ID. The server checks the request’s `X-Splitfairy-Account` header against the authenticated identity. On success, the browser saves the returned snapshot and removes the acknowledged outbox entry.
 
-Transient errors leave work queued. So do 408 and 429, with which the server asks for the same request again later. Conflicts and permanent rejections stay in People & settings until the user resolves or discards them. No receipt photo holds back the edits. One the server refuses, or that the browser can no longer read, is parked with the reason, to retry or discard. One that does not get through this time stays queued behind the other photos, and the replay goes on with the edits. A waiting photo can be discarded in People & settings unless it is on its way in this tab. On session expiry or account switch, the browser locks the previous trusted account, clears its trip snapshots and keeps its unfinished work. Sign in as that account and enable personal-device storage again to resume. Confirmed sign-out clears the current account’s local records after warning about pending work.
+Transient errors leave work queued. So do 408 and 429, with which the server asks for the same request again later. Conflicts and permanent rejections stay in People & settings until the user resolves or discards them. No receipt photo holds back the edits. One the server refuses, or that the browser can no longer read, is parked with the reason, to retry or discard. One that does not get through this time stays queued behind the other photos, and the replay goes on with the edits. A waiting photo can be discarded in People & settings unless it is on its way in this tab. On session expiry or account switch, the browser locks the previous trusted account, clears its trip snapshots and keeps its unfinished work. Sign in as that account and turn offline access on again to resume. Until then a notice names the number of unsent changes and offers to do so, and neither the sync indicator, People & settings nor Balances treat the trip as complete. Only these counts are read while offline access is off. Confirmed sign-out clears the current account’s local records after warning about pending work.
 
 A missing list entry hides the snapshot while the browser checks the individual trip. Only an authenticated trip read with HTTP 403 and the server code `TRIP_ACCESS_DENIED` confirms revocation. A generic denial or gateway HTML cannot authorize a purge. Overlapping refreshes stop together on expiry or revocation.
+
+After the signed-in account's list of trips arrives, every unlisted trip with anything on the device is checked this way: saved copies, queued changes, photos and receipt drafts. After a session expired, there is no saved copy left to find it by. If a confirmed revocation deletes unsent changes, the app says how many.
+
+## Connections that do not answer
+
+A request can also get no answer at all, on a weak signal or behind a captive portal, while the browser still reports a connection. Each request is given up after 15 seconds.
+
+- Opening a trip shows its saved copy at once. Until the server has answered, the indicator says **Checking…** and balances count as incomplete.
+- A start waits five seconds for the server, then shows the saved copy of the trip in the address or of the last trip. If the answer comes later, it fills in the account without closing what is open. An answer about another account, or an ended session, locks the device and hides the trip.
+- A refresh without an answer shows **Offline**, also when another one has started meanwhile. Only a later success outdates a failure. The 15-second poll does not start while a refresh of the same trip is running, so an open trip says Offline within about 30 seconds.
+- The poll goes on, so the app recovers without an event from the browser. It then also asks again who is signed in.
+- On a shared device nothing is saved. An open trip and its forms stay on screen while the server does not answer, and saving needs a connection.
+
+## Trips that are not open
+
+After each successful refresh, and every 15 seconds in the trip list, the app sends what waits in the account's other trips, one trip after the other. A refusal or a server error in one trip does not hold up the next. If a request gets no answer at all, the round ends and starts again later. The trip list marks trips with unsent changes or changes to review. An open trip never says **All synced** while another one has unsent work.
 
 ## Refused edits
 

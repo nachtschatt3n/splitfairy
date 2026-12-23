@@ -29,7 +29,7 @@ export function openAccount(owner:string){
   localDb?.close();
   localDb=new OfflineDb(owner);
   running.clear();
-  rejectedPhotos=0;
+  rejectedPhotos.clear();
  }
  bindAccount(owner);
 }
@@ -54,11 +54,34 @@ export async function forgetTrip(id:string){
 }
 
 export class SessionExpired extends LocalError{constructor(){super('SESSION_EXPIRED');}}
-let lastSeq=0,rejectedPhotos=0;
-/** Photos parked because the server refused them since the last call; lets the UI tell the user once. */
-export function takeRejectedPhotos(){const n=rejectedPhotos;rejectedPhotos=0;return n;}
+let lastSeq=0;const rejectedPhotos=new Map<string,number>();
+const rejected=(tripId:string,n:number)=>rejectedPhotos.set(tripId,(rejectedPhotos.get(tripId)??0)+n);
+/** Photos of this trip parked because the server refused them since the last call; lets the UI tell the user once. */
+export function takeRejectedPhotos(tripId:string){const n=rejectedPhotos.get(tripId)??0;rejectedPhotos.delete(tripId);return n;}
 /** Everything still only on this device, across all trips. */
 export async function unsyncedCount(includeReceiptDrafts=false){const db=localDb;if(!db?.owner)return 0;return (await db.outbox.count())+(await db.photos.count())+(includeReceiptDrafts?await db.receiptDrafts.count():0);}
+/** Not sent yet: waiting for its turn, or refused and waiting for a decision (changes, and receipt photos). */
+export type Unsent={waiting:number;refused:number;photos:number};
+export const unsentCount=(...trips:(Unsent|undefined)[])=>trips.reduce((n,x)=>n+(x?x.waiting+x.refused+x.photos:0),0);
+/**
+ * What this account has not sent, by trip. Only numbers, and also while offline access is off: after a session expired the
+ * work is still here, and nothing may claim then that everything is saved.
+ */
+export async function unsentByTrip():Promise<Record<string,Unsent>>{
+ const db=localDb,found:Record<string,Unsent>={};if(!db?.owner)return found;
+ const add=(tripId:string,state:keyof Unsent)=>{found[tripId]??={waiting:0,refused:0,photos:0};found[tripId][state]++;};
+ await db.transaction('r',db.outbox,db.photos,async()=>{
+  await db.outbox.each(entry=>add(entry.tripId,entry.state==='pending'?'waiting':'refused'));
+  await db.photos.each(photo=>add(photo.tripId,photo.error?'photos':'waiting'));
+ });
+ return found;
+}
+/** Every trip this account has something of on this device, whether it is still listed or not. */
+export async function localTrips():Promise<string[]>{
+ const db=localDb;if(!db?.owner)return [];
+ const [snapshots,outbox,photos,drafts]=await Promise.all([db.snapshots.toCollection().primaryKeys(),db.outbox.orderBy('tripId').uniqueKeys(),db.photos.orderBy('tripId').uniqueKeys(),db.receiptDrafts.orderBy('tripId').uniqueKeys()]);
+ return [...new Set([...snapshots,...outbox,...photos,...drafts] as string[])];
+}
 /** Shrinks camera photos before storing or sending them: receipts stay legible at 2000px. */
 export async function shrinkPhoto(file:File):Promise<File>{
  try{
@@ -223,7 +246,6 @@ export async function discardPhoto(id:string){
  if(sending.has(id))throw new LocalError('UPLOAD_RUNNING');
  await db.photos.delete(id);
 }
-export async function photoCount(tripId:string){if(!trusted())return 0;return localDb.photos.where('tripId').equals(tripId).count();}
 const running=new Map<string,Promise<TripView>>();
 /** Replays queued photos and edits, then returns the server state with anything still unsynced laid over it. */
 export function syncTrip(tripId:string):Promise<TripView>{
@@ -255,7 +277,7 @@ async function expected({tripId,command,base}:Pending,check:()=>void):Promise<Co
 async function parkAll(tripId:string,db:OfflineDb,reason:ReturnType<typeof storedError>){
  await db.transaction('rw',db.outbox,db.photos,async()=>{
   await db.outbox.where('tripId').equals(tripId).filter(e=>e.state==='pending').modify({state:'rejected',...reason});
-  const photos=await db.photos.where('tripId').equals(tripId).filter(p=>!p.error).modify(reason);rejectedPhotos+=photos;
+  const photos=await db.photos.where('tripId').equals(tripId).filter(p=>!p.error).modify(reason);rejected(tripId,photos);
  });
 }
 async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
@@ -285,7 +307,7 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
     const outcome=classifyFailure(error);if(outcome==='signed-out')throw error;
     check();
     if(outcome==='retry-later'){tried.set(id,Date.now());break;}
-    await db.photos.update(id,storedError(error));rejectedPhotos++;
+    await db.photos.update(id,storedError(error));rejected(tripId,1);
    }finally{sending.delete(id);}
   }
   check();for(const {id} of await pendingFor(tripId)){
@@ -311,6 +333,15 @@ async function replay(tripId:string,db:OfflineDb):Promise<TripView>{
   check();
   return {...latest,trip:overlay(latest.trip,remaining.filter(e=>e.state==='pending').map(e=>e.command))};
  }catch(error){if(classifyFailure(error)==='signed-out')throw new SessionExpired();throw error;}
+}
+/** Turns offline access on. The trust mark comes last, so no other tab sees it before the open trip is saved. */
+export async function enableOffline(view:TripView|null){
+ const db=localDb,owner=localStorage.getItem(trustedKey);
+ if(owner&&owner!==db.owner)throw new LocalError('OTHER_ACCOUNT');
+ if(view)await saveTrip(view,true);
+ if(db!==localDb||localStorage.getItem(trustedKey)!==owner)throw new LocalError('OTHER_ACCOUNT');
+ localStorage.setItem(trustedKey,db.owner);
+ if(view)localStorage.setItem(lastTripKey(),view.trip.id);
 }
 // Expiry locks the account. Keep only unfinished work until the owner returns.
 export async function lockDevice(owner:string){

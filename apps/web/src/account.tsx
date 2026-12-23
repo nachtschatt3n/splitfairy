@@ -47,7 +47,7 @@ function Version(){
  * Everything about the person, not about a trip. `user` is missing after a start without a connection: then
  * only what this device knows can be shown. `view` is the trip that is open behind this page, if any.
  */
-export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onReconnect}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onRename:Rename;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>}){
+export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onReconnect,onOffline}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onRename:Rename;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>;/** Offline access was turned on. */onOffline:()=>void}){
  const heading=useRef<HTMLHeadingElement>(null);
  // The page replaces another one, so start at its top, for the eyes and for a screen reader.
  useEffect(()=>{window.scrollTo(0,0);heading.current?.focus({preventScroll:true});},[]);
@@ -71,7 +71,7 @@ export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onRec
     </section>
    </div>
    <div className="account-column">
-    <section className="card" aria-labelledby="account-device"><h2 id="account-device">{t.device}</h2><DeviceSettings view={view}/></section>
+    <section className="card" aria-labelledby="account-device"><h2 id="account-device">{t.device}</h2><DeviceSettings view={view} onEnabled={onOffline}/></section>
     <Version/>
    </div>
   </div>

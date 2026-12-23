@@ -132,6 +132,7 @@ export const t=messages({
  sync:{
   title:'Sync & history',
   waiting:(n:number)=>`${n} ${plural.en(n,'change','changes')} waiting`,
+  elsewhere:(n:number)=>`${n} ${plural.en(n,'change','changes')} waiting in your other trips`,
   upToDate:'Everything is up to date',
   hint:'Edits saved offline sync when this app is open and connected.',
   photoFailed:'Receipt upload failed',
@@ -286,6 +287,7 @@ export const t=messages({
  sync:{
   title:'Synchronisierung & Verlauf',
   waiting:n=>`${n} ${plural.de(n,'Änderung wartet','Änderungen warten')}`,
+  elsewhere:n=>`${n} ${plural.de(n,'Änderung wartet','Änderungen warten')} in deinen anderen Reisen`,
   upToDate:'Alles ist auf dem neuesten Stand',
   hint:'Offline gespeicherte Änderungen werden synchronisiert, sobald die App offen und verbunden ist.',
   photoFailed:'Beleg konnte nicht hochgeladen werden',
