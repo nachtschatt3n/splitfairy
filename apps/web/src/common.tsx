@@ -8,8 +8,8 @@ export {dateTime,fmt,fmtTime,getDisplay,list,money,number,setDisplay,weekday,typ
 /** The traveller's local calendar day (UTC would be yesterday just after midnight in Europe). */
 export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export const uid=()=>crypto.randomUUID();
-/** `quiet` skips the "Saved." note, for small taps like ticking an item. `notDuplicateOf` are the similar expenses this one was said to be a payment beside. */
-export type SaveOptions={quiet?:boolean;mutationId?:string;requireSuccess?:boolean;notDuplicateOf?:Command['notDuplicateOf']};
+/** `quiet` skips the "Saved." note, for small taps like ticking an item. `onFailure` gets the reason when the change was sent but not saved. `notDuplicateOf` are the similar expenses this one was said to be a payment beside. */
+export type SaveOptions={quiet?:boolean;mutationId?:string;requireSuccess?:boolean;onFailure?:(error:unknown)=>void;notDuplicateOf?:Command['notDuplicateOf']};
 export type Save=(entity:Command['entity'],value:any,old?:{version:number},opts?:SaveOptions)=>Promise<boolean>;
 /** Answers whether two expenses, as they were shown, are one payment. Throws when the answer was neither sent nor kept. */
 export type Resolve=(answer:PairAnswer,kept:Expense,other:Expense,opts:{mutationId:string;notes?:string})=>Promise<boolean>;

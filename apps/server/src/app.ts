@@ -367,13 +367,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  };
  app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
-  const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000)}).parse(request.body);
+  const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000),uploadId:z.uuid().optional()}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
+  // As for photos: sent again after a lost answer, it is the same file.
+  if(body.uploadId){const prior=(trip.files??[]).find(f=>f.id===body.uploadId);if(prior)return prior;}
   const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
   const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
   const name=body.name.replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim().slice(0,120)||'file';
-  const id=randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
+  const id=body.uploadId??randomUUID();await mkdir(fileFolder(tripId),{recursive:true});await writeFile(join(fileFolder(tripId),id),data,{mode:0o600});
   try{const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;}
   catch(error){await rm(join(fileFolder(tripId),id),{force:true});throw error;}
  }));

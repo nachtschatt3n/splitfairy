@@ -2,7 +2,8 @@ import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,Bus,Car,Eye,Lock,Luggage,Package,Pencil,Plane,Plus,TrainFront,Trash2,Users} from 'lucide-react';
 import type {Gear,Transport,Trip,User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,uid,type Remove,type Save} from './common.js';
+import {Button,Empty,Sheet,type Remove,type Save} from './common.js';
+import {useNewItem,useQuickAdd} from './new-item.js';
 import {useSettled,useTick,withDone} from './tick.js';
 import {t} from './i18n/packing.js';
 import {t as common} from './i18n/common.js';
@@ -20,9 +21,10 @@ function TransportSheet({trip,transport,save,remove,busy,onClose}:{trip:Trip;tra
  const suggest=(k:Transport['kind'],f:string)=>{const family=familyName(trip,f||null).replace(/^./,c=>c.toUpperCase());return family?t.kindOf[k](family):t.kinds[k];};
  const [name,setName]=useState(transport?.name??suggest('car',''));const [typed,setTyped]=useState(!!transport);
  const update=(k:Transport['kind'],f:string)=>{setKind(k);setFamilyId(f);if(!typed)setName(suggest(k,f));};
+ const added=useNewItem('transport');
  const loads=transport?(trip.gear??[]).filter(i=>i.transportId===transport.id).length:0;
  return <Sheet title={transport?t.edit(transport.name):t.addTransport} eyebrow={t.howThingsTravel} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await save('transport',{id:transport?.id??uid(),name:name.trim(),kind,familyId:familyId||null,note:note.trim(),version:transport?.version??0},transport))return;onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;const value={name:name.trim(),kind,familyId:familyId||null,note:note.trim()};if(!await (transport?save('transport',{...value,id:transport.id,version:transport.version},transport):added.save(save,value)))return;onClose();}}>
    <div className="form-row"><label>{t.type}<select value={kind} onChange={e=>update(e.target.value as Transport['kind'],familyId)}>{TRANSPORT_KINDS.map(k=><option key={k} value={k}>{t.kinds[k]}</option>)}</select></label>
     <label>{t.whose}<select value={familyId} onChange={e=>update(kind,e.target.value)}><option value="">{t.shared}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
    <label>{common.name}<input value={name} onChange={e=>{setName(e.target.value);setTyped(true);}} placeholder={t.nameExample} required/></label>
@@ -114,12 +116,12 @@ export function Packing({trip,user,save,remove,busy}:{trip:Trip;user:User|null|u
  const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{if(trusted())localStorage.setItem(preferenceKey('pack',trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
  const who=trip.families.some(f=>f.id===defaults.who)?defaults.who:'',via=transport.some(v=>v.id===defaults.via)?defaults.via:'';
  const canBePrivate=!!myFamily&&who===myFamily,only=defaults.only&&canBePrivate;
- const [text,setText]=useState(''),[filter,setFilter]=useState('all'),[groupBy,setGroupBy]=useState<'family'|'transport'>('family');
+ const {text,setText,add:addItem}=useQuickAdd('gear',gear),[filter,setFilter]=useState('all'),[groupBy,setGroupBy]=useState<'family'|'transport'>('family');
  const [editing,setEditing]=useState<Gear|null>(null),[transportSheet,setTransportSheet]=useState<{transport?:Transport}|null>(null);
  const input=useRef<HTMLInputElement>(null);
  // Clear first: typing the next item while this one saves must not be wiped. Focus stays for the next one.
- const add=async(e:FormEvent)=>{e.preventDefault();const {text:value,quantity}=parseQuick(text);if(!value)return;setText('');input.current?.focus();
-  if(!await save('gear',{id:uid(),text:value,quantity,familyId:who||null,route:via?[via]:[],transportId:via||null,note:'',packed:false,visibility:only?'family':'everyone',version:0}))setText(current=>current||text);};
+ const add=async(e:FormEvent)=>{e.preventDefault();const {text:value,quantity}=parseQuick(text);if(!value)return;input.current?.focus();
+  await addItem(save,{text:value,quantity,familyId:who||null,route:via?[via]:[],transportId:via||null,note:'',packed:false,visibility:only?'family':'everyone'});};
  const inGroup=(i:Gear,id:string|null)=>groupBy==='family'?(i.familyId??null)===id:id===null?!routeOf(i).length:routeOf(i).includes(id);
  const buckets=groupBy==='family'?[...trip.families.map(f=>({id:f.id as string|null,name:f.name,kind:undefined as Transport['kind']|undefined})),{id:null,name:t.notDecidedYet,kind:undefined}]
   :[...transport.map(v=>({id:v.id as string|null,name:v.name,kind:v.kind as Transport['kind']|undefined})),{id:null,name:t.noTransportYet,kind:undefined}];

@@ -365,9 +365,10 @@ export class Store{
    trip.photos=(trip.photos??[]).filter(p=>p.id!==photoId);return trip;
   },'delete photo');
  }
- /** Attaches a document to a stay for members and organizers. */
+ /** Attaches a document to a stay for members and organizers. Re-sending the same upload ID is a no-op. */
  addFile(actor:User,tripId:string,file:{id:string;stayId:string;name:string;mime:string;size:number}):StayFile{
   return this.editTrip(actor,tripId,trip=>{
+   const prior=(trip.files??[]).find(f=>f.id===file.id);if(prior)return prior;
    if(!(trip.stays??[]).some(s=>s.id===file.stayId))throw new InputError('STAY_NOT_FOUND');
    if((trip.files??[]).filter(f=>f.stayId===file.stayId).length>=FILES_PER_STAY)throw new InputError('FILES_LIMIT',{max:FILES_PER_STAY});
    const saved:StayFile={...file,authorId:actor.id,author:actor.name,at:new Date().toISOString()};

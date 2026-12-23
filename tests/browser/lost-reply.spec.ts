@@ -1,0 +1,160 @@
+import {expect,type Page} from '@playwright/test';
+import sharp from 'sharp';
+import {test,type World} from './support/shared-device.js';
+
+// On a shared device nothing is queued. A change can be stored while its answer is lost, and the form is still there to be sent again.
+const dialog=(page:Page)=>page.getByRole('dialog');
+/** Presses a button whose change is stored, but not answered. */
+async function lost(page:Page,world:World,name:string|RegExp,blind=false){
+ world.state.lose=1;world.state.blind=blind;
+ await dialog(page).getByRole('button',{name}).last().click();
+ await expect.poll(()=>world.state.lose).toBe(0);
+ await expect(page.locator('.toast')).toBeVisible();
+ await expect(dialog(page).getByRole('button',{name}).last()).toBeEnabled();
+}
+const again=async(page:Page,name:string|RegExp)=>{await dialog(page).getByRole('button',{name}).last().click();await expect(dialog(page)).toHaveCount(0);};
+const PERSON='Add person',PLAN='Add to plan';
+
+test('a person in a new family is added once, whichever answer was lost',async({page,world})=>{
+ await world.open('people');
+ await page.getByRole('button',{name:'Add person'}).first().click();
+ await dialog(page).getByLabel('Name',{exact:true}).fill('Robin');
+ await dialog(page).getByLabel('Belongs to').selectOption({label:'A new family…'});
+ await dialog(page).getByLabel('Family name').fill('Hazel');
+ world.state.only='family';await lost(page,world,PERSON);
+ world.state.only='person';await lost(page,world,PERSON);
+ expect(world.get().people.filter(p=>p.name==='Robin')).toHaveLength(1);
+ await again(page,PERSON);
+ const trip=world.get(),[family,...rest]=trip.families.filter(f=>f.name==='Hazel');
+ expect(rest).toEqual([]);
+ expect(trip.people.filter(p=>p.name==='Robin').map(p=>[p.familyId,p.version])).toEqual([[family.id,1]]);
+ expect(world.state.refused).toEqual([]);
+});
+
+for(const arrived of [true,false])test(`a person changed after a lost answer is still one person (stored before: ${arrived})`,async({page,world})=>{
+ await world.open('people');
+ await page.getByRole('button',{name:'Add person'}).first().click();
+ await dialog(page).getByLabel('Name',{exact:true}).fill('Robin');
+ await dialog(page).getByLabel('Belongs to').selectOption({label:'A new family…'});
+ await dialog(page).getByLabel('Family name').fill('Hazel');
+ world.state.only='family';await lost(page,world,PERSON,true);
+ // The family is there. Now the person goes missing, too, and the form is changed before it is sent again.
+ world.state.only='person';
+ if(arrived)await lost(page,world,PERSON,true);
+ else{
+  world.state.drop=1;await dialog(page).getByRole('button',{name:PERSON}).last().click();
+  await expect.poll(()=>world.state.drop).toBe(0);await expect(dialog(page).getByRole('button',{name:PERSON}).last()).toBeEnabled();
+ }
+ await dialog(page).getByLabel('Name',{exact:true}).fill('Robyn');
+ await dialog(page).getByLabel('Belongs to').selectOption({label:'Cedar'});
+ world.state.blind=false;
+ await again(page,PERSON);
+ expect(world.get().people.map(p=>[p.name,p.familyId])).toEqual([['Alex','cedar'],['Jordan','elm'],['Kim','fir'],['Robyn','cedar']]);
+ // The family made for them is not left behind.
+ expect(world.get().families.map(f=>f.name)).toEqual(['Cedar','Elm','Fir']);
+ expect(world.state.refused).toEqual([]);
+});
+
+test('what someone else changed meanwhile is not overwritten',async({page,world})=>{
+ await world.open('people');
+ await page.getByRole('button',{name:'Add family'}).click();
+ await dialog(page).getByLabel('Family name').fill('Hazel');
+ await lost(page,world,'Add family',true);
+ const {id}=world.get().families.at(-1)!;
+ world.other('family',{id,name:'Hazelwood',solo:false},1);
+ world.state.blind=false;
+ await dialog(page).getByLabel('Family name').fill('Hazelnut');
+ await dialog(page).getByRole('button',{name:'Add family'}).click();
+ await expect(page.locator('.toast')).toContainText('changed on another device');
+ await expect(dialog(page)).toBeVisible();
+ expect(world.get().families.map(f=>f.name)).toEqual(['Cedar','Elm','Fir','Hazelwood']);
+});
+
+test('a family is added once',async({page,world})=>{
+ await world.open('people');
+ await page.getByRole('button',{name:'Add family'}).click();
+ await dialog(page).getByLabel('Family name').fill('Hazel');
+ await lost(page,world,'Add family');await again(page,'Add family');
+ expect(world.get().families.filter(f=>f.name==='Hazel')).toHaveLength(1);
+});
+
+test('a plan and travel in a new vehicle are added once',async({page,world})=>{
+ await world.open('plan');
+ await page.getByRole('button',{name:'Plan a meal or activity'}).click();
+ await dialog(page).getByLabel('What is it?').fill('Soup');
+ await lost(page,world,PLAN);
+ await dialog(page).getByLabel('What is it?').fill('Fish soup');
+ await again(page,PLAN);
+ expect(world.get().events.map(e=>[e.title,e.version])).toEqual([['Fish soup',2]]);
+
+ await page.getByRole('button',{name:'Add travel'}).click();
+ await dialog(page).getByLabel('Name',{exact:true}).fill('Red van');
+ await dialog(page).getByLabel('From',{exact:true}).fill('Harbour');await dialog(page).getByLabel('To',{exact:true}).fill('Cabin');
+ world.state.only='transport';await lost(page,world,'Add travel');
+ world.state.only='leg';await lost(page,world,'Add travel');world.state.only=null;await again(page,'Add travel');
+ expect(world.get().transport!.map(v=>v.name)).toEqual(['Red van']);
+ expect(world.get().legs!.map(l=>l.transportId)).toEqual([world.get().transport![0].id]);
+ expect(world.state.refused).toEqual([]);
+});
+
+test('a vehicle is added once',async({page,world})=>{
+ await world.open('pack');
+ await page.locator('.transport-chip.add').click();
+ await dialog(page).getByLabel('Name',{exact:true}).fill('Night train');
+ await lost(page,world,/^Add/);await again(page,/^Add/);
+ expect(world.get().transport!.map(v=>v.name)).toEqual(['Night train']);
+ expect(world.state.refused).toEqual([]);
+});
+
+const LISTS={shopping:{path:'shop',label:'Add to the list',items:(w:World)=>w.get().shopping},packing:{path:'pack',label:'Add something to bring',items:(w:World)=>w.get().gear!},
+ meal:{path:'plan',label:'Add to shopping for Soup',items:(w:World)=>w.get().shopping}};
+for(const [name,list] of Object.entries(LISTS))test(`quick add keeps one item after a lost answer (${name})`,async({page,world})=>{
+ if(name==='meal')world.other('event',{id:'soup',title:'Soup',kind:'dinner',date:'2026-05-01',time:'',owner:'',notes:'',address:'',recipeUrl:'',participants:[]});
+ await world.open(list.path);
+ const field=page.getByLabel(list.label);
+ await expect(field).toBeVisible();
+ world.state.lose=1;world.state.blind=true;
+ await field.fill('Butter');await field.press('Enter');
+ // The app cannot see yet that it was stored, so the text comes back. Sending it again does not add it again.
+ await expect(field).toHaveValue('Butter');
+ await field.press('Enter');
+ await expect(field).toHaveValue('');
+ await expect.poll(()=>world.state.sent.length).toBe(2);
+ expect(list.items(world).map(i=>i.text)).toEqual(['Butter']);
+ world.state.blind=false;
+ // Once the list shows that it was stored, the field does not ask for it again.
+ world.state.lose=1;
+ await field.fill('Bread');await field.press('Enter');
+ await expect(page.locator('.toast')).toBeVisible();
+ await expect(page.locator('.shop-row,.pack-row').filter({hasText:'Bread'})).toBeVisible();
+ await expect(field).toHaveValue('');
+ // The same word on purpose is a second item.
+ await field.fill('Bread');await field.press('Enter');
+ await expect.poll(()=>list.items(world).map(i=>i.text)).toEqual(['Butter','Bread','Bread']);
+ expect(world.state.refused).toEqual([]);
+});
+
+test('photos and files chosen again after a lost answer are there once',async({page,world})=>{
+ const picture=(r:number)=>sharp({create:{width:40,height:30,channels:3,background:{r,g:90,b:60}}}).png().toBuffer();
+ world.other('stay',{id:'cabin',name:'Cabin',from:'2026-05-01',to:'2026-05-03',guests:[]});
+ await world.open('plan');
+ await page.getByRole('button',{name:'Edit Cabin'}).first().click();
+ const photos=[{name:'one.png',mimeType:'image/png',buffer:await picture(20)},{name:'two.png',mimeType:'image/png',buffer:await picture(200)}];
+ const choose=page.locator('.stay-photos input[type=file]'),files=page.locator('.stay-files input[type=file]');
+ world.state.lose=1;
+ await choose.setInputFiles(photos);
+ await expect(page.locator('.stay-photos .form-error')).toBeVisible();
+ expect(world.get().photos).toHaveLength(1);
+ // A phone gives a photo another name each time.
+ await choose.setInputFiles(photos.map((p,i)=>({...p,name:`again-${i}.png`})));
+ await expect(page.locator('.photo-tile')).toHaveCount(2);
+ expect(world.get().photos).toHaveLength(2);
+
+ const notes=[{name:'booking.txt',mimeType:'text/plain',buffer:Buffer.from('Arrive after three')},{name:'map.txt',mimeType:'text/plain',buffer:Buffer.from('Left at the mill')}];
+ world.state.lose=1;
+ await files.setInputFiles(notes);
+ await expect(page.locator('.stay-files .form-error')).toBeVisible();
+ await files.setInputFiles(notes);
+ await expect(page.locator('.file-list li')).toHaveCount(2);
+ expect(world.get().files!.map(f=>f.name)).toEqual(['booking.txt','map.txt']);
+});

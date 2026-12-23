@@ -8,10 +8,11 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
 import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,ThemePicker,fmt,uid,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
+import {Button,Empty,Sheet,ThemePicker,fmt,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
 import {rateField} from './paid-in.js';
 import {builtBy,builtLike} from './overlay.js';
+import {useNewItem} from './new-item.js';
 import {cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
 
 const NEW_FAMILY='__new',ON_OWN='__solo';
@@ -38,17 +39,22 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
  const [target,setTarget]=useState(oldFamily?.solo?ON_OWN:draft.familyId||(trip.families.some(f=>!f.solo)?trip.families.find(f=>!f.solo)!.id:NEW_FAMILY));
  const [familyName,setFamilyName]=useState(''),[error,setError]=useState('');
  const groups=trip.families.filter(f=>!f.solo);
+ // The person this form adds, and the family it adds for them. One each, however often it is sent.
+ const added=useNewItem('person'),wallet=useNewItem('family');
  const submit=async(e:FormEvent)=>{
   e.preventDefault();setError('');
   const clean=name.trim();if(!clean){setError(t.person.nameMissing);return;}
   let familyId=target;
   // Commands replay in order, so the new wallet exists before the person who joins it.
-  if(target===NEW_FAMILY){if(!familyName.trim()){setError(t.person.familyMissing);return;}familyId=uid();if(!await save('family',{id:familyId,name:familyName.trim(),solo:false,version:0}))return;}
+  if(target===NEW_FAMILY){if(!familyName.trim()){setError(t.person.familyMissing);return;}familyId=wallet.id;if(!await wallet.save(save,{name:familyName.trim(),solo:false}))return;}
   else if(target===ON_OWN){
    if(oldFamily?.solo){familyId=oldFamily.id;if(clean!==editing?.name&&clean!==oldFamily.name)if(!await save('family',{...oldFamily,name:clean},oldFamily))return;}
-   else{familyId=uid();if(!await save('family',{id:familyId,name:clean,solo:true,version:0}))return;}
+   else{familyId=wallet.id;if(!await wallet.save(save,{name:clean,solo:true}))return;}
   }
-  if(!await save('person',{id:editing?.id??uid(),name:clean,familyId,weight:Number(weight),email:email.trim(),version:editing?.version??0},editing))return;
+  const value={name:clean,familyId,weight:Number(weight),email:email.trim()};
+  if(!await (editing?save('person',{...value,id:editing.id,version:editing.version},editing):added.save(save,value)))return;
+  // Another family was chosen after an answer was lost: the one made here is not needed.
+  if(familyId!==wallet.id)await wallet.undo(save,remove);
   // Someone who leaves their own wallet does not leave an empty one behind.
   if(oldFamily?.solo&&familyId!==oldFamily.id)await remove('family',oldFamily);
   onClose();
@@ -87,10 +93,10 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
 }
 
 function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save:Save;remove:Remove;busy:boolean;onClose:()=>void;trip:Trip}){
- const [name,setName]=useState(family?.name??'');
+ const [name,setName]=useState(family?.name??''),added=useNewItem('family');
  const empty=!!family&&!trip.people.some(p=>p.familyId===family.id);
  return <Sheet title={family?t.editName(family.name):t.family.add} eyebrow={t.section} onClose={onClose}>
-  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await save('family',family?{...family,name:name.trim()}:{id:uid(),name:name.trim(),solo:false,version:0},family))return;onClose();}}>
+  <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await (family?save('family',{...family,name:name.trim()},family):added.save(save,{name:name.trim(),solo:false})))return;onClose();}}>
    <label>{t.family.name}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t.family.example} autoFocus required/></label>
    <p className="helper">{t.family.hint}</p>
    <Button type="submit" disabled={busy}>{family?common.save:t.family.submit} <ArrowRight size={17}/></Button>

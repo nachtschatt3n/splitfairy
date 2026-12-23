@@ -30,25 +30,28 @@ async function setup(page:Page,dataDir:string){
  const state={
   /** How many of the next writes are stored without their answer getting through. */
   lose:0,
+  /** Only changes to this are lost or dropped, if set. */
+  only:null as Command['entity']|null,
+  /** While set, reading the trip takes for ever, so that the app cannot see what was stored. */
+  blind:false,
   /** How many of the next writes never reach the server. */
   drop:0,
   /** Milliseconds until a change is answered. */
   delay:0,
-  /** Without a connection nothing is read either. */
-  offline:false,sent:[] as Command[],refused:[] as number[],
+  sent:[] as Command[],refused:[] as number[],
  };
  await page.route('**/api/v1/**',async route=>{
   const request=route.request(),url=new URL(request.url()),body=request.postData(),write=!!body&&request.method()==='POST';
   if(url.pathname.endsWith('/events'))return route.fulfill({status:204});
-  if(state.offline)return route.abort('internetdisconnected');
-  if(write&&state.drop){state.drop--;return route.abort('connectionreset');}
-  const command=url.pathname.endsWith('/commands');
+  while(state.blind&&request.method()==='GET'&&/\/trips\/[^/]+$/.test(url.pathname))await new Promise(done=>setTimeout(done,50));
+  const command=url.pathname.endsWith('/commands'),meant=write&&(!state.only||command&&request.postDataJSON().entity===state.only);
+  if(meant&&state.drop){state.drop--;return route.abort('connectionreset');}
   if(command)state.sent.push(request.postDataJSON());
   const account=request.headers()['x-splitfairy-account'];
   const reply=await app.inject({method:request.method() as 'GET',url:url.pathname+url.search,
    headers:{cookie:'splitfairy_session=synthetic',...(body?{'content-type':'application/json'}:{}),...(account?{'x-splitfairy-account':account}:{})},...(body?{payload:body}:{})});
   if(write&&reply.statusCode>=400)state.refused.push(reply.statusCode);
-  if(write&&state.lose){state.lose--;return route.abort('connectionreset');}
+  if(meant&&state.lose){state.lose--;return route.abort('connectionreset');}
   if(command&&state.delay)await new Promise(done=>setTimeout(done,state.delay));
   await route.fulfill({status:reply.statusCode,contentType:reply.headers['content-type'] as string,body:reply.rawPayload});
  });
