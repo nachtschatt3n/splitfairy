@@ -250,7 +250,7 @@ export function App(){
   }).catch(async()=>{
    if(!live||shown&&shown!==localDb)return;
    // A later request may have got through already, and then it is known who this is.
-   if(shown)setUser(u=>u??null);else{await showSaved();setUser(null);}
+   if(shown)setUser(u=>u??null);else{await showSaved().catch(()=>false);setUser(null);}
    if(!shown||applied.current)return;
    setOffline(true);if(selectedRef.current)void refresh(selectedRef.current);
   // However the start ended, an update after it must bring back the section that is open by then.
