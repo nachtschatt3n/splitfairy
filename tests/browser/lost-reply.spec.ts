@@ -348,3 +348,15 @@ test('another amount can be recorded after somebody removed the unconfirmed repa
  await record.click();await expect(amount).toHaveValue('');
  expect(ROWS(world)).toEqual([['cedar','elm',3000]]);
 });
+test('an unconfirmed repayment that was removed meanwhile is not called saved when it is entered again',async({page,world})=>{
+ const {card,alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.lose=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ await page.getByRole('button',{name:'Expenses',exact:true}).first().click();await expect(card).toHaveCount(0);
+ const [first]=world.get().payments;world.other('payment',{id:first.id},first.version,'delete');world.state.blind=false;
+ await page.getByRole('button',{name:'Balances',exact:true}).first().click();
+ await fill('Cedar','25');await record.click();
+ await expect(alert).toContainText('somebody has removed it since');await expect(amount).toHaveValue('25');expect(ROWS(world)).toEqual([]);
+ await record.click();await expect(amount).toHaveValue('');await expect(alert).toHaveCount(0);
+ expect(ROWS(world)).toEqual([['cedar','elm',2500]]);
+});

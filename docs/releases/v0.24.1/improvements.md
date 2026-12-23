@@ -9,3 +9,5 @@ The coordinator owns these. Record defects and automate a regression for each re
 - A receipt upload that gets no answer holds back the edits for up to three minutes. Upload photos beside the edits instead of before them.
 - A packing item added for everyone and then limited to the own family, both offline, is sent in that order. Merge the two on the device while the first was never sent.
 - A new expense that is changed after a lost answer cannot be saved from the open form. Closing the form and editing the listed expense works. Treat it like stays and repayments.
+- An unconfirmed repayment that never arrived keeps the day of the first try when the same amount is entered again later without a reload.
+- Two amounts for the same families, the second entered after leaving Balances while the first is still being checked, store only one. It needs both within 15 seconds.

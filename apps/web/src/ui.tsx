@@ -12,7 +12,7 @@ import {ReceiptReview} from './receipt-review.js';
 import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,whenHistorySettled} from './common.js';
 import {t} from './i18n/app.js';
 import {t as common} from './i18n/common.js';
-import {errorText} from './i18n/errors.js';
+import {errorText,LOCAL_ERRORS} from './i18n/errors.js';
 import {followAccount,useLanguage} from './language.js';
 import {MagicLogin,NameSheet,SignIn,TripList} from './welcome.js';
 import {Plan,joiningLabel,type PlanSheet} from './plan.js';
@@ -356,6 +356,8 @@ export function App(){
     const next=await api.command(id,command);if(entry.current===db)entry.current=null;
     if(db!==localDb||selectedRef.current!==id)return false;
     setView(prev=>prev&&prev.trip.version>next.trip.version?prev:next);
+    // The server knows a repeated change and does nothing. If the repayment was removed since, it is not stored.
+    if(command.entity==='payment'&&command.action==='save'&&!next.trip.payments.some(p=>p.id===(command.value as Payment).id))throw new ApiError(LOCAL_ERRORS.REPAYMENT_GONE,409,false,'REPAYMENT_GONE');
    }
    if(db!==localDb||selectedRef.current!==id)return false;
    if(!sent)setMessage(t.keptNotSent);
@@ -506,23 +508,26 @@ function Balances({incomplete,trip,projected,save,remove,onRefresh,user,role,bus
    if(sent.amount!==value){
     const stored=await find(sent.id);
     if(stored){open.delete(pair);onRefresh();recorded(stored);return;}
-    sent={...sent,amount:value};
+    sent={...sent,amount:value,day:today()};
    }
    open.set(pair,sent);
    await save('payment',{id:sent.id,from,to,amount:value,date:sent.day,version:0},undefined,{mutationId:sent.mutationId,onFailure:error=>{reason=error;}});
    // The list may have shown it already, and something else may have been typed meanwhile.
    if(open.delete(pair)&&holds(pair,value))setAmount('');
   }catch{
+   const code=(reason as {code?:string}|undefined)?.code??'';
    // The list has shown it in the meantime, and the form says so.
    if(!open.has(pair))return;
    setPaymentError(t.balances.notConfirmed);
    // The earlier amount arrived after all, so this one was not taken.
-   if(ARRIVED.includes((reason as {code?:string}|undefined)?.code??'')){
+   if(ARRIVED.includes(code)){
     const stored=await find(sent.id).catch(()=>null);
     if(stored===null)return;
     // Not there any more: somebody has removed it, so the next one is a new one.
     open.delete(pair);if(stored)recorded(stored);
-   }else if(reason&&['conflict','rejected'].includes(classifyFailure(reason)))open.delete(pair);
+   }else if(reason&&['conflict','rejected'].includes(classifyFailure(reason))){
+    open.delete(pair);if(code==='REPAYMENT_GONE')setPaymentError(errorText(reason));
+   }
   }
   finally{working.current=false;setRecording(false);}
  };
