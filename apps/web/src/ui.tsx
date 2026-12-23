@@ -20,6 +20,8 @@ import {ShoppingList} from './shopping.js';
 import {TickProvider} from './tick.js';
 import {UpdateBanner,useAppUpdate} from './update.js';
 import {placeTarget,type PhotoActions} from './photos.js';
+import {uploadIds} from './upload-ids.js';
+import {useNextItem} from './new-item.js';
 import {Expenses} from './expenses.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {parseRoute,routePath,type Tab} from './routes.js';
@@ -324,7 +326,7 @@ export function App(){
  },[refresh]);
  // A change is done once it is on this device: show it at once (showLocal) and let the server sync run in the background.
  // Quiet saves (a tick that lands a moment later) leave open dialogs, the busy state and the note alone.
- const run=async(command:Command,shown:unknown[],quiet=false,requireSuccess=false)=>{
+ const run=async(command:Command,shown:unknown[],quiet=false,requireSuccess=false,onFailure?:SaveOptions['onFailure'])=>{
   const mustConfirm=requireSuccess||command.entity==='payment'&&command.action==='save';
   const unavailable=(message:string)=>{setMessage(message);if(mustConfirm)throw new Error(message);return false;};
   if(!here()||!selected||selected!==trip.id||selected!==selectedRef.current)return unavailable(t.reopenTrip);
@@ -348,13 +350,14 @@ export function App(){
    if(!quiet)setModal(null);setRefreshKey(x=>x+1);
   }catch(error){
    setMessage(errorText(error,common.couldNotSave));
+   onFailure?.(error);
    if(mustConfirm)throw error;
    void refresh(id);return false;
   }
   finally{if(!quiet)setBusy(false);}
   void refresh(id);return true;
  };
- const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:SaveOptions)=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value,...(opts?.notDuplicateOf?.length?{notDuplicateOf:opts.notDuplicateOf}:{})},[existing,value?.bookingExpense],opts?.quiet,opts?.requireSuccess);
+ const save=(entity:Command['entity'],value:any,existing?:{version:number},opts?:SaveOptions)=>run({mutationId:opts?.mutationId??uid(),entity,action:'save',expectedVersion:existing?.version??0,value,...(opts?.notDuplicateOf?.length?{notDuplicateOf:opts.notDuplicateOf}:{})},[existing,value?.bookingExpense],opts?.quiet,opts?.requireSuccess,opts?.onFailure);
  const remove=(entity:Command['entity'],existing:{id:string;version:number})=>run({mutationId:uid(),entity,action:'delete',expectedVersion:existing.version,value:{id:existing.id}},[existing]);
  const resolve:Resolve=async(answer,kept,other,{mutationId,notes})=>{
   const {allocations:_a,authorId:_b,...value}=kept;
@@ -365,7 +368,9 @@ export function App(){
  // Place photos go straight to the server (they are not queued offline like receipts).
  const photoActions:PhotoActions={userId:user?.id??'',organizer:view?.role==='organizer',
   add:async(place,files)=>{if(!selected)return;if(!navigator.onLine)throw new Error(t.photosNeedConnection);
-   for(const file of files){const photo=await shrinkPhoto(file);if(!here())return;await api.photo(selected,placeTarget(place),photo,crypto.randomUUID());}
+   const upload=await uploadIds(`${selected} ${place.id}`,files);
+   for(const [i,file] of files.entries()){const photo=await shrinkPhoto(file);if(!here())return;await api.photo(selected,placeTarget(place),photo,upload.ids[i]);}
+   upload.arrived();
    await refresh(selected);setMessage(t.photosAdded(files.length));},
   refresh:async()=>{if(selected)await refresh(selected);},
   remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}}};
@@ -445,8 +450,9 @@ function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueD
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??t.balances.unknownFamily;
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
  const [sheet,setSheet]=useState<{payment?:Payment;preset?:{from:string;to:string;amount:number}}|null>(null);
- const retry=useRef<{id:string;mutationId:string;day:string;key:string}|null>(null);
+ const retry=useRef<{day:string;key:string}|null>(null);
  const [paymentError,setPaymentError]=useState('');
+ const next=useNextItem('payment',trip.payments,()=>{setAmount('');setPaymentError('');});
  const recording=useRef(false);
  const record=async(e:FormEvent)=>{
   e.preventDefault();
@@ -456,12 +462,12 @@ function Balances({incomplete,trip,projected,save,remove,user,role,busy,overdueD
    setPaymentError(t.balances.invalid);return;
   }
   const key=JSON.stringify([from,to,value]);
-  if(!retry.current||retry.current.key!==key)retry.current={key,id:retry.current?.id??uid(),mutationId:uid(),day:today()};
-  const {id,mutationId,day}=retry.current;
+  if(!retry.current||retry.current.key!==key)retry.current={key,day:today()};
+  const {day}=retry.current;
   recording.current=true;setPaymentError('');
   try{
-   await save('payment',{id,from,to,amount:value,date:day,version:0},undefined,{mutationId});
-   retry.current=null;setAmount('');
+   await next.current().save(save,{from,to,amount:value,date:day});
+   next.done();retry.current=null;setAmount('');
   }catch{setPaymentError(t.balances.notConfirmed);}
   finally{recording.current=false;}
  };

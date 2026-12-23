@@ -15,6 +15,8 @@ import {t} from './i18n/journey.js';
 import {bothOf} from './i18n/messages.js';
 import {t as common} from './i18n/common.js';
 import {t as packing} from './i18n/packing.js';
+import {useNewItem} from './new-item.js';
+import {newStay} from './new-stay.js';
 import {SplitEditor,compileSplit,initialSplit,restates,type SplitState} from './split.js';
 
 export const tripDays=(trip:Trip)=>!trip.start||!trip.end?[]:Array.from({length:Math.min(366,Math.max(1,Math.round((new Date(`${trip.end}T12:00:00`).getTime()-new Date(`${trip.start}T12:00:00`).getTime())/86400000)+1))},(_,i)=>{const d=new Date(`${trip.start}T12:00:00`);d.setDate(d.getDate()+i);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
@@ -56,8 +58,8 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
  const [staying,setStaying]=useState<string[]>(stay?.guests?.length?stay.guests.map(g=>g.id):trip.people.map(p=>p.id));
  const [originalStay]=useState(stay);
  const [linked]=useState(()=>trip.expenses.find(e=>e.id===stay?.expenseId&&e.status==='posted'));
- const [ids]=useState(()=>({stay:stay?.id??uid(),cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
- const attempt=useRef<{payload:string;mutationId:string}|null>(null);
+ const [ids]=useState(()=>({cost:linked?.id??uid(),line:linked?.lines[0]?.id??uid()}));
+ const attempt=useRef<{payload:string;mutationId:string}|null>(null),[added]=useState(newStay);
  const submitting=useRef(false);
  // A cost that was reshaped in Spend (several items, payers or custom amounts) is left alone here.
  // So is one paid in another currency: a rate can be typed here for a new amount, but the recorded one
@@ -109,13 +111,13 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
     bookingExpense=builtLike({...linked,status:'void' as const},linked);expenseId=null;
    }
   }
-  const value={id:ids.stay,name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense,version:originalStay?.version??0};
+  const value={name:name.trim(),address:address.trim(),from,to,checkIn,checkOut,note:note.trim(),url:url.trim(),schedule,guests,expenseId,bookingExpense};
   if(submitting.current)return;
   const payload=JSON.stringify(value);
   if(attempt.current?.payload!==payload)attempt.current={payload,mutationId:uid()};
   submitting.current=true;
   try{
-   await save('stay',value,originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId});
+   await (originalStay?save('stay',{...value,id:originalStay.id,version:originalStay.version},originalStay,{requireSuccess:true,mutationId:attempt.current.mutationId}):added.save(save,value,{requireSuccess:true}));
    onClose();
   }catch(error){setError(errorText(error,t.couldNotSaveStay));}
   finally{submitting.current=false;}
@@ -162,6 +164,7 @@ export function LegSheet({trip,leg,day,save,remove,busy,onClose}:{trip:Trip;leg?
  const transport=trip.transport??[];
  const [transportId,setTransportId]=useState(leg?.transportId??transport[0]?.id??'__new'),[newName,setNewName]=useState(''),[newKind,setNewKind]=useState<Transport['kind']>('car');
  const [from,setFrom]=useState(leg?.from??''),[to,setTo]=useState(leg?.to??''),[departDate,setDepartDate]=useState(leg?.departDate??day),[departTime,setDepartTime]=useState(leg?.departTime??''),[arriveDate,setArriveDate]=useState(leg?.arriveDate??day),[arriveTime,setArriveTime]=useState(leg?.arriveTime??'');
+ const added=useNewItem('leg'),newVehicle=useNewItem('transport');
  const vehicle=transport.find(v=>v.id===transportId);
  const isPlane=transportId==='__new'?newKind==='plane':vehicle?.kind==='plane';
  const [people,setPeople]=useState<string[]>(leg?.people??(vehicle?.familyId?trip.people.filter(p=>p.familyId===vehicle.familyId).map(p=>p.id):[]));
@@ -172,8 +175,12 @@ export function LegSheet({trip,leg,day,save,remove,busy,onClose}:{trip:Trip;leg?
   if(`${arriveDate}${arriveTime||'99:99'}`<`${departDate}${departTime||'00:00'}`){setError(t.arrivesTooEarly);return;}
   if(isPlane&&flightNo.trim()&&!parseFlight(flightNo)){setError(t.badFlight);return;}
   let id=transportId;
-  if(id==='__new'){if(!newName.trim()){setError(t.vehicleNeedsName);return;}id=uid();if(!await save('transport',{id,name:newName.trim(),kind:newKind,familyId:null,note:'',version:0}))return;}
-  if(!await save('leg',{id:leg?.id??uid(),transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():'',version:leg?.version??0},leg))return;onClose();
+  if(id==='__new'){if(!newName.trim()){setError(t.vehicleNeedsName);return;}id=newVehicle.id;if(!await newVehicle.save(save,{name:newName.trim(),kind:newKind,familyId:null,note:''}))return;}
+  const value={transportId:id,from:from.trim(),to:to.trim(),departDate,departTime,arriveDate,arriveTime,people,note:note.trim(),flightNo:isPlane&&flightNo.trim()?parseFlight(flightNo)?.number??flightNo.trim():''};
+  if(!await (leg?save('leg',{...value,id:leg.id,version:leg.version},leg):added.save(save,value)))return;
+  // Another vehicle was chosen after an answer was lost: the one made here is not needed.
+  if(id!==newVehicle.id)await newVehicle.undo(save,remove);
+  onClose();
  };
  const del=async()=>{if(!leg||!window.confirm(t.confirmRemoveLeg(leg.from,leg.to)))return;if(!await remove('leg',leg))return;onClose();};
  return <Sheet title={leg?t.editTravel:t.addTravel} eyebrow={t.onTheWay} onClose={onClose} onDelete={leg?()=>void del():undefined} deleteLabel={leg?t.removeThisTravel:undefined}>

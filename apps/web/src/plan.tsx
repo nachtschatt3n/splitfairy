@@ -6,8 +6,9 @@ import {GuestCard,LegCard,LegSheet,StayCard,StaySheet,TripOverview,dayEntries,st
 import {PhotoViewer,StayCover,StayPhotos,photosOf,type PhotoActions,type Place} from './photos.js';
 import {TransportIcon} from './packing.js';
 import type {Event,Leg,Shopping,Stay,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,fmt,fmtTime,today,uid,weekday,type Remove,type Save} from './common.js';
+import {Button,Empty,Sheet,fmt,fmtTime,today,weekday,type Remove,type Save} from './common.js';
 import {api} from './api.js';
+import {useNewItem,useQuickAdd} from './new-item.js';
 import {MealShopping,ShoppingSheet,ShoppingSummary} from './shopping.js';
 import {t} from './i18n/plan.js';
 import {t as common} from './i18n/common.js';
@@ -39,6 +40,7 @@ const MEALS:Event['kind'][]=['breakfast','lunch','dinner'];
 export const eventPlace=(e:Event):Place=>({id:e.id,name:e.title,kind:'event'});
 function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{trip:Trip;event?:Event;day:string;save:Save;remove:Remove;busy:boolean;photos?:PhotoActions;onPhoto?:(index:number)=>void;onClose:()=>void}){
  const [title,setTitle]=useState(event?.title??''),[kind,setKind]=useState<Event['kind']>(event?.kind??'dinner'),[date,setDate]=useState(event?.date??day),[time,setTime]=useState(event?.time??''),[owner,setOwner]=useState(event?.owner??''),[notes,setNotes]=useState(event?.notes??''),[address,setAddress]=useState(event?.address??''),[recipeUrl,setRecipeUrl]=useState(event?.recipeUrl??''),[error,setError]=useState('');
+ const added=useNewItem('event');
  // New plans start with everyone; it is easy to remove people or decide later.
  const [joining,setJoining]=useState<string[]>(event?event.participants.map(p=>p.id):trip.people.map(p=>p.id));
  const submit=async(e:FormEvent)=>{
@@ -46,7 +48,8 @@ function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{tr
   if(MEALS.includes(kind)&&recipeUrl.trim()&&!/^https?:\/\/\S+\.\S+/.test(recipeUrl.trim())){setError(t.badRecipeLink);return;}
   // Weights come from the people's current share; existing expenses keep the split they were posted with.
   const participants=trip.people.filter(p=>joining.includes(p.id)).map(p=>({id:p.id,weight:p.weight}));
-  if(!await save('event',{id:event?.id??uid(),title:title.trim(),kind,date,time,owner:owner.trim(),notes:notes.trim(),address:kind==='restaurant'?address.trim():'',recipeUrl:MEALS.includes(kind)?recipeUrl.trim():'',participants,version:event?.version??0},event))return;
+  const value={title:title.trim(),kind,date,time,owner:owner.trim(),notes:notes.trim(),address:kind==='restaurant'?address.trim():'',recipeUrl:MEALS.includes(kind)?recipeUrl.trim():'',participants};
+  if(!await (event?save('event',{...value,id:event.id,version:event.version},event):added.save(save,value)))return;
   onClose();
  };
  const linked=event?trip.expenses.filter(x=>x.status!=='void'&&x.lines.some(l=>l.splits.some(sp=>sp.eventId===event.id))).length:0;
@@ -79,9 +82,9 @@ function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{tr
  </Sheet>;
 }
 
-function QuickAdd({placeholder,label,onAdd,busy}:{placeholder:string;label:string;onAdd:(text:string)=>Promise<boolean>;busy:boolean}){
- const [text,setText]=useState('');
- return <form className="quick-add" onSubmit={async e=>{e.preventDefault();const value=text.trim();if(!value)return;setText('');if(!await onAdd(value))setText(current=>current||text);}}>
+function QuickAdd({placeholder,label,items,save,eventId}:{placeholder:string;label:string;items:Shopping[];save:Save;eventId:string}){
+ const {text,setText,add}=useQuickAdd('shopping',items);
+ return <form className="quick-add" onSubmit={async e=>{e.preventDefault();const value=text.trim();if(!value)return;await add(save,{text:value,eventId,buyerId:null,done:false});}}>
   <input aria-label={label} value={text} onChange={e=>setText(e.target.value)} placeholder={placeholder}/>
   <Button type="submit" kind="secondary" disabled={!text.trim()} label={t.quickAdd}><Plus size={17}/></Button>
  </form>;
@@ -108,7 +111,6 @@ export function Plan({trip,save,remove,busy,photos,who,intent,onAddBill,routeDay
  useEffect(()=>{if(!intent||intent.n===seenIntent.current)return;seenIntent.current=intent.n;if(intent.sheet==='event')setSheet({});else if(intent.sheet==='leg')setLegSheet({});else setStaySheet({});},[intent?.n]);
  const allEvents=[...trip.events].filter(e=>e.kind!=='restaurant').sort((a,b)=>a.date.localeCompare(b.date)||ORDER.indexOf(a.kind)-ORDER.indexOf(b.kind));
  const spent=(id:string)=>trip.expenses.filter(x=>x.status==='posted').flatMap(x=>x.lines.flatMap(l=>l.splits.filter(s=>s.eventId===id).map(s=>s.amount))).reduce((a,b)=>a+b,0);
- const addItem=(text:string,eventId:string|null)=>save('shopping',{id:uid(),text,eventId,buyerId:null,done:false,version:0});
 
  return <>
   <TripOverview trip={trip} day={day} onDay={setDay}/>
@@ -125,7 +127,7 @@ export function Plan({trip,save,remove,busy,photos,who,intent,onAddBill,routeDay
        <div className="event-head">{photosOf(trip,e.id).length>0&&<StayCover trip={trip} place={eventPlace(e)} compact onOpen={index=>setViewer({place:eventPlace(e),index})}/>}<div><span className="event-type">{t.tags[e.kind]}</span><h3>{e.title}</h3><p>{joiningLabel(e,trip)}{e.owner?` · ${t.organizes(e.owner)}`:''}{cost?` · ${t.spent(formatCurrency(cost,trip.currency))}`:''}</p>{e.address&&<a className="map-link" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.address)}`} target="_blank" rel="noreferrer"><MapPin size={14}/> {e.address}</a>}{e.recipeUrl&&<a className="map-link" href={e.recipeUrl} target="_blank" rel="noreferrer"><BookOpen size={14}/> {t.recipe((()=>{try{return new URL(e.recipeUrl).hostname.replace(/^www\./,'');}catch{return t.link;}})())}</a>}{e.notes&&<p className="event-notes">{e.notes}</p>}</div>
         <button type="button" className="icon-button subtle" aria-label={t.edit(e.title)} onClick={()=>setSheet({event:e})}><Pencil size={16}/></button></div>
        {e.kind==='restaurant'?<div className="event-bill">{cost?<p>{t.bill(formatCurrency(cost,trip.currency))}</p>:<p className="helper">{t.noBill}</p>}<Button kind="secondary" disabled={!e.participants.length} onClick={()=>onAddBill?.(e.id)}><ReceiptText size={16}/> {cost?t.addAnotherBill:t.addBill}</Button>{!e.participants.length&&<p className="helper">{t.chooseFirst}</p>}</div>
-       :<MealShopping trip={trip} title={e.title} items={items} myFamily={myFamily} save={save} onEdit={setItemSheet} addField={<QuickAdd label={t.addToShopping(e.title)} placeholder={t.addIngredient} busy={busy} onAdd={text=>addItem(text,e.id)}/>}/>}
+       :<MealShopping trip={trip} title={e.title} items={items} myFamily={myFamily} save={save} onEdit={setItemSheet} addField={<QuickAdd label={t.addToShopping(e.title)} placeholder={t.addIngredient} items={trip.shopping} save={save} eventId={e.id}/>}/>}
       </article>;})()
       :x.kind==='guest-in'||x.kind==='guest-out'?<GuestCard trip={trip} entry={x} onEdit={()=>setStaySheet({stay:x.stay})}/>
       :x.leg?<LegCard trip={trip} leg={x.leg} arriving={x.kind==='arrive'} onEdit={()=>setLegSheet({leg:x.leg})}/>

@@ -94,3 +94,11 @@ it('sending a stored photo again keeps it, also when the sender may no longer wr
  expect((await app.inject({method:'POST',url:`/api/v1/trips/${trip}/photos`,headers,payload:{stayId:'cabin',image,uploadId:second}})).statusCode).toBe(403);
  expect(stored('photos')).toEqual([`${uploadId}-thumb.jpg`,`${uploadId}.jpg`]);
 });
+it('one document sent twice at once keeps the stored one whole',async()=>{
+ const uploadId=randomUUID(),send=(text:string)=>app.inject({method:'POST',url:`/api/v1/trips/${trip}/files`,headers,payload:{stayId:'cabin',name:'a.txt',data:Buffer.from(text).toString('base64'),uploadId}});
+ let inner=0;moment.written=async()=>{inner=(await send('stored first')).statusCode;};
+ const answer=await send('arrives later');
+ expect([inner,answer.statusCode,answer.json().id]).toEqual([201,201,uploadId]);
+ await expectKept('files',uploadId);expect(store.getTrip(owner,trip).files).toHaveLength(1);
+ expect((await app.inject({url:`/api/v1/trips/${trip}/files/${uploadId}`,headers})).body).toBe('stored first');
+});

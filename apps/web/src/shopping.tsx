@@ -2,7 +2,8 @@ import {preferenceKey,trusted} from './offline.js';
 import {useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,CalendarDays,ChevronDown,Pencil,Plus,ShoppingBasket,ShoppingCart,Users} from 'lucide-react';
 import type {Shopping,Trip} from '../../../packages/domain/src/model.js';
-import {Button,Empty,Sheet,fmt,uid,weekday,type Remove,type Save} from './common.js';
+import {Button,Empty,Sheet,fmt,weekday,type Remove,type Save} from './common.js';
+import {useQuickAdd} from './new-item.js';
 import {useSettled,useTick,withDone} from './tick.js';
 import {t} from './i18n/shopping.js';
 import {t as common} from './i18n/common.js';
@@ -40,7 +41,7 @@ function BuyerSelect({trip,value,onChange,compact=false}:{trip:Trip;value:string
 export function ShoppingItem({trip,item,myFamily,save,onEdit,context,hideBuyer=false,cart=false}:{trip:Trip;item:Shopping;myFamily?:string|null;save:Save;onEdit:(item:Shopping)=>void;context?:string;hideBuyer?:boolean;cart?:boolean}){
  const family=(id:string|null)=>trip.families.find(f=>f.id===id)?.name;
  const buyer=hideBuyer?undefined:family(item.buyerId);
- const tick=useTick(item.id,item.done,(_,done)=>save('shopping',{...item,done,boughtBy:done?myFamily??null:null},item,{quiet:true}));
+ const tick=useTick(item,item.done,(from,done)=>({...from,done,boughtBy:done?myFamily??null:null}),(next,from)=>save('shopping',next,from,{quiet:true}));
  const by=tick.checked?family(item.done?item.boughtBy:myFamily??null):undefined;
  return <div className={`shop-row${tick.className}`}>
   <label className="shop-check"><input type="checkbox" checked={tick.checked} onChange={tick.toggle}/><span className={tick.checked?'done':''}>{item.text}
@@ -62,10 +63,10 @@ export function ShoppingList({trip,myFamily,save,remove,busy}:{trip:Trip;myFamil
  const [defaults,setDefaults]=useState<Defaults>(()=>{try{const saved=trusted()&&JSON.parse(localStorage.getItem(preferenceKey('shop',trip.id))??'null');if(saved)return saved;}catch{/* ignore */}return {eventId:'',buyer:''};});
  const choose=(patch:Partial<Defaults>)=>setDefaults(d=>{const next={...d,...patch};try{if(trusted())localStorage.setItem(preferenceKey('shop',trip.id),JSON.stringify(next));}catch{/* private mode */}return next;});
  const eventId=events.some(e=>e.id===defaults.eventId)?defaults.eventId:'',buyer=trip.families.some(f=>f.id===defaults.buyer)?defaults.buyer:'';
- const [text,setText]=useState(''),[show,setShow]=useState<Show>('all'),[storeMode,setStoreMode]=useState(false),[editing,setEditing]=useState<Shopping|null>(null);
+ const {text,setText,add:addItem}=useQuickAdd('shopping',trip.shopping),[show,setShow]=useState<Show>('all'),[storeMode,setStoreMode]=useState(false),[editing,setEditing]=useState<Shopping|null>(null);
  const input=useRef<HTMLInputElement>(null);
- const add=async(e:FormEvent)=>{e.preventDefault();const value=text.trim();if(!value)return;setText('');input.current?.focus();
-  if(!await save('shopping',{id:uid(),text:value,eventId:eventId||null,buyerId:buyer||null,done:false,version:0}))setText(current=>current||text);};
+ const add=async(e:FormEvent)=>{e.preventDefault();const value=text.trim();if(!value)return;input.current?.focus();
+  await addItem(save,{text:value,eventId:eventId||null,buyerId:buyer||null,done:false});};
  const settled=useSettled();
  const items=trip.shopping,open=items.filter(i=>!i.done),ours=open.filter(i=>myFamily&&i.buyerId===myFamily).length;
  // The meal an item is for is shown on the item itself, so the list stays one list without headings to scroll between.
