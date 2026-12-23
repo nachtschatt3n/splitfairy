@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import AxeBuilder from '@axe-core/playwright';
 import {expect,test as base,type Page} from '@playwright/test';
+import sharp from 'sharp';
 import {createApp} from '../../apps/server/src/app.js';
 import {Store} from '../../apps/server/src/store.js';
 import type {Command} from '../../packages/domain/src/model.js';
@@ -157,6 +158,24 @@ test.describe('WEB-X-01 requests that never get an answer',()=>{
  });
 });
 
+test('WEB-X-02 a scanned receipt counts as unsent from the moment it is on this device',async({page,world})=>{
+ await open(page,world);
+ world.stall(path=>path.endsWith('/receipts'));
+ await page.getByRole('button',{name:'Add new'}).click();await page.getByRole('dialog').getByRole('button',{name:/scan/i}).click();
+ const buffer=await sharp({create:{width:40,height:40,channels:3,background:'white'}}).png().toBuffer();
+ await page.getByRole('dialog').locator('input[type=file]').last().setInputFiles([{name:'r.png',mimeType:'image/png',buffer}]);
+ await page.getByRole('dialog').locator('.scan-form > button').click();
+ await expect(page.locator('.toast')).toContainText('1 receipt saved on this device.');
+ await expect(sync(page)).toContainText('1 pending');
+ await page.getByRole('button',{name:'Balances',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Incomplete information'})).toBeVisible();await expect(page.getByRole('heading',{name:'Everyone is settled.'})).toHaveCount(0);
+ await page.getByRole('button',{name:'People & settings'}).click();
+ await expect(page.getByRole('heading',{name:'1 change waiting'})).toBeVisible();await expect(page.getByText('Everything is up to date')).toHaveCount(0);
+ expect(world.store.getTrip(owner,world.ids['Lake week']).receipts).toEqual([]);
+ world.answerAgain();
+ await expect(sync(page)).toContainText('All synced');await expect(page.getByText('Everything is up to date')).toBeVisible();
+ expect(world.store.getTrip(owner,world.ids['Lake week']).receipts).toHaveLength(1);
+});
 test('WEB-X-02 after signing in again, unsent work is named and sent on request',async({page,world})=>{
  const {state}=world;
  await expireWithWork(page,world);state.sent.length=0;
