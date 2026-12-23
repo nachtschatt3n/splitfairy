@@ -1,7 +1,7 @@
-# G and F handover
+# Progress
 
-Cross-version verification uses the shared test strategy and acceptance rehearsal.
+The record is written on `release/v1.0.0`, which starts at the released v0.24.0. Only documents differ from it.
 
-Pre-squash commits 9028bf7 and 543a71e cover atomic publication, integrity checks, disposable restore, scheduling and retries. The drill and the alert have not been started. H18 is done: the v0.16.9 record names the commit and digest in the registry.
+Done: the recovery drill, the backup alert and its delivery test, and the v0.16.9 record (H18). Pre-squash commits 9028bf7 and 543a71e brought the backup itself: atomic publication, integrity checks, disposable restore, scheduling and retries.
 
-No release SHA or digest has been selected. Shared implementation usage appears in the [integration record](../integration.md).
+Open: the end of the 24 hours of observation, the reviews, and the release. The results are in the [acceptance](acceptance.md).

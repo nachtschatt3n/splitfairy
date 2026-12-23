@@ -10,9 +10,8 @@ Integrated acceptance, the backup alert and 24 hours of production observation. 
 
 | ID | Item | Target |
 |---|---|---|
-| G06 | Real-device checks: two physical devices for conflict recovery, account isolation and invitations; a physical phone for the camera, the rate gate and receipt review; an installed app updated between two real builds; real receipt photos, taken with consent and kept outside Git. | v1.0.0 |
-| F09 | Recovery passed on 22 December 2026, see [v1.0.0](../releases/v1.0.0/plan.md). Open: exercise a rollback. | v1.0.0 |
-| F11 | Monitoring alert on a missing or failed backup, configured with the deployment. The signal (F10) shipped in v0.20.0. | v1.0.0 |
+| G06 | Real-device checks: two physical devices for conflict recovery, account isolation and invitations; a physical phone for the camera, the rate gate and receipt review; an installed app updated between two real builds; real receipt photos, taken with consent and kept outside Git. One phone and one real receipt were tried; the rest is [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for v1.0.0. | After v1.0.0 |
+| F09 | Recovery passed on 22 December 2026, see [v1.0.0](../releases/v1.0.0/plan.md). Open: exercise a rollback in production. | After v1.0.0 |
 
 ## Open features
 
@@ -30,7 +29,7 @@ Integrated acceptance, the backup alert and 24 hours of production observation. 
 
 ## Closed since the original plan
 
-B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. L02–06 shipped in v0.21.0. B24 and M02–03 shipped in v0.22.0. N01–05, Q01–04 and R01–03 shipped in v0.23.0. B25 shipped in v0.24.0. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
+B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. L02–06 shipped in v0.21.0. B24 and M02–03 shipped in v0.22.0. N01–05, Q01–04 and R01–03 shipped in v0.23.0. B25 shipped in v0.24.0. F11 was configured with the deployment on 23 December 2026. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
 
 C15 and C16 name two things each: app-shell items in v0.17.4, and earlier offline items in the review TODO. Do not reuse them.
 
