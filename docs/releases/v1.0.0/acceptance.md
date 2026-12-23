@@ -2,15 +2,15 @@
 
 | Criterion | Status on 24 December 2026 |
 |---|---|
-| Production observed for 24 hours | Starts again with [v0.24.2](../v0.24.2/plan.md), because the nightly run found a fault in v0.24.1 |
-| Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
-| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Run before the last fixes of v0.24.1, which were checked on their own |
-| The tested image is the one that runs | Open for this release. Shown for each release since v0.20.0 by comparing digests |
+| Production observed for 24 hours | Running for [v0.24.2](../v0.24.2/plan.md) since 24 December, 06:04 Berlin. It started again because the nightly run found a fault in v0.24.1 |
+| Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. Five were in these records and are corrected. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
+| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Separate browser sessions stood in for the two phones of step 4. Run before the last fixes of v0.24.1, which were checked on their own |
+| The tested image is the one that runs | Open for this release. For each release since v0.20.0 the digest of the running app was compared with the tested one after the rollout. The comparisons are not kept here |
 | Recovery from an off-volume backup under 24 hours old, within one hour | Met |
 | Alert on a missing and on a failed backup | Met by rule tests and a delivery test. No real failure has gone through it |
 | Rollback | Met in tests and with real builds. **Not exercised in production** |
 | Independent reviews | See the [code review](review-summary.md) and the [security review](security-summary.md) |
-| The v0.16.9 record names its commit and digest | Met, see the [record](../v0.16.9/plan.md) |
+| The v0.16.9 record names its commit and digest | Met, see the [record](../v0.16.9/metrics.json) |
 | Physical device matrix | **Waived, not met** |
 | A German reader outside the project | **Waived, not met** |
 

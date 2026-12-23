@@ -1,6 +1,6 @@
 # Verify the external review findings
 
-The [review TODO](../roadmap/review-todo.md) is the authoritative work list. Use Node 24, dependencies from npm ci, and Playwright Chromium. From the repository root run
+The [review TODO](../roadmap/review-todo.md) is the list of findings these cases cover. It is kept as history. Use Node 24, dependencies from npm ci, and Playwright Chromium. From the repository root run
 
 ```sh
 npm run test:review

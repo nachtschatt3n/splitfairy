@@ -1,6 +1,6 @@
 # Trip readiness review TODO
 
-**Hold promotion.** The descriptions below preserve what reviewers saw on `b99af84` on 13 December 2026. All eight first-delivery defects now have local fixes and passing regression cases. [Verification results](../testing/review-regressions.md) distinguish those checks from the [remaining release evidence](../releases/integration.md).
+**Kept as history.** This is the review of `b99af84`. Its boxes were not updated afterwards, and later releases had their own reviews. Open work is in the [work queue](backlog.md). The descriptions below preserve what reviewers saw on `b99af84` on 13 December 2026. All eight first-delivery defects now have local fixes and passing regression cases. [Verification results](../testing/review-regressions.md) distinguish those checks from the [remaining release evidence](../releases/integration.md).
 
 The 31 repository items have implementation changes and local tests. A check mark still requires independent review on the integrated candidate. The four checks outside this repository remain open. No live accounts, data or environments were changed.
 

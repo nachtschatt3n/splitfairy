@@ -1,6 +1,6 @@
 # Splitfairy implementation plan
 
-Approved in conversation: Splitfairy — So we split fairly. Public nachtschatt3n/splitfairy and GHCR image. Single Node/SQLite app; private Ollama gemma4:26b-mlx at 192.168.30.111:11434. EUR, individual weights rolled into families, meals/shopping/events, receipt review, offline mutation queue, email invite/code authentication. Mediterranean cream/teal/terracotta responsive UI. Version releases promote tested images and update cberg-home-nextgen through a checked auto-merge PR, Flux deploys.
+Approved in conversation: Splitfairy — So we split fairly. Public nachtschatt3n/splitfairy and GHCR image. Single Node/SQLite app; private Ollama gemma4:26b-mlx at your-ollama:11434. EUR, individual weights rolled into families, meals/shopping/events, receipt review, offline mutation queue, email invite/code authentication. Mediterranean cream/teal/terracotta responsive UI. Version releases promote tested images and update cberg-home-nextgen through a checked auto-merge PR, Flux deploys.
 
 ## Stages
 1. Domain models/accounting with conservation and exact small-group settlement tests.

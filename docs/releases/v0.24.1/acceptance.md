@@ -1,4 +1,6 @@
-# Open acceptance criteria
+# Acceptance criteria
+
+Met, except that one correction has no such test: the count of refused and waiting work in a trip that has both, see the [code review](review-summary.md).
 
 - Each fix has a test that fails without it.
 - No acknowledged save is lost, none is sent twice, and nothing of one account shows in another, with requests that never answer, with lost replies and after signing in again.
