@@ -1,29 +1,30 @@
 import {DatabaseSync} from 'node:sqlite';
 import {describe,expect,it} from 'vitest';
-import {Store} from '../apps/server/src/store.js';
+import {ConflictError,Store} from '../apps/server/src/store.js';
 import {ApiError} from '../apps/web/src/api.js';
 import type {Remove,Save} from '../apps/web/src/common.js';
+import {LocalError} from '../apps/web/src/i18n/errors.js';
 import {newItem} from '../apps/web/src/new-item.js';
 
 const ana={id:'a',name:'Ana',email:'ana@example.invalid',admin:true};
 /** The real store behind a connection that can lose a change on the way there, or the answer on the way back. */
 function world(){
  const store=new Store(new DatabaseSync(':memory:'));store.addUser(ana);
- const id=store.createTrip(ana,'Lake','2026-05-01','2026-05-08').id,next:('drop'|'lose'|'ok')[]=[],sent:string[]=[],refused:string[]=[];
+ const id=store.createTrip(ana,'Lake','2026-05-01','2026-05-08').id,next:('drop'|'lose'|'ok')[]=[],sent:string[]=[],refused:string[]=[],values:any[]=[];
  let removals=0;
  const save:Save=async(entity,value,old,opts)=>{
   const how=next.shift()??'ok';
   try{
    if(how==='drop')throw new TypeError('Failed to fetch');
-   sent.push(opts!.mutationId!);
+   sent.push(opts!.mutationId!);values.push(value);
    try{store.mutate(ana,id,{mutationId:opts!.mutationId!,entity,action:'save',expectedVersion:old?.version??0,value});}
-   catch(error){refused.push((error as Error).message);throw new ApiError((error as Error).message,(error as {name:string}).name==='ConflictError'?409:400);}
+   catch(error){refused.push((error as Error).message);throw new ApiError((error as Error).message,error instanceof ConflictError?409:400,false,(error as {code?:string}).code);}
    if(how==='lose')throw new TypeError('Failed to fetch');
    return true;
   }catch(error){opts?.onFailure?.(error);return false;}
  };
  const remove:Remove=async(entity,old)=>{store.mutate(ana,id,{mutationId:`remove-${++removals}`,entity,action:'delete',expectedVersion:old.version,value:{id:old.id}});return true;};
- return {store,save,remove,next,sent,refused,families:()=>store.getTrip(ana,id).families.map(f=>[f.name,f.version]),people:()=>store.getTrip(ana,id).people.map(p=>p.name)};
+ return {id,store,save,remove,next,sent,values,refused,families:()=>store.getTrip(ana,id).families.map(f=>[f.name,f.version]),people:()=>store.getTrip(ana,id).people.map(p=>p.name)};
 }
 const family=(name:string)=>({name,solo:false});
 
@@ -39,9 +40,9 @@ describe('one item per open form',()=>{
  it.each(['lose','drop'] as const)('settles the first change before a changed one (%s)',async how=>{
   const w=world(),item=newItem('family');w.next.push(how,'lose');
   expect(await item.save(w.save,family('Hazel'))).toBe(false);
-  // Still nobody knows about the first one, so the second is not sent.
+  // Still nobody knows about the first one. The second is sent as the same change, so it counts only if the first never arrived.
   expect(await item.save(w.save,family('Birch'))).toBe(false);
-  expect(w.families()).toEqual([['Hazel',1]]);
+  expect(w.families()).toEqual([[how==='lose'?'Hazel':'Birch',1]]);
   expect(await item.save(w.save,family('Birch'))).toBe(true);
   expect(w.families()).toEqual([['Birch',2]]);
   expect(new Set(w.sent).size).toBe(2);expect(w.refused).toEqual([]);
@@ -66,5 +67,74 @@ describe('one item per open form',()=>{
   // Chosen once more, it can be added once more.
   expect(await item.save(w.save,family('Hazel'))).toBe(true);
   expect(w.families()).toEqual([['Hazel',1]]);
+ });
+ /** One packing item that was meant for everyone at first. */
+ const packing=(visibility:string)=>({text:'Gift',quantity:1,familyId:'cedar',route:[],transportId:null,note:'',packed:false,visibility});
+ function packingWorld(){
+  const w=world();let n=0;
+  const direct=(entity:'family'|'person'|'gear',value:object,expectedVersion=0)=>w.store.mutate(ana,w.id,{mutationId:`direct-${++n}`,entity,action:'save',expectedVersion,value});
+  direct('family',{id:'cedar',name:'Cedar'});direct('person',{id:'ana',name:'Ana',familyId:'cedar',weight:1,email:ana.email});
+  return {...w,direct,gear:()=>w.store.getTrip(ana,w.id).gear!.map(g=>[g.visibility,g.version])};
+ }
+ it.each(['lose','drop'] as const)('never sends a wider visibility again once a narrower one was chosen (%s)',async how=>{
+  // The request with the new choice can get lost in either way, too.
+  for(const second of ['ok','lose','drop'] as const)for(const third of ['ok','lose','drop'] as const){
+   const w=packingWorld(),item=newItem('gear');w.next.push(how,second,third);
+   expect(await item.save(w.save,packing('everyone'))).toBe(false);
+   const before=w.values.length;
+   for(let i=0;i<4&&!await item.save(w.save,packing('family'));i++);
+   expect(w.values.slice(before).map(v=>v.visibility)).not.toContain('everyone');
+   expect(w.gear()).toEqual([['family',2]]);expect(w.refused).toEqual([]);
+  }
+ });
+ it('sends only the last choice when it changes more than once',async()=>{
+  const w=packingWorld(),item=newItem('gear');w.next.push('drop','lose','lose');
+  await item.save(w.save,packing('everyone'));await item.save(w.save,{...packing('everyone'),quantity:2});
+  const before=w.values.length;
+  await item.save(w.save,packing('family'));
+  expect(await item.save(w.save,packing('family'))).toBe(true);
+  expect(w.values.slice(before).map(v=>v.visibility)).not.toContain('everyone');
+  expect(w.gear()).toMatchObject([['family',expect.any(Number)]]);expect(w.refused).toEqual([]);
+ });
+ it('does not overwrite what someone else changed since',async()=>{
+  const w=packingWorld(),item=newItem('gear');w.next.push('lose');
+  await item.save(w.save,packing('everyone'));
+  w.direct('gear',{...packing('everyone'),id:item.id,note:'wrapped'},1);
+  expect(await item.save(w.save,packing('family'))).toBe(false);
+  expect(w.store.getTrip(ana,w.id).gear).toMatchObject([{note:'wrapped',version:2}]);
+ });
+ it('is on the list only when the list shows the last value',async()=>{
+  const w=packingWorld(),item=newItem('gear'),listed=()=>item.listed(w.store.getTrip(ana,w.id).gear!);
+  w.next.push('lose','drop','ok','drop');
+  await item.save(w.save,packing('everyone'));expect(listed()).toBe(true);
+  // The narrower choice did not get through: the item there is still the wider one.
+  await item.save(w.save,packing('family'));expect(listed()).toBe(false);
+  await item.save(w.save,packing('family'));expect(listed()).toBe(false);
+  await item.save(w.save,packing('family'));expect(listed()).toBe(true);
+  expect(w.gear()).toEqual([['family',2]]);
+ });
+ it.each(['lose','drop'] as const)('corrects a repayment whose answer was lost (%s)',async how=>{
+  const w=world(),item=newItem('payment');let n=0;
+  for(const id of ['cedar','elm'])w.store.mutate(ana,w.id,{mutationId:`family-${++n}`,entity:'family',action:'save',expectedVersion:0,value:{id,name:id}});
+  const paid=(amount:number)=>({from:'cedar',to:'elm',amount,date:'2026-05-02'});
+  w.next.push(how);
+  expect(await item.save(w.save,paid(2500))).toBe(false);const before=w.values.length;
+  expect(await item.save(w.save,paid(2000))).toBe(true);
+  expect(w.store.getTrip(ana,w.id).payments.map(p=>[p.amount,p.version])).toEqual([[2000,2]]);
+  expect(w.values.slice(before).map(v=>v.amount)).not.toContain(2500);
+ });
+ it('goes on when this device has queued the earlier value already',async()=>{
+  const item=newItem('gear'),queue=new Map<string,any>();let broken=true;
+  // As in the queue: the change was kept, but showing it failed.
+  const save:Save=async(_entity,value,old,opts)=>{
+   const prior=queue.get(opts!.mutationId!);
+   if(prior&&JSON.stringify(prior.value)!==JSON.stringify(value)){opts?.onFailure?.(new LocalError('RETRY_MISMATCH'));return false;}
+   queue.set(opts!.mutationId!,{value,version:old?.version??0});
+   if(broken){broken=false;opts?.onFailure?.(new Error('synthetic'));return false;}
+   return true;
+  };
+  expect(await item.save(save,packing('everyone'))).toBe(false);
+  expect(await item.save(save,packing('family'))).toBe(true);
+  expect([...queue.values()].map(e=>[e.value.visibility,e.version])).toEqual([['everyone',0],['family',1]]);
  });
 });

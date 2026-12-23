@@ -1,6 +1,7 @@
 import {expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
-import {test,type World} from './support/shared-device.js';
+import {visibleTrip} from '../../apps/server/src/store.js';
+import {friend,test,type World} from './support/shared-device.js';
 
 // On a shared device nothing is queued. A change can be stored while its answer is lost, and the form is still there to be sent again.
 const dialog=(page:Page)=>page.getByRole('dialog');
@@ -157,4 +158,29 @@ test('photos and files chosen again after a lost answer are there once',async({p
  await files.setInputFiles(notes);
  await expect(page.locator('.file-list li')).toHaveCount(2);
  expect(world.get().files!.map(f=>f.name)).toEqual(['booking.txt','map.txt']);
+});
+
+for(const arrived of [true,false])test(`a packing item made private is not sent to everyone again (stored before: ${arrived})`,async({page,world})=>{
+ await world.open('pack');
+ const field=page.getByLabel('Add something to bring');
+ await field.fill('Gift');
+ world.state.blind=true;world.state[arrived?'lose':'drop']=1;
+ await field.press('Enter');
+ await expect(page.locator('.toast')).toBeVisible();await expect(field).toHaveValue('Gift');
+ const seen=()=>visibleTrip(world.get(),friend).gear!.map(g=>g.text),before=world.state.sent.length;
+ expect(seen()).toEqual(arrived?['Gift']:[]);
+ await page.getByRole('button',{name:'Everyone',exact:true}).click();
+ // The first try with the new choice does not get through either.
+ world.state.drop=1;await field.press('Enter');
+ await expect.poll(()=>world.state.drop).toBe(0);await expect(field).toHaveValue('Gift');
+ // The list may show the item as it was. The text stays, as the choice is not saved yet.
+ world.state.blind=false;
+ if(arrived)await expect(page.locator('.pack-row').filter({hasText:'Gift'})).toBeVisible();
+ await expect(field).toHaveValue('Gift');
+ await field.press('Enter');
+ await expect(page.locator('.pack-row').filter({hasText:'Gift'}).getByLabel(/only/i)).toBeVisible();
+ await expect(field).toHaveValue('');
+ await expect.poll(()=>world.get().gear!.map(g=>[g.text,g.visibility,g.familyId])).toEqual([['Gift','family','cedar']]);
+ expect(world.state.sent.slice(before).map(c=>(c.value as {visibility:string}).visibility)).not.toContain('everyone');
+ expect(seen()).toEqual([]);expect(world.state.refused).toEqual([]);
 });

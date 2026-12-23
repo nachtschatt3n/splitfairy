@@ -9,7 +9,7 @@ import {Store} from '../../../apps/server/src/store.js';
 import type {Command} from '../../../packages/domain/src/model.js';
 
 export const owner={id:'owner',name:'Owner',email:'owner@example.invalid',admin:true};
-const friend={id:'friend',name:'Friend',email:'friend@example.invalid',admin:false};
+export const friend={id:'friend',name:'Friend',email:'friend@example.invalid',admin:false};
 
 /** The app on a shared device, so without the queue, in front of the real server code. Three families of one: Alex, Jordan and Kim. */
 async function setup(page:Page,dataDir:string){
