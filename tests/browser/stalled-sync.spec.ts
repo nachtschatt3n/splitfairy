@@ -285,7 +285,7 @@ test('WEB-X-02 the notice is German too, fits a small phone and also works on th
  const toggle=page.getByRole('checkbox',{name:/Offline-Zugriff/});await expect(toggle).not.toBeChecked();
  await notice.getByRole('button',{name:'Einschalten und senden'}).click();
  await expect(notice).toHaveCount(0);await expect(toggle).toBeChecked();
- expect(world.families('Lake week')).toEqual(['Birch']);
+ await expect.poll(()=>world.families('Lake week')).toEqual(['Birch']);
 });
 test('WEB-X-02 another account hears nothing of the work that waits',async({page,world})=>{
  await expireWithWork(page,world);world.state.signInAs=friend;
