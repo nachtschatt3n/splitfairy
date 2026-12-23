@@ -102,3 +102,10 @@ it('one document sent twice at once keeps the stored one whole',async()=>{
  await expectKept('files',uploadId);expect(store.getTrip(owner,trip).files).toHaveLength(1);
  expect((await app.inject({url:`/api/v1/trips/${trip}/files/${uploadId}`,headers})).body).toBe('stored first');
 });
+it.each(['files','photos'] as const)('the ID of a stored one in capitals is the same one (%s)',async kind=>{
+ const uploadId=randomUUID(),send=(id:string,text:string)=>app.inject({method:'POST',url:`/api/v1/trips/${trip}/${kind}`,headers,payload:{stayId:'cabin',uploadId:id,...(kind==='files'?{name:'a.txt',data:Buffer.from(text).toString('base64')}:{image})}});
+ expect((await send(uploadId,'stored first')).statusCode).toBe(201);const before=stored(kind);
+ expect((await send(uploadId.toUpperCase(),'another')).json().id).toBe(uploadId);
+ expect(stored(kind)).toEqual(before);await expectKept(kind,uploadId);
+ if(kind==='files')expect((await app.inject({url:`/api/v1/trips/${trip}/files/${uploadId}`,headers})).body).toBe('stored first');
+});

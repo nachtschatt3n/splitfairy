@@ -28,6 +28,8 @@ import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
 const BODY_LIMIT=16_000;
+/** In one spelling, because it names a file, and some disks do not tell capitals apart. */
+const uploadIdSchema=z.uuid().transform(id=>id.toLowerCase()).optional();
 /** The parts (see body-shape.ts) a body may have. No route needs more, but for commands: the largest expense the app
  *  can make is 500 items, each with two lists for 100 people, at five parts for each person. */
 const PARTS=20_000,COMMAND_PARTS=600_000;
@@ -270,7 +272,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   });
  }
  app.get('/api/v1/trips/:tripId',async(request)=>{const user=auth(request),id=(request.params as any).tripId;return {trip:visibleTrip(config.store.getTrip(user,id),user),role:config.store.role(user,id),members:config.store.members(user,id)};});
- app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language:config.store.userByEmail(body.email)?.language});await config.sendMail(body.email,mail.subject,mail.text,mail.html);return {ok:true};});
+ app.post('/api/v1/trips/:tripId/invites',async(request)=>{const user=auth(request),id=(request.params as any).tripId,body=inviteSchema.parse(request.body);config.store.addMember(user,id,body.email,body.role);const mail=inviteEmail({inviter:user.name,tripName:config.store.getTrip(user,id).name,url:origin,language:config.store.userByEmail(body.email)?.language});
+  try{await config.sendMail(body.email,mail.subject,mail.text,mail.html);}catch(error){config.store.inviteNotSent(user.id,id,body.email);throw error;}
+  return {ok:true};});
  const hasSpace=storageRoom(config.dataDir,config.backupDir??join(config.dataDir,'backups'),config.freeSpace);
  /** Before the body is read. Everything but uploads goes on, so that a full disk does not stop the trip. */
  const checkSpace=async(request:FastifyRequest)=>{
@@ -299,7 +303,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/receipts',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;if(config.store.getTrip(user,tripId).archived)throw new InputError('TRIP_ARCHIVED');
   // `more`: further photos of the same long receipt, top to bottom.
-  const {image,more,uploadId}=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:z.uuid().optional()}).parse(request.body);
+  const {image,more,uploadId}=z.object({image:z.string().max(15_000_000),more:z.array(z.string().max(15_000_000)).max(MAX_RECEIPT_PAGES-1).default([]),uploadId:uploadIdSchema}).parse(request.body);
   const images=[image,...more],id=uploadId??randomUUID();
   // Each photo is let go when it has been read, not only when all of them have.
   request.body=undefined;const take=(i:number)=>{const photo=images[i];images[i]='';return photo;};
@@ -339,7 +343,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.post('/api/v1/trips/:tripId/photos',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
   // A photo belongs to a stay or to a plan (for example the dish of a dinner).
-  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:z.uuid().optional()}).refine(b=>!!b.stayId!==!!b.eventId,{message:ERRORS.PHOTO_TARGET}).parse(request.body);
+  const body=z.object({image:z.string().max(15_000_000),stayId:z.string().min(1).max(80).optional(),eventId:z.string().min(1).max(80).optional(),uploadId:uploadIdSchema}).refine(b=>!!b.stayId!==!!b.eventId,{message:ERRORS.PHOTO_TARGET}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');
@@ -377,7 +381,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  };
  app.post('/api/v1/trips/:tripId/files',upload,room.hold(async(request,reply)=>{
   const user=auth(request),tripId=(request.params as any).tripId;
-  const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000),uploadId:z.uuid().optional()}).parse(request.body);
+  const body=z.object({stayId:z.string().min(1).max(80),name:z.string().min(1).max(200),data:z.string().max(14_000_000),uploadId:uploadIdSchema}).parse(request.body);
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   // As for photos: sent again after a lost answer, it is the same file.

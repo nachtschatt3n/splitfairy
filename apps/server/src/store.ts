@@ -44,10 +44,12 @@ export function visibleTrip(trip:Trip,user:User):Trip{
  const mine=familiesOf(trip,user.email);
  return {...trip,gear:(trip.gear??[]).filter(g=>g.visibility!=='family'||(g.familyId&&mine.has(g.familyId)))};
 }
-/** Invitation emails in 24 hours: from one person, from one person to one address, and to one address from everybody.
- *  A group of 15 relatives can be invited and reminded several times. The last limit is higher than the one before it,
- *  so that one person alone cannot use up what others may send to an address. */
-const INVITE_LIMITS={sender:100,pair:5,recipient:20};
+/** Invitation emails in 24 hours: from one person, from one person to one address for one trip and for all trips, and to
+ *  one address from everybody. A group of 15 relatives can be invited and reminded several times, and a partner to many
+ *  trips. The last limit is higher than the one before it, so that one person alone cannot use up what others may send
+ *  to an address. */
+const INVITE_LIMITS={sender:100,trip:5,pair:15,recipient:20};
+const inviteKeys=(sender:string,tripId:string,email:string)=>[['sender',sender],['trip',`${sender} ${tripId} ${email}`],['pair',`${sender} ${email}`],['recipient',email]] as const;
 export const MAX_ACCESS_TOKENS=20;
 export const FILES_PER_STAY=10;
 const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
@@ -229,13 +231,17 @@ export class Store{
   this.changed(tripId);
  }
  /** Counts one invitation email, or refuses it. Part of the transaction that stores the invitation. */
- private inviteBudget(sender:string,email:string,now=Date.now()){
+ private inviteBudget(sender:string,tripId:string,email:string,now=Date.now()){
   this.db.prepare('DELETE FROM invite_throttle WHERE window_start<=?').run(now-86400_000);
-  for(const [kind,key] of [['sender',sender],['pair',`${sender} ${email}`],['recipient',email]] as const){
+  for(const [kind,key] of inviteKeys(sender,tripId,email)){
    const {sent}=this.db.prepare(`INSERT INTO invite_throttle(kind,key,window_start,sent) VALUES(?,?,?,1)
     ON CONFLICT(kind,key) DO UPDATE SET sent=sent+1 RETURNING sent`).get(kind,key,now) as {sent:number};
    if(sent>INVITE_LIMITS[kind])throw new LimitError('INVITES_LIMIT');
   }
+ }
+ /** An invitation whose email could not be sent does not count. The invitation itself stands. */
+ inviteNotSent(sender:string,tripId:string,email:string){
+  this.accessChange(()=>{for(const [kind,key] of inviteKeys(sender,tripId,email.trim().toLowerCase()))this.db.prepare('UPDATE invite_throttle SET sent=sent-1 WHERE kind=? AND key=? AND sent>0').run(kind,key);});
  }
  addMember(actor:User,tripId:string,email:string,role:Role){
   return this.accessChange(()=>{
@@ -244,7 +250,7 @@ export class Store{
    email=email.trim().toLowerCase();
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!ROLES.includes(role))throw new InputError('INVITATION_INVALID');
    if(this.hasMembership(email,tripId))throw new ConflictError('ALREADY_MEMBER');
-   this.inviteBudget(actor.id,email);
+   this.inviteBudget(actor.id,tripId,email);
    const id=randomUUID();
    this.db.prepare(`INSERT INTO trip_invitations(id,trip_id,email,role,expires) VALUES(?,?,?,?,?)
     ON CONFLICT(trip_id,email) DO UPDATE SET id=excluded.id,role=excluded.role,expires=excluded.expires`).run(id,tripId,email,role,Date.now()+7*86400_000);

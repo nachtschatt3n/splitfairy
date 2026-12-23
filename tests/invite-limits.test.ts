@@ -37,6 +37,18 @@ describe('invitation emails',()=>{
   }
   expect([sent,mails.length]).toEqual([20,20]);
  });
+ it('let one person invite another to many trips on one day, and still end somewhere',async()=>{
+  const app=await start(),ids=Array.from({length:16},(_,i)=>store.createTrip(owner,`T${i}`,'2026-03-01','2026-03-03').id),answers=[];
+  for(const id of ids)answers.push((await invite(app,'partner@example.invalid',owner,id)).statusCode);
+  expect(answers).toEqual([...Array(15).fill(200),429]);
+  expect(store.invitations({...other,email:'partner@example.invalid'})).toHaveLength(15);
+ });
+ it('do not count when the mail server did not take them',async()=>{
+  let down=true;const app=await start({sendMail:async(to:string)=>{if(down)throw new Error('down');mails.push({to} as typeof mails[number]);}});
+  for(let i=0;i<8;i++)expect((await invite(app,'guest@example.invalid')).statusCode).toBe(500);
+  down=false;const answers=[];for(let i=0;i<6;i++)answers.push((await invite(app,'guest@example.invalid')).statusCode);
+  expect(answers).toEqual([200,200,200,200,200,429]);expect(mails).toHaveLength(5);
+ });
  it('count when an assistant sends them, and refusals for another reason do not count',async()=>{
   const app=await start(),{token}=store.createAccessToken(owner,'assistant');
   const call=async(email:string)=>(await app.inject({method:'POST',url:'/mcp',headers:{authorization:`Bearer ${token}`,'content-type':'application/json',accept:'application/json, text/event-stream'},payload:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'invite_member',arguments:{trip_id:trip,email}}}})).json().result;

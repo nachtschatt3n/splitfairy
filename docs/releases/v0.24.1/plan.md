@@ -16,11 +16,12 @@ H19. The whole app was reviewed before v1.0.0, across features and not release b
 - An "Adjustments" split keeps the people it had when its amount is corrected.
 - Saving again after a lost reply does not add a person, plan or list item twice.
 - Undoing a tick at once is not lost.
+- A stay or repayment changed after a lost reply can be saved. A different repayment never replaces an unconfirmed one.
 
 **Server**
 
 - Deleting one attachment cannot remove another that is just being uploaded.
-- Invitation emails have a daily limit for each sender and address.
+- Invitation emails have a daily limit for each sender, trip and address.
 - The answer to a sign-in request does not depend on the mail server or on who has access.
 - Wrong codes of a stranger no longer block a correct code requested in another browser.
 - Uploads are refused while there is still room for the next backup.
