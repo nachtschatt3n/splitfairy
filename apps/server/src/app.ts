@@ -347,12 +347,12 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(body.stayId&&!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   if(body.eventId&&!trip.events.some(e=>e.id===body.eventId))throw new InputError('PLAN_NOT_FOUND');
-  if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id===body.uploadId);if(prior)return prior;}
+  if(body.uploadId){const prior=(trip.photos??[]).find(p=>p.id.toLowerCase()===body.uploadId);if(prior)return prior;}
   const {image,thumb}=await heavy(()=>normalizePhoto(body.image));
   const id=body.uploadId??randomUUID();
   return publishFiles(config.dataDir,tripId,photoFolder(tripId),{[`${id}.jpg`]:image,[`${id}-thumb.jpg`]:thumb},place=>{
    // The same upload may have been sent twice at once.
-   if(!config.store.getTrip(user,tripId).photos?.some(p=>p.id===id))place();
+   if(!config.store.getTrip(user,tripId).photos?.some(p=>p.id.toLowerCase()===id))place();
    const photo=config.store.addPhoto(user,tripId,id,{stayId:body.stayId,eventId:body.eventId});reply.status(201);return photo;
   });
  }));
@@ -385,14 +385,14 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const trip=config.store.getTrip(user,tripId);if(trip.archived)throw new InputError('TRIP_ARCHIVED');
   if(!(trip.stays??[]).some(s=>s.id===body.stayId))throw new InputError('STAY_NOT_FOUND');
   // As for photos: sent again after a lost answer, it is the same file.
-  if(body.uploadId){const prior=(trip.files??[]).find(f=>f.id===body.uploadId);if(prior)return prior;}
+  if(body.uploadId){const prior=(trip.files??[]).find(f=>f.id.toLowerCase()===body.uploadId);if(prior)return prior;}
   const data=Buffer.from(body.data,'base64');if(!data.length||data.length>10_000_000)throw new InputError('FILE_TOO_LARGE');
   const mime=sniff(data);if(!mime)throw new InputError('FILE_TYPE');
   const name=Array.from(whole(body.name).replace(/^.*[\\/]/,'').replace(/[\u0000-\u001f\u007f"]/g,'').trim()).slice(0,120).join('')||'file';
   const id=body.uploadId??randomUUID();
   return publishFiles(config.dataDir,tripId,fileFolder(tripId),{[id]:data},place=>{
    // The same upload may have been sent twice at once.
-   if(!config.store.getTrip(user,tripId).files?.some(f=>f.id===id))place();
+   if(!config.store.getTrip(user,tripId).files?.some(f=>f.id.toLowerCase()===id))place();
    const file=config.store.addFile(user,tripId,{id,stayId:body.stayId,name,mime,size:data.length});reply.status(201);return file;
   });
  }));

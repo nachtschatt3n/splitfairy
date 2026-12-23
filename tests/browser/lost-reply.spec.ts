@@ -1,7 +1,7 @@
 import {expect,type Page} from '@playwright/test';
 import sharp from 'sharp';
 import {visibleTrip} from '../../apps/server/src/store.js';
-import {friend,test,type World} from './support/shared-device.js';
+import {friend,owner,test,type World} from './support/shared-device.js';
 
 // On a shared device nothing is queued. A change can be stored while its answer is lost, and the form is still there to be sent again.
 const dialog=(page:Page)=>page.getByRole('dialog');
@@ -267,4 +267,47 @@ test('the list shows an unconfirmed repayment soon, and leaves the next one bein
  await expect(card.getByLabel(/Amount/)).toHaveValue('10');await expect(card.getByRole('alert')).toHaveCount(0);
  await card.getByRole('button').click();await expect(card.getByLabel(/Amount/)).toHaveValue('');
  expect(ROWS(world)).toEqual([['cedar','elm',2500],['fir','elm',1000]]);
+});
+
+const repay=async(page:Page,world:World)=>{
+ world.other('expense',{id:'dinner',title:'Dinner',date:'2026-05-01',category:'food',total:9000,payers:[{familyId:'elm',amount:9000}],notes:'',receiptIds:[],status:'posted',version:0,
+  lines:[{id:'l',label:'Dinner',amount:9000,splits:[{amount:9000,eventId:null,weights:['alex','jordan','kim'].map(id=>({id,weight:1})),fixed:[],excludedFamilyIds:[]}]}]});
+ await world.open('settle');
+ const card=page.locator('.narrow-card form');await expect(card).toBeVisible();
+ return {card,alert:card.getByRole('alert'),amount:card.getByLabel(/Amount/),record:card.getByRole('button'),
+  fill:async(from:string,value:string)=>{await card.getByLabel('From').selectOption({label:from});await card.getByLabel('To').selectOption({label:'Elm'});await card.getByLabel(/Amount/).fill(value);}};
+};
+test('a repayment typed while an earlier one is being checked is not lost',async({page,world})=>{
+ const {alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.drop=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ await fill('Cedar','30');await record.click();
+ await expect(record).toBeDisabled();await expect(record).toContainText('Saving');
+ await fill('Fir','10');world.state.blind=false;
+ await expect.poll(()=>ROWS(world)).toEqual([['cedar','elm',3000]]);
+ await expect(record).toBeEnabled();await expect(amount).toHaveValue('10');await expect(alert).toHaveCount(0);
+ await record.click();await expect(amount).toHaveValue('');
+ expect(ROWS(world)).toEqual([['cedar','elm',3000],['fir','elm',1000]]);
+});
+test('two unconfirmed repayments are both known when the first is entered again',async({page,world})=>{
+ const {alert,amount,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.lose=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ world.state.lose=1;await fill('Fir','10');await record.click();await expect.poll(()=>world.state.lose).toBe(0);await expect(alert).toBeVisible();
+ await fill('Cedar','25');await record.click();await expect(amount).toHaveValue('');
+ expect(ROWS(world)).toEqual([['cedar','elm',2500],['fir','elm',1000]]);
+});
+test('a repayment that arrives late is not replaced by the amount entered after it',async({page,world})=>{
+ const {alert,record,fill}=await repay(page,world);
+ world.state.blind=true;world.state.drop=1;
+ await fill('Cedar','25');await record.click();await expect(alert).toBeVisible();
+ world.state.blind=false;world.state.drop=1;
+ // The first one is not there yet, so the next amount goes out, and does not get through either.
+ const lost=page.waitForEvent('requestfailed');await fill('Cedar','30');await record.click();const attempt=(await lost).postDataJSON();
+ await expect(alert).toHaveText(/Could not confirm/);
+ world.state.blind=true;
+ world.store.mutate(owner,world.id,{...attempt,value:{...attempt.value,amount:2500}});
+ await record.click();world.state.blind=false;
+ await expect(alert).toContainText('The first repayment of €25.00 is recorded.');
+ expect(ROWS(world)).toEqual([['cedar','elm',2500]]);
 });

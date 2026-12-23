@@ -109,3 +109,8 @@ it.each(['files','photos'] as const)('the ID of a stored one in capitals is the 
  expect(stored(kind)).toEqual(before);await expectKept(kind,uploadId);
  if(kind==='files')expect((await app.inject({url:`/api/v1/trips/${trip}/files/${uploadId}`,headers})).body).toBe('stored first');
 });
+it.each(['files','photos'] as const)('one stored earlier with capitals in its ID is found again (%s)',async kind=>{
+ const {id}=(await upload(kind)).json(),full=store.getTrip(owner,trip);full[kind]!.find(f=>f.id===id)!.id=id.toUpperCase();store.saveTrip(full);
+ const again=await app.inject({method:'POST',url:`/api/v1/trips/${trip}/${kind}`,headers,payload:{stayId:'cabin',uploadId:id.toUpperCase(),...(kind==='files'?{name:'a.txt',data:Buffer.from('another').toString('base64')}:{image})}});
+ expect(again.json().id).toBe(id.toUpperCase());expect(store.getTrip(owner,trip)[kind]).toHaveLength(1);
+});

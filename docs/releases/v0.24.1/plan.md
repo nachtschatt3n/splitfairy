@@ -21,7 +21,7 @@ H19. The whole app was reviewed before v1.0.0, across features and not release b
 **Server**
 
 - Deleting one attachment cannot remove another that is just being uploaded.
-- Invitation emails have a daily limit for each sender, trip and address.
+- Invitation emails have daily limits for each sender, trip and address.
 - The answer to a sign-in request does not depend on the mail server or on who has access.
 - Wrong codes of a stranger no longer block a correct code requested in another browser.
 - Uploads are refused while there is still room for the next backup.

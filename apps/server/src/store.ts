@@ -47,8 +47,9 @@ export function visibleTrip(trip:Trip,user:User):Trip{
 /** Invitation emails in 24 hours: from one person, from one person to one address for one trip and for all trips, and to
  *  one address from everybody. A group of 15 relatives can be invited and reminded several times, and a partner to many
  *  trips. The last limit is higher than the one before it, so that one person alone cannot use up what others may send
- *  to an address. */
-const INVITE_LIMITS={sender:100,trip:5,pair:15,recipient:20};
+ *  to an address.
+ *  An attempt counts even if the mail server refuses the email, so that nobody can try addresses without end. */
+const INVITE_LIMITS={attempt:300,sender:100,trip:5,pair:15,recipient:20};
 const inviteKeys=(sender:string,tripId:string,email:string)=>[['sender',sender],['trip',`${sender} ${tripId} ${email}`],['pair',`${sender} ${email}`],['recipient',email]] as const;
 export const MAX_ACCESS_TOKENS=20;
 export const FILES_PER_STAY=10;
@@ -233,7 +234,7 @@ export class Store{
  /** Counts one invitation email, or refuses it. Part of the transaction that stores the invitation. */
  private inviteBudget(sender:string,tripId:string,email:string,now=Date.now()){
   this.db.prepare('DELETE FROM invite_throttle WHERE window_start<=?').run(now-86400_000);
-  for(const [kind,key] of inviteKeys(sender,tripId,email)){
+  for(const [kind,key] of [['attempt',sender] as const,...inviteKeys(sender,tripId,email)]){
    const {sent}=this.db.prepare(`INSERT INTO invite_throttle(kind,key,window_start,sent) VALUES(?,?,?,1)
     ON CONFLICT(kind,key) DO UPDATE SET sent=sent+1 RETURNING sent`).get(kind,key,now) as {sent:number};
    if(sent>INVITE_LIMITS[kind])throw new LimitError('INVITES_LIMIT');

@@ -49,6 +49,11 @@ describe('invitation emails',()=>{
   down=false;const answers=[];for(let i=0;i<6;i++)answers.push((await invite(app,'guest@example.invalid')).statusCode);
   expect(answers).toEqual([200,200,200,200,200,429]);expect(mails).toHaveLength(5);
  });
+ it('end after 300 attempts a day, also when the mail server refuses them all',async()=>{
+  let asked=0;const app=await start({sendMail:async()=>{asked++;throw new Error('refused');}});
+  for(let i=0;i<300;i++)expect((await invite(app,`p${i}@example.invalid`)).statusCode).toBe(500);
+  expect((await invite(app,'one-more@example.invalid')).statusCode).toBe(429);expect(asked).toBe(300);
+ });
  it('count when an assistant sends them, and refusals for another reason do not count',async()=>{
   const app=await start(),{token}=store.createAccessToken(owner,'assistant');
   const call=async(email:string)=>(await app.inject({method:'POST',url:'/mcp',headers:{authorization:`Bearer ${token}`,'content-type':'application/json',accept:'application/json, text/event-stream'},payload:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'invite_member',arguments:{trip_id:trip,email}}}})).json().result;

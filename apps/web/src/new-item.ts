@@ -8,7 +8,7 @@ type Sent={value:object;mutationId:string;version:number;/** Another value was s
 type Wanted=object|((stored:object|null)=>object);
 type Listed=readonly {id:string;version:number}[];
 /** The server or this device's queue has this change already, with another value. */
-const ARRIVED=['MUTATION_REUSED','RETRY_MISMATCH'];
+export const ARRIVED=['MUTATION_REUSED','RETRY_MISMATCH'];
 /**
  * One item that a form adds, however often it is sent. An answer can get lost after the server has stored
  * the item. Sending the same again repeats the same change, which the server knows by its mutation ID.
@@ -93,12 +93,4 @@ export function useQuickAdd(entity:Command['entity'],items:Listed){
   failed.current.set(typed,item);setText(now=>now||typed);
  };
  return {text,setText,add};
-}
-
-/** The item a form that stays open adds. Once the list shows it, `onListed` empties the form, and the next one is another item. */
-export function useNextItem(entity:Command['entity'],items:Listed,onListed:()=>void){
- const item=useRef<NewItem>(null);
- item.current??=newItem(entity);
- useEffect(()=>{if(item.current?.listed(items)){item.current=null;onListed();}},[items]);
- return {current:()=>item.current??=newItem(entity),done:()=>{item.current=null;}};
 }

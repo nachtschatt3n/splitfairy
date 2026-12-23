@@ -21,7 +21,7 @@ import {TickProvider} from './tick.js';
 import {UpdateBanner,useAppUpdate} from './update.js';
 import {placeTarget,type PhotoActions} from './photos.js';
 import {uploadIds} from './upload-ids.js';
-import {useNextItem} from './new-item.js';
+import {ARRIVED} from './new-item.js';
 import {Expenses} from './expenses.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {parseRoute,routePath,type Tab} from './routes.js';
@@ -469,41 +469,58 @@ function Balances({incomplete,trip,projected,save,remove,onRefresh,user,role,bus
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name??t.balances.unknownFamily;
  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[amount,setAmount]=useState('');
  const [sheet,setSheet]=useState<{payment?:Payment;preset?:{from:string;to:string;amount:number}}|null>(null);
- const retry=useRef<{day:string;key:string;pair:string;amount:number}|null>(null);
- const [paymentError,setPaymentError]=useState('');
- const next=useNextItem('payment',trip.payments,()=>{
-  const earlier=retry.current;retry.current=null;
-  if(earlier?.key===JSON.stringify([from,to,cents(amount)])){setAmount('');setPaymentError('');}
-  // The next one, or a correction, is being typed already.
-  else setPaymentError(earlier?.pair===from+' '+to?t.balances.firstRecorded(formatCurrency(earlier.amount,trip.currency)):'');
- });
- const recording=useRef(false);
+ const [paymentError,setPaymentError]=useState(''),[recording,setRecording]=useState(false);
+ /**
+  * Repayments sent without an answer, one for each pair of families. The same one is sent again as the same change, so it
+  * is stored once. Another amount may be a correction or one more repayment, so a stored one is never replaced here: the
+  * person is told, and decides.
+  */
+ const open=useRef(new Map<string,{id:string;mutationId:string;amount:number;day:string}>()),working=useRef(false);
+ const pair=from+' '+to,form=useRef({pair,amount});form.current={pair,amount};
+ const holds=(which:string,value:number)=>form.current.pair===which&&cents(form.current.amount)===value;
+ const recorded=(stored:Payment)=>setPaymentError(t.balances.firstRecorded(formatCurrency(stored.amount,trip.currency)));
+ useEffect(()=>{
+  for(const [which,sent] of open.current){
+   const stored=trip.payments.find(p=>p.id===sent.id);if(!stored)continue;
+   open.current.delete(which);
+   if(holds(which,stored.amount)){setAmount('');setPaymentError('');}
+   else if(form.current.pair===which)recorded(stored);
+   else if(!open.current.size)setPaymentError('');
+  }
+ },[trip.payments]);
  const record=async(e:FormEvent)=>{
   e.preventDefault();
-  if(recording.current||incomplete||role==='viewer')return;
+  if(working.current||incomplete||role==='viewer')return;
   const value=cents(amount);
   if(!from||!to||from===to||!Number.isSafeInteger(value)||value<=0){
    setPaymentError(t.balances.invalid);return;
   }
-  const key=JSON.stringify([from,to,value]),earlier=retry.current;
-  recording.current=true;setPaymentError('');
+  const find=async(id:string)=>(await api.trip(trip.id)).trip.payments.find(p=>p.id===id);
+  let sent=open.current.get(pair)??{id:uid(),mutationId:uid(),amount:value,day:today()},reason:unknown;
+  working.current=true;setRecording(true);setPaymentError('');
   try{
-   // The one before was not confirmed. Another pair of families is another repayment. Another amount may be a correction
-   // of it or one more, so nothing is sent before it is known whether the first one is stored.
-   if(earlier&&earlier.pair!==from+' '+to)next.done();
-   else if(earlier&&earlier.key!==key){
-    const {id}=next.current(),stored=(await api.trip(trip.id)).trip.payments.find(p=>p.id===id);
-    if(stored){next.done();retry.current=null;onRefresh();setPaymentError(t.balances.firstRecorded(formatCurrency(stored.amount,trip.currency)));return;}
+   if(sent.amount!==value){
+    const stored=await find(sent.id);
+    if(stored){open.current.delete(pair);onRefresh();recorded(stored);return;}
+    sent={...sent,amount:value};
    }
-   if(earlier?.key!==key)retry.current={key,pair:from+' '+to,amount:value,day:today()};
-   const {day}=retry.current!;
-   await next.current().save(save,{from,to,amount:value,date:day});
-   next.done();retry.current=null;setAmount('');
-  }catch{setPaymentError(t.balances.notConfirmed);}
-  finally{recording.current=false;}
+   open.current.set(pair,sent);
+   await save('payment',{id:sent.id,from,to,amount:value,date:sent.day,version:0},undefined,{mutationId:sent.mutationId,onFailure:error=>{reason=error;}});
+   open.current.delete(pair);
+   // Something else may have been typed meanwhile.
+   if(holds(pair,value))setAmount('');
+  }catch{
+   setPaymentError(t.balances.notConfirmed);
+   // The earlier amount arrived after all, so this one was not taken.
+   if(ARRIVED.includes((reason as {code?:string}|undefined)?.code??'')){
+    const stored=await find(sent.id).catch(()=>undefined);
+    if(stored){open.current.delete(pair);recorded(stored);}
+   }else if(reason&&['conflict','rejected'].includes(classifyFailure(reason)))open.current.delete(pair);
+  }
+  finally{working.current=false;setRecording(false);}
  };
  const summary=projected.transfers.length?projected.transfers.map(x=>t.balances.pays(family(x.from),family(x.to),`${formatCurrency(x.amount,trip.currency)} ${trip.currency??'EUR'}`)).join('\n'):t.balances.settled;
- return <>{overdueDays>0&&<div className="urgent-banner" role="alert"><AlertTriangle size={22} aria-hidden="true"/><div><strong>{t.balances.overdueFor(overdueDays)}</strong><p>{t.balances.stillOpen(trip.name,fmt(trip.end),projected.transfers.length)} {trip.remindersOff?t.balances.remindersPaused:t.balances.remindersWeekly} {t.balances.recordEach}</p></div></div>}<div className="balance-banner"><div><span className="eyebrow">{t.balances.fairWay}</span><h2>{incomplete?t.balances.incomplete:projected.transfers.length?t.balances.ready:t.balances.settled}</h2><p>{incomplete?t.balances.incompleteHint:projected.optimal?t.balances.fewest:t.balances.simplified}</p></div><Wallet size={58}/></div><div className="two-column"><section className="card"><div className="card-head"><h2>{t.balances.who}</h2><button className="text-button" onClick={async()=>{await navigator.clipboard.writeText(summary);}}>{t.balances.copy}</button></div>{projected.transfers.length?projected.transfers.map((x,i)=><div className="transfer-row" key={i}><span className="number-badge">{i+1}</span><div><strong>{family(x.from)}</strong><small>{t.balances.paysTo(family(x.to))}</small>{overdueDays>0&&<span className="overdue-badge">{t.balances.overdue(overdueDays)}</span>}</div><b>{formatCurrency(x.amount,trip.currency)}</b><button type="button" disabled={incomplete||role==='viewer'} className="text-button row-action" onClick={()=>setSheet({preset:x})} aria-label={t.balances.markLabel(family(x.from),family(x.to))}>{t.balances.markPaid}</button></div>):<Empty icon={<Check/>} heading={incomplete?t.balances.provisional:t.balances.nothing} body={incomplete?t.balances.mayBeMissing:t.balances.even}/>}</section><section className="card"><div className="card-head"><h2>{t.balances.families}</h2></div>{trip.families.map(f=><div className="balance-row" key={f.id}><span className="avatar">{f.name.slice(0,1).toUpperCase()}</span><div><strong>{f.name}</strong><small>{projected.values[f.id]>0?t.balances.state.owed:projected.values[f.id]<0?t.balances.state.owes:incomplete?t.balances.state.provisional:t.balances.state.settled}</small></div><b className={(projected.values[f.id]??0)>=0?'positive':'negative'}>{formatCurrency(Math.abs(projected.values[f.id]??0),trip.currency)}</b></div>)}{!trip.families.length&&<Empty icon={<Users/>} heading={t.balances.addFamilies} body={t.balances.addFamiliesHint}/>}</section></div><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadyPaid}</span><h2>{t.balances.record}</h2></div></div><form className="inline-form" onSubmit={record}>{paymentError&&<p role="alert">{paymentError}</p>}<div className="form-row"><label>{t.balances.from}<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.to}<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.amountIn(trip.currency??'EUR')}<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="decimal" placeholder={money(2500)} required/></label></div><AmountRead value={amount} currency={trip.currency}/><Button type="submit" disabled={busy||incomplete||role==='viewer'}>{t.balances.recordPayment} <Check size={17}/></Button></form></section><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadySettled}</span><h2>{t.balances.recorded}</h2></div></div><RepaymentList trip={trip} user={user} role={role} onOpen={p=>setSheet({payment:p})}/></section>{sheet&&<RepaymentSheet trip={trip} payment={sheet.payment} preset={sheet.preset} save={save} remove={remove} busy={busy} onClose={()=>setSheet(null)}/>}</>;
+ return <>{overdueDays>0&&<div className="urgent-banner" role="alert"><AlertTriangle size={22} aria-hidden="true"/><div><strong>{t.balances.overdueFor(overdueDays)}</strong><p>{t.balances.stillOpen(trip.name,fmt(trip.end),projected.transfers.length)} {trip.remindersOff?t.balances.remindersPaused:t.balances.remindersWeekly} {t.balances.recordEach}</p></div></div>}<div className="balance-banner"><div><span className="eyebrow">{t.balances.fairWay}</span><h2>{incomplete?t.balances.incomplete:projected.transfers.length?t.balances.ready:t.balances.settled}</h2><p>{incomplete?t.balances.incompleteHint:projected.optimal?t.balances.fewest:t.balances.simplified}</p></div><Wallet size={58}/></div><div className="two-column"><section className="card"><div className="card-head"><h2>{t.balances.who}</h2><button className="text-button" onClick={async()=>{await navigator.clipboard.writeText(summary);}}>{t.balances.copy}</button></div>{projected.transfers.length?projected.transfers.map((x,i)=><div className="transfer-row" key={i}><span className="number-badge">{i+1}</span><div><strong>{family(x.from)}</strong><small>{t.balances.paysTo(family(x.to))}</small>{overdueDays>0&&<span className="overdue-badge">{t.balances.overdue(overdueDays)}</span>}</div><b>{formatCurrency(x.amount,trip.currency)}</b><button type="button" disabled={incomplete||role==='viewer'} className="text-button row-action" onClick={()=>setSheet({preset:x})} aria-label={t.balances.markLabel(family(x.from),family(x.to))}>{t.balances.markPaid}</button></div>):<Empty icon={<Check/>} heading={incomplete?t.balances.provisional:t.balances.nothing} body={incomplete?t.balances.mayBeMissing:t.balances.even}/>}</section><section className="card"><div className="card-head"><h2>{t.balances.families}</h2></div>{trip.families.map(f=><div className="balance-row" key={f.id}><span className="avatar">{f.name.slice(0,1).toUpperCase()}</span><div><strong>{f.name}</strong><small>{projected.values[f.id]>0?t.balances.state.owed:projected.values[f.id]<0?t.balances.state.owes:incomplete?t.balances.state.provisional:t.balances.state.settled}</small></div><b className={(projected.values[f.id]??0)>=0?'positive':'negative'}>{formatCurrency(Math.abs(projected.values[f.id]??0),trip.currency)}</b></div>)}{!trip.families.length&&<Empty icon={<Users/>} heading={t.balances.addFamilies} body={t.balances.addFamiliesHint}/>}</section></div><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadyPaid}</span><h2>{t.balances.record}</h2></div></div><form className="inline-form" onSubmit={record}>{paymentError&&<p role="alert">{paymentError}</p>}<div className="form-row"><label>{t.balances.from}<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.to}<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">{t.balances.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><label>{t.balances.amountIn(trip.currency??'EUR')}<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="decimal" placeholder={money(2500)} required/></label></div><AmountRead value={amount} currency={trip.currency}/><Button type="submit" disabled={busy||recording||incomplete||role==='viewer'}>{recording?common.saving:t.balances.recordPayment} <Check size={17}/></Button></form></section><section className="card narrow-card"><div className="card-head"><div><span className="eyebrow">{t.balances.alreadySettled}</span><h2>{t.balances.recorded}</h2></div></div><RepaymentList trip={trip} user={user} role={role} onOpen={p=>setSheet({payment:p})}/></section>{sheet&&<RepaymentSheet trip={trip} payment={sheet.payment} preset={sheet.preset} save={save} remove={remove} busy={busy} onClose={()=>setSheet(null)}/>}</>;
 }
 function Scan({trip,selected,onQueued,onDone,onMessage}:{trip:Trip;selected:string;/** A photo waits on this device now. */onQueued:()=>Promise<void>;onDone:()=>void;/** `fades` is for a plain confirmation; a problem stays until tapped. */onMessage:(s:string,fades?:boolean)=>void}){
  // Photos from the camera (one at a time, as often as needed) and from the library or Files (several at once); each becomes its own receipt.
