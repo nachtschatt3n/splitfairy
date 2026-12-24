@@ -1,6 +1,6 @@
 # Acceptance
 
-| Criterion | Status on 23 December 2026 |
+| Criterion | Status on 24 December 2026 |
 |---|---|
 | Production observed for 24 hours | Starts again with [v0.24.2](../v0.24.2/plan.md), because the nightly run found a fault in v0.24.1 |
 | Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
