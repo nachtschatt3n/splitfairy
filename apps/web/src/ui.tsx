@@ -9,7 +9,7 @@ import {WiseCard} from './wise.js';
 import {Invitations} from './access.js';
 import {openAccount,classifyFailure,enableOffline,localTrips,lockDevice,trustedKey,lastTripKey,trusted,forgetTrip,cachedTrip,clearOffline,localDb,pendingFor,queue,queuePhoto,savedTrips,SessionExpired,shrinkPhoto,syncTrip,takeRejectedPhotos,unsentByTrip,unsentCount,waitingCount,unsyncedCount,type Unsent} from './offline.js';
 import {ReceiptReview} from './receipt-review.js';
-import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,whenHistorySettled} from './common.js';
+import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,historyWaits,whenHistorySettled} from './common.js';
 import {t} from './i18n/app.js';
 import {t as common} from './i18n/common.js';
 import {errorText,LOCAL_ERRORS} from './i18n/errors.js';
@@ -323,6 +323,8 @@ export function App(){
  // Back and forward: take trip, section and day from the URL (sheets keep their own history entries).
  useEffect(()=>{
   const onPop=()=>{
+   // A closed sheet's step back, with a newer tab waiting for it: that tab stays, and its URL follows.
+   if(historyWaits())return;
    const route=parseRoute(location.pathname);if(!route)return;
    if(!!route.account!==routeRef.current.account){fromHistory.current=true;setModal(null);setAccount(!!route.account);}
    if(route.account)return;

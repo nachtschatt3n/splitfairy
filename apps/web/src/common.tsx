@@ -33,6 +33,8 @@ function stepBack(){
 }
 /** Runs a history change now, or right after a sheet's step back has landed. */
 export function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
+/** Something newer waits for a sheet's step back, so where that step lands is not where the person wants to be. */
+export const historyWaits=()=>afterBack.length>0;
 /** Sheets that just closed and will step back unless a sheet re-mounts or takes over their entry. */
 const pendingBack=new Map<string,{cancelled:boolean}>();
 /**
@@ -77,7 +79,7 @@ export function useBackToClose(onClose:()=>void){
   else if(closing!==undefined){pendingBack.get(closing)!.cancelled=true;pendingBack.delete(closing);history.replaceState({...(history.state??{}),sheet:id},'');}
   // Opened while a closed sheet is still stepping back: that step must not close this one, so its entry comes after it.
   let open=true;
-  whenHistorySettled(()=>{if(open&&history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');});
+  whenHistorySettled(()=>{if(open&&!leaving&&history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');});
   const onPop=()=>{if(history.state?.sheet!==id)close.current();};
   window.addEventListener('popstate',onPop);
   // React re-mounts within the same commit, so a microtask is late enough to tell a close from a re-mount.
