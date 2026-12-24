@@ -19,7 +19,8 @@ The coordinator owns these. Record defects and automate a regression for each re
 - A packing item added for everyone and then limited to the own family, both offline, can be visible to the others for a short time, or longer if the connection drops in between.
 - A voided expense cannot be restored once its receipt was discarded.
 - After going back to an older version, a stay whose cost took over a receipt can sometimes not be saved.
-- The back button of a real Android phone was not tried after the change to windows in v0.24.2. Automated tests in browsers cover it.
+- On a real Android phone, pressing back can leave the app if a window was opened right after another one closed and was not touched. This was not tried on a device. Automated tests in Chromium cover the rest of the change in v0.24.2.
+- Somebody who loses access to a trip and closes the app at that moment keeps its receipt drafts on the device until the app is opened online again.
 - Receipt reading was measured on synthetic receipts only.
 - Without `OLLAMA_URL`, receipt photos go to a built-in private address (H20).
 

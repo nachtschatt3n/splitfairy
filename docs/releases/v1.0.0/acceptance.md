@@ -4,7 +4,7 @@
 |---|---|
 | Production observed for 24 hours | Running for [v0.24.2](../v0.24.2/plan.md) since 24 December, 06:04 Berlin. It started again because the nightly run found a fault in v0.24.1 |
 | Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. Five were in these records and are corrected. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
-| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Separate browser sessions stood in for the two phones of step 4. Run before the last fixes of v0.24.1, which were checked on their own |
+| The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Separate browser sessions stood in for the two phones of step 4. Run before the last fixes of v0.24.1 and before v0.24.2, which changes only how windows and tabs open. Both were checked on their own |
 | The tested image is the one that runs | Open for this release. For each release since v0.20.0 the digest of the running app was compared with the tested one after the rollout. The comparisons are not kept here |
 | Recovery from an off-volume backup under 24 hours old, within one hour | Met |
 | Alert on a missing and on a failed backup | Met by rule tests and a delivery test. No real failure has gone through it |

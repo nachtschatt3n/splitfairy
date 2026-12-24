@@ -7,7 +7,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 
 <p align="center">
 <a href="https://github.com/nachtschatt3n/splitfairy/actions/workflows/ci.yml"><img src="https://github.com/nachtschatt3n/splitfairy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/nachtschatt3n/splitfairy/releases"><img src="https://img.shields.io/github/v/release/nachtschatt3n/splitfairy" alt="Latest release"></a>
+<a href="https://github.com/nachtschatt3n/splitfairy/tags"><img src="https://img.shields.io/github/v/tag/nachtschatt3n/splitfairy?sort=semver&label=release" alt="Latest release"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6b55" alt="MIT license"></a>
 </p>
 
