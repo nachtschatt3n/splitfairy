@@ -26,13 +26,18 @@ export let leaving=false;
 export function leave(){leaving=true;document.body.replaceChildren();location.reload();}
 /** While a closed sheet steps back in history, new URLs wait for it, so the step back cannot undo them. */
 let backInFlight=false;const afterBack:(()=>void)[]=[];
+/** New URLs that wait for that step. While there are any, the place where it lands is out of date. */
+let waitingRoutes=0;
 function stepBack(){
  backInFlight=true;
- window.addEventListener('popstate',()=>{backInFlight=false;for(const run of afterBack.splice(0))run();},{once:true});
+ window.addEventListener('popstate',()=>{backInFlight=false;const runs=afterBack.splice(0);waitingRoutes=0;for(const run of runs)run();},{once:true});
  history.back();
 }
 /** Runs a history change now, or right after a sheet's step back has landed. */
-export function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
+function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
+export const routeWaits=()=>waitingRoutes>0;
+/** The same for a new URL. The landing clears the count before anything runs, so a history change the browser refuses cannot leave it standing. */
+export function whenRouteSettled(run:()=>void){if(backInFlight)waitingRoutes++;whenHistorySettled(run);}
 /** Sheets that just closed and will step back unless a sheet re-mounts or takes over their entry. */
 const pendingBack=new Map<string,{cancelled:boolean}>();
 /**
@@ -75,11 +80,13 @@ export function useBackToClose(onClose:()=>void){
   if(pending!==undefined){pending.cancelled=true;pendingBack.delete(id);}
   // A sheet that replaces one just closed (e.g. "Add new" → "Add stay") takes over its history entry.
   else if(closing!==undefined){pendingBack.get(closing)!.cancelled=true;pendingBack.delete(closing);history.replaceState({...(history.state??{}),sheet:id},'');}
-  else if(history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');
+  // Opened while a closed sheet is still stepping back: that step must not close this one, so its entry comes after it.
+  let open=true;
+  whenHistorySettled(()=>{if(open&&!leaving&&history.state?.sheet!==id)history.pushState({...(history.state??{}),sheet:id},'');});
   const onPop=()=>{if(history.state?.sheet!==id)close.current();};
   window.addEventListener('popstate',onPop);
   // React re-mounts within the same commit, so a microtask is late enough to tell a close from a re-mount.
-  return()=>{window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
+  return()=>{open=false;window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
  },[id]);
 }
 /** For dialogs that are not a Sheet: back closes them too. */

@@ -1,6 +1,6 @@
 # Progress
 
-Three lanes were built on 23 December 2026: server, offline sync, and forms. Each was reviewed independently, sent back and corrected. They were joined on `release/v0.24.1`, reviewed again as one, corrected, and approved at pre-squash commit `fc431a8`. See the [code review](review-summary.md) and the [security review](security-summary.md).
+Released on 23 December 2026, see [metrics](metrics.json). Three lanes were built on the same day: server, offline sync, and forms. Each was reviewed independently, sent back and corrected. They were joined on `release/v0.24.1`, reviewed again as one, corrected, and approved at pre-squash commit `fc431a8`. See the [code review](review-summary.md) and the [security review](security-summary.md).
 
 To know when changing it:
 

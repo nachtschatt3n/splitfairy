@@ -151,6 +151,12 @@ test('a revoked trip loses its local review drafts',async({page})=>{
  trip.revoked=true;
  await page.reload();
  await expect(page.getByRole('region',{name:'Your trips'})).toBeVisible();
+ // The list shows first, and the drafts are deleted right after it.
+ await expect.poll(()=>page.evaluate(()=>new Promise<number>((resolve,reject)=>{
+  const open=indexedDB.open('splitfairy-user-u');open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{const db=open.result,all=db.transaction('receiptDrafts').objectStore('receiptDrafts').count();
+   all.onsuccess=()=>{db.close();resolve(all.result);};all.onerror=()=>{db.close();reject(all.error);};};
+ }))).toBe(0);
  trip.revoked=false;
  await page.goto('/trips/t/spend');
  await page.getByRole('button',{name:'Review',exact:true}).click();

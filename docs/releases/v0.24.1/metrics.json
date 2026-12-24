@@ -1,4 +1,7 @@
 {
   "release": "v0.24.1",
-  "status": "in-progress"
+  "status": "released",
+  "releasedAt": "2026-12-23",
+  "commit": "213beeba18cad2b8e872af5ad74d75070fa8d338",
+  "digest": "sha256:7edb2126a20f0c921cda322ed5f83473930d306599cda06ecb977c2d1bb237c8"
 }
