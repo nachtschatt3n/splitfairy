@@ -2,7 +2,7 @@
 
 | Criterion | Status on 23 December 2026 |
 |---|---|
-| Production observed for 24 hours | Running for [v0.24.1](../v0.24.1/plan.md) since 23 December, 06:36 Berlin |
+| Production observed for 24 hours | Starts again with [v0.24.2](../v0.24.2/plan.md), because the nightly run found a fault in v0.24.1 |
 | Integrated acceptance: the whole app reviewed across features | Done on v0.24.0. It found 21 faults. The 16 in the app are fixed in v0.24.1, which was [reviewed again as a whole](../v0.24.1/review-summary.md) |
 | The [seven-day rehearsal](../../testing/acceptance-rehearsal.md) | Met on 23 December: 17 of 17 steps, 408 amounts equal to a ledger worked out by hand. Run before the last fixes of v0.24.1, which were checked on their own |
 | The tested image is the one that runs | Open for this release. Shown for each release since v0.20.0 by comparing digests |

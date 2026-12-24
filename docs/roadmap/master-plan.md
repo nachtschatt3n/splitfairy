@@ -33,7 +33,8 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | **Next.** Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
+| [v0.24.2](../releases/v0.24.2/plan.md) | H22 | **Next.** Windows and tabs opened in quick succession stay open. |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
