@@ -26,17 +26,18 @@ export let leaving=false;
 export function leave(){leaving=true;document.body.replaceChildren();location.reload();}
 /** While a closed sheet steps back in history, new URLs wait for it, so the step back cannot undo them. */
 let backInFlight=false;const afterBack:(()=>void)[]=[];
+/** New URLs that wait for that step. While there are any, the place where it lands is out of date. */
+let waitingRoutes=0;
 function stepBack(){
  backInFlight=true;
- window.addEventListener('popstate',()=>{backInFlight=false;for(const run of afterBack.splice(0))run();},{once:true});
+ window.addEventListener('popstate',()=>{backInFlight=false;const runs=afterBack.splice(0);waitingRoutes=0;for(const run of runs)run();},{once:true});
  history.back();
 }
 /** Runs a history change now, or right after a sheet's step back has landed. */
-export function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
-/** New URLs that wait for a sheet's step back. While there are any, the place where that step lands is out of date. */
-let waitingRoutes=0;
+function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
 export const routeWaits=()=>waitingRoutes>0;
-export function whenRouteSettled(run:()=>void){waitingRoutes++;whenHistorySettled(()=>{waitingRoutes--;run();});}
+/** The same for a new URL. The landing clears the count before anything runs, so a history change the browser refuses cannot leave it standing. */
+export function whenRouteSettled(run:()=>void){if(backInFlight)waitingRoutes++;whenHistorySettled(run);}
 /** Sheets that just closed and will step back unless a sheet re-mounts or takes over their entry. */
 const pendingBack=new Map<string,{cancelled:boolean}>();
 /**

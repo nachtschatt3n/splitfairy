@@ -92,3 +92,18 @@ test('a back press that lands together with that step is followed',async({page,w
  await expect(page.getByRole('button',{name:'Add expense'}).first()).toBeVisible();
  await expect(page).toHaveURL(/\/spend$/);
 });
+
+test('a history change the browser refuses does not switch the back button off',async({page,world})=>{
+ await world.open('spend');
+ await page.getByRole('button',{name:'People'}).first().click();
+ await expect(page).toHaveURL(/\/people$/);
+ await add(page,'Cedar');await close(page);
+ await expect.poll(()=>waiting(page)).toBe(1);
+ for(const name of ['Expenses','Plan'])await page.getByRole('button',{name}).first().click();
+ // Safari refuses too many history changes in a short time.
+ await page.evaluate(()=>{const push=history.pushState;history.pushState=()=>{history.pushState=push;throw new DOMException('refused','SecurityError');};});
+ await land(page);
+ await page.evaluate(()=>history.go(-1));
+ await expect(page).toHaveURL(/\/spend$/);
+ await expect(page.getByRole('button',{name:'Add expense'}).first()).toBeVisible();
+});
