@@ -19,7 +19,8 @@ The coordinator owns these. Record defects and automate a regression for each re
 - A packing item added for everyone and then limited to the own family, both offline, can be visible to the others for a short time, or longer if the connection drops in between.
 - A voided expense cannot be restored once its receipt was discarded.
 - After going back to an older version, a stay whose cost took over a receipt can sometimes not be saved.
+- The back button of a real Android phone was not tried after the change to windows in v0.24.2. Automated tests in browsers cover it.
 - Receipt reading was measured on synthetic receipts only.
 - Without `OLLAMA_URL`, receipt photos go to a built-in private address (H20).
 
-Details and further follow-ups: [v0.20.0](../v0.20.0/improvements.md), [v0.21.0](../v0.21.0/improvements.md), [v0.22.0](../v0.22.0/improvements.md), [v0.23.0](../v0.23.0/improvements.md), [v0.24.0](../v0.24.0/improvements.md) and [v0.24.1](../v0.24.1/improvements.md).
+Details and further follow-ups: [v0.20.0](../v0.20.0/improvements.md), [v0.21.0](../v0.21.0/improvements.md), [v0.22.0](../v0.22.0/improvements.md), [v0.23.0](../v0.23.0/improvements.md), [v0.24.0](../v0.24.0/improvements.md), [v0.24.1](../v0.24.1/improvements.md) and [v0.24.2](../v0.24.2/improvements.md).
