@@ -64,3 +64,31 @@ test('a tab chosen during that step stays, and so does a sheet opened on it',asy
  await expect(page).toHaveURL(people);
  await expect(page.getByRole('button',{name:'Add person to Cedar'})).toBeVisible();
 });
+
+test('going to another tab and back during that step ends where the person is',async({page,world})=>{
+ await world.open('people');
+ const people=page.url();
+ await add(page,'Cedar');await close(page);
+ await expect.poll(()=>waiting(page)).toBe(1);
+ await page.getByRole('button',{name:'Expenses'}).first().click();
+ await expect(page.getByRole('button',{name:'Add expense'}).first()).toBeVisible();
+ await page.getByRole('button',{name:'People'}).first().click();
+ await expect(page.getByRole('button',{name:'Add person to Cedar'})).toBeVisible();
+ await land(page);
+ expect(page.url()).toBe(people);
+ await expect(page.getByRole('button',{name:'Add person to Cedar'})).toBeVisible();
+});
+
+test('a back press that lands together with that step is followed',async({page,world})=>{
+ await world.open('spend');
+ await page.getByRole('button',{name:'People'}).first().click();
+ await expect(page).toHaveURL(/\/people$/);
+ await add(page,'Cedar');await close(page);
+ await expect.poll(()=>waiting(page)).toBe(1);
+ await add(page,'Elm');
+ // The browser may join both steps into one, past the tab the sheet was on.
+ await page.evaluate(()=>{(window as unknown as Held).held.shift();history.go(-2);});
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Add expense'}).first()).toBeVisible();
+ await expect(page).toHaveURL(/\/spend$/);
+});

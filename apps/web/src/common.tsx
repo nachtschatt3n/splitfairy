@@ -33,8 +33,10 @@ function stepBack(){
 }
 /** Runs a history change now, or right after a sheet's step back has landed. */
 export function whenHistorySettled(run:()=>void){if(backInFlight)afterBack.push(run);else run();}
-/** Something newer waits for a sheet's step back, so where that step lands is not where the person wants to be. */
-export const historyWaits=()=>afterBack.length>0;
+/** New URLs that wait for a sheet's step back. While there are any, the place where that step lands is out of date. */
+let waitingRoutes=0;
+export const routeWaits=()=>waitingRoutes>0;
+export function whenRouteSettled(run:()=>void){waitingRoutes++;whenHistorySettled(()=>{waitingRoutes--;run();});}
 /** Sheets that just closed and will step back unless a sheet re-mounts or takes over their entry. */
 const pendingBack=new Map<string,{cancelled:boolean}>();
 /**
