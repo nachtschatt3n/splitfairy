@@ -1,6 +1,7 @@
 import {t} from './i18n/access.js';
 import {errorText} from './i18n/errors.js';
 import {deviceDate} from './format.js';
+import {countFunction} from './counting.js';
 import {useEffect,useState} from 'react';
 import {api,type Invitation} from './api.js';
 import {clearOffline,enableOffline,trusted} from './offline.js';
@@ -18,7 +19,7 @@ export function Invitations({reload}:{reload:()=>Promise<void>}){
  async function answer(id:string,action:'accept'|'decline'){
   setBusy(true);setError('');
   try{
-   await api.respond(id,action);
+   await api.respond(id,action);if(action==='accept')countFunction('invitationAccepted');
    setInvites(rows=>rows.filter(i=>i.id!==id));
    await reload();
   }catch(e){setError(errorText(e,t.tryAgain));}

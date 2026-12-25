@@ -10,7 +10,7 @@ import {t} from './i18n/account.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import {ReportsCard} from './reports-admin.js';
 import {AccessTokens} from './tokens.js';
-import {ScreensSetting,type AnswerScreens} from './screens.js';
+import {StatisticsSetting,type AnswerStatistics} from './statistics.js';
 import {openFeedback} from './trace.js';
 import {applyUpdate,checkForUpdate,type UpdateCheck} from './update.js';
 import {LanguageField,type Rename} from './welcome.js';
@@ -51,7 +51,7 @@ function Version(){
  * Everything about the person, not about a trip. `user` is missing after a start without a connection: then
  * only what this device knows can be shown. `view` is the trip that is open behind this page, if any.
  */
-export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onReconnect,onReports,onOffline,onScreens}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onRename:Rename;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>;/** To what people sent, for the administrator. */onReports:()=>void;/** Offline access was turned on. */onOffline:()=>void;onScreens:AnswerScreens}){
+export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onReconnect,onReports,onOffline,onStatistics}:{user:User|null|undefined;view:TripView|null;back:string|null;onBack:()=>void;onRename:Rename;onDisplay:(next:DisplaySettings)=>void;onLogout:()=>void;onReconnect:()=>Promise<void>;/** To what people sent, for the administrator. */onReports:()=>void;/** Offline access was turned on. */onOffline:()=>void;onStatistics:AnswerStatistics}){
  const heading=useRef<HTMLHeadingElement>(null);
  // The page replaces another one, so start at its top, for the eyes and for a screen reader.
  useEffect(()=>{window.scrollTo(0,0);heading.current?.focus({preventScroll:true});},[]);
@@ -73,7 +73,7 @@ export function Account({user,view,back,onBack,onRename,onDisplay,onLogout,onRec
      </div>
      <p className="helper">{t.display.colours}</p>
     </section>
-    {user&&<ScreensSetting key={user.id} user={user} onAnswer={onScreens}/>}
+    {user&&<StatisticsSetting key={user.id} user={user} onAnswer={onStatistics}/>}
    </div>
    <div className="account-column">
     <section className="card" aria-labelledby="account-device"><h2 id="account-device">{t.device}</h2><DeviceSettings view={view} onEnabled={onOffline}/></section>

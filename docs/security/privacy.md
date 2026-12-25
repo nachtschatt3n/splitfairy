@@ -4,7 +4,7 @@ A trip can contain names, email addresses, locations, receipts, stay documents a
 
 The configured Ollama service receives receipt images. SMTP receives mail content and recipient addresses. Restaurant lookup forwards the search string to the configured places service. Keep these transfers in mind when configuring services and reviewing new integrations.
 
-When the app fails, the browser tells this server, without asking and without saying who it was. See [crash reports](#crash-reports). The size of a screen is counted only after a yes. See [screen sizes](#screen-sizes). [Feedback](#feedback) is something else: a person sends it, and it carries their account.
+When the app fails, the browser tells this server, without asking and without saying who it was. See [crash reports](#crash-reports). How the app is used is counted only after a yes, without a name. See [how the app is used](#how-the-app-is-used). [Feedback](#feedback) is something else: a person sends it, and it carries their account.
 
 Asking for a sign-in code sets a cookie with a random value for one hour, which ties the code to that browser. The server keeps its hash until the code is used or expires. To limit abuse, it also counts sign-in attempts for each address and, for a day, invitations by sender and recipient.
 
@@ -65,19 +65,30 @@ The server finds the line in the source and stores equal crashes together: how o
 
 A crash is deleted 90 days after it last happened, and the administrator can delete it at any time. Positions in the code for Wise are dropped. This works for reports of the version the server runs. A tab that still runs an older app may send the older report, which has only the class and is only logged.
 
-## Screen sizes
+## How the app is used
 
-The app asks once for each account whether it may count the size of the screen. Without a yes it sends nothing, and the server refuses a size. The answer is stored with the account, so that no other device asks again. It can be changed on the account page. What was counted before stays, because nobody can tell whose it was.
+Splitfairy is in its beta phase. The app asks once for each account whether it may count how it is used, to find problems and to improve it. Without a yes nothing is counted, also not on the device, and the server refuses a count. The answer is stored with the account, so that no other device asks again. It can be changed on the account page under "Improve the app". What was counted before stays, because nobody can tell whose it was.
 
-After a yes, each device sends this once a day:
+After a yes, each device counts during the day. When the day is over it sends this once:
 
 | Field | What it is |
 | --- | --- |
+| `pages` | How often each page or form was opened, at most 200 each. The names are from a fixed list, such as "Plan" or "New expense". |
+| `functions` | How often each function was finished, at most 200 each. The names are from a fixed list, such as "Expense typed in". Something that failed does not count. |
+| `starts` | How often the app needed how long to its first page, at most 200 each, in 6 steps from under 1 second to 10 seconds or more. |
 | `width` | Width of the app window, rounded to 10 pixels. |
 | `height` | Height of the app window, rounded to 10 pixels. |
 | `ratio` | How fine the screen is, as the nearest of 9 usual values. |
 | `device` | Phone, tablet or computer. |
+| `browser` | The family only, such as Safari. |
+| `system` | The family only, such as Android. |
+| `language` | The language the app is shown in. |
+| `installed` | Whether it was opened as an app or as a page in the browser. |
 
-It is sent signed in, because the server checks the yes. The server then adds 1 to the count of this combination in this week. It stores no account, address, day or time with it. In memory it counts how many sizes an account sent within a day, at most 30. Counts are deleted after 90 days. **With few people, a rare size can still show whose it is**, and feedback names the size of the window beside its sender. After a no, an app that is still open on another device may send once more. The server refuses it and stores nothing. The device keeps the day of its last count under `splitfairy-screens-day`, whoever was signed in, and also after signing out.
+The names are in [monitoring.ts](../../packages/domain/src/monitoring.ts). The report has no name of a person or trip, amount, text, receipt, photo, ID, date or time of day, and it does not say in which order something was used. The links to Wise are never counted, and nothing says that something was left out.
 
-Only the installation administrator can read crashes and screen sizes in the app, and assistants have no access. Whoever runs the server or holds a backup can read them too. Nothing goes to a third party. Backups keep deleted entries until they expire. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).
+It is sent signed in, because the server checks the yes. The server takes it apart at once and adds each number to a count for the week. Only the window with its pixel ratio and kind of device stays together. It stores no account, address, day or time with the counts, and no row joins a page or function with a device. In memory it counts how many reports an account sent within 24 hours, at most 10 from all its devices. Counts are deleted after 90 days. **With few people, a rare size, a language or a function can still show whose it is**, and feedback names the window, the browser and the system beside its sender. The overview is always up to date, so an administrator who opens it before and after a single report sees that report as the difference.
+
+The device keeps the ID of the account, the day, its counts and up to 7 finished days that wait for a connection, under `splitfairy-statistics`. This is so on a shared device, too. It is deleted by a no, by signing out, when the session ends and when another account signs in. After a no on another device, an app that is still open may count on until it starts again or wants to send. The server then refuses the report and stores nothing, and the device deletes what it has.
+
+Only the installation administrator can read crashes and these counts in the app, and assistants have no access. Whoever runs the server or holds a backup can read them too. Nothing goes to a third party. Backups keep deleted entries until they expire. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).

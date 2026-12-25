@@ -130,7 +130,7 @@ export const ERRORS={
  /** The same for a report that never existed and for one of somebody else. */
  REPORT_NOT_FOUND:'Report not found',
  CRASH_NOT_FOUND:'Crash not found',
- SCREENS_NOT_ALLOWED:'Screen sizes are counted only after a yes',
+ STATISTICS_NOT_ALLOWED:'How the app is used is counted only after a yes',
  // Repayments and balances
  BALANCES_REVIEW:'Invalid balances. Review the ledger before settling.',
  BALANCES_BEFORE_ARCHIVE:'Invalid balances must be resolved before archiving',

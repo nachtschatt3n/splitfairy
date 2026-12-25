@@ -50,15 +50,17 @@ export function deviceOf(agent:string,touchPoints=0):Device{
  return {browser:is(/OPR\/|Opera/)?'other':is(/Edg(e|A|iOS)?\//)?'edge':is(/SamsungBrowser\//)?'samsung':is(/Firefox\/|FxiOS\//)?'firefox':is(/Chrom(e|ium)\/|CriOS\/|HeadlessChrome\//)?'chrome':is(/AppleWebKit\//)?'safari':'other',
   system:is(/Android/)?'android':is(/iPhone|iPad|iPod/)||is(/Macintosh/)&&touchPoints>1?'ios':is(/Windows/)?'windows':is(/Macintosh/)?'macos':is(/Linux|CrOS/)?'linux':'other'};
 }
-/** For a screen size. A tablet with Android leaves out "Mobile", and an iPad says it is a Mac. */
+/** For the statistics. A tablet with Android leaves out "Mobile", and an iPad says it is a Mac. */
 export function deviceKind(agent:string,touchPoints=0):DeviceKind{
  if(/iPad/.test(agent)||/Macintosh/.test(agent)&&touchPoints>1||/Android/.test(agent)&&!/Mobile/.test(agent))return 'tablet';
  return /iPhone|iPod|Mobile/.test(agent)?'phone':'computer';
 }
 /** Where an error was: the screen in front of the person or the one that crashed, and what runs there. Feedback and a crash report say the same. */
 export const where=()=>({screen:crashedAt??shown(),build,...deviceOf(navigator.userAgent,navigator.maxTouchPoints)});
+/** As an app, or in a tab. */
+export const installed=()=>matchMedia('(display-mode: standalone)').matches||(navigator as {standalone?:boolean}).standalone===true;
 export const technical=():Technical=>readTechnical({screens,requests,errors,...where(),
- width:innerWidth,height:innerHeight,ratio:devicePixelRatio,installed:matchMedia('(display-mode: standalone)').matches||(navigator as {standalone?:boolean}).standalone===true});
+ width:innerWidth,height:innerHeight,ratio:devicePixelRatio,installed:installed()});
 
 /** What was typed and not sent yet. Its ID stays with it, so sending again never makes a second report. */
 export type Draft={submission:string;kind:FeedbackKind;text:string};

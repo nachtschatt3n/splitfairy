@@ -36,11 +36,11 @@ export type Screen=typeof SCREENS[number];
 export const isScreen=(value:unknown):value is Screen=>SCREENS.includes(value as Screen);
 
 /** Every request of the app, by the pattern the server knows it by. The links to Wise are missing on purpose: nobody may tell
- *  from a report or a log line that somebody has them (decision 014). Crash reports and screen sizes are missing too: beside
+ *  from a report or a log line that somebody has them (decision 014). Crash reports and statistics are missing too: beside
  *  an account they would tell whose they are (monitoring.ts). The app sends those without `request` in api.ts. */
 export const ROUTES=[
  'GET /api/v1/me','PUT /api/v1/me','GET /api/v1/config',
- 'PUT /api/v1/me/screens',
+ 'PUT /api/v1/me/statistics',
  'GET /api/v1/me/tokens','POST /api/v1/me/tokens','DELETE /api/v1/me/tokens/:id',
  'POST /api/v1/auth/request','POST /api/v1/auth/verify','POST /api/v1/auth/magic/peek','POST /api/v1/auth/magic','POST /api/v1/auth/logout',
  'POST /api/v1/admin/magic-links','GET /api/v1/admin/usage','GET /api/v1/admin/settings','PUT /api/v1/admin/settings',
@@ -54,7 +54,7 @@ export const ROUTES=[
  'GET /api/v1/places',
  'POST /api/v1/feedback','DELETE /api/v1/feedback/:submission',
  'GET /api/v1/admin/feedback','GET /api/v1/admin/feedback/:id/picture','PATCH /api/v1/admin/feedback/:id','DELETE /api/v1/admin/feedback/:id',
- 'GET /api/v1/admin/crashes','DELETE /api/v1/admin/crashes/:id','GET /api/v1/admin/screens',
+ 'GET /api/v1/admin/crashes','DELETE /api/v1/admin/crashes/:id','GET /api/v1/admin/statistics',
 ] as const;
 export type RoutePattern={method:string|null;route:string};
 const OTHER:RoutePattern={method:null,route:'other'};

@@ -17,6 +17,8 @@ export const number=(n:number)=>german()?String(n).replace('.',','):String(n);
 /** An amount in cents as it stands in an input or a placeholder: 1234.50 or 1234,50. Never grouped. */
 export const money=(cents:number)=>german()?(cents/100).toFixed(2).replace('.',','):(cents/100).toFixed(2);
 
+/** The traveller's local calendar day (UTC would be yesterday just after midnight in Europe). */
+export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 /** How dates and times are shown. Kept on this device for now (later per user); German style by default. */
 export type DisplaySettings={date:'dmy'|'written'|'iso';time:'24h'|'12h'};
 const DISPLAY_KEY='splitfairy-display';

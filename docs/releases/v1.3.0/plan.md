@@ -25,13 +25,13 @@ The operator decided on 25 December 2026 that there is one general question, not
 
 - **The question** is a card at the end of Today and of the trip list, never a dialog and never above something overdue. It says that Splitfairy is in its beta phase, why the app collects something, and what:
 
-  > **Would you help make Splitfairy better?** Splitfairy is still in its beta phase. To find problems and improve the app, we would like to collect how it is used: which pages and functions you use, your device, browser and screen size, and how fast the app starts.
+  > **Would you help make Splitfairy better?** Splitfairy is still in its beta phase. To find problems and improve the app, we would like to collect how it is used: which pages and functions you use, your device, browser, language and screen size, and how fast the app starts.
   >
   > Names, amounts, trips, receipts and photos are not part of it. It is stored without your name. With few people, the person who runs this Splitfairy may still guess whose it is. Crash reports are always sent, also without your name.
   >
   > Yes, gladly · No, thanks
 
-  > **Hilfst du mit, Splitfairy besser zu machen?** Splitfairy ist noch in der Beta-Phase. Um Probleme zu finden und die App zu verbessern, möchten wir sammeln, wie sie genutzt wird: welche Seiten und Funktionen du nutzt, welches Gerät, welchen Browser und welche Bildschirmgröße du hast und wie schnell die App startet.
+  > **Hilfst du mit, Splitfairy besser zu machen?** Splitfairy ist noch in der Beta-Phase. Um Probleme zu finden und die App zu verbessern, möchten wir sammeln, wie sie genutzt wird: welche Seiten und Funktionen du nutzt, welches Gerät, welchen Browser, welche Sprache und welche Bildschirmgröße du hast und wie schnell die App startet.
   >
   > Namen, Beträge, Reisen, Belege und Fotos gehören nicht dazu. Dein Name wird nicht dazu gespeichert. Bei wenigen Personen kann die Person, die dieses Splitfairy betreibt, aber vielleicht erraten, von wem etwas kommt. Absturzberichte sendet die App immer, auch ohne deinen Namen.
   >

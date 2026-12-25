@@ -4,7 +4,7 @@ import {TECHNICAL_FIELDS,type Report,type ReportList,type Technical,type Technic
 import {api,ApiError,reportPictureUrl} from './api.js';
 import {Button,Empty,dateTime,number} from './common.js';
 import {t} from './i18n/feedback.js';
-import {Crashes,LoadFailed,refusal,ScreenSizes,useList} from './monitoring-admin.js';
+import {Crashes,LoadFailed,refusal,Statistics,useList} from './monitoring-admin.js';
 import './feedback.css';
 
 const lines=(items:ReactNode[])=>items.length?<ul>{items.map((item,i)=><li key={i}>{item}</li>)}</ul>:t.none;
@@ -57,7 +57,7 @@ export function Reports({onBack}:{onBack:()=>void}){
   {cards(open)}
   {done.length>0&&<details className="advanced reports-done"><summary>{t.admin.doneOnes(list!.total-list!.open)}</summary>{cards(done)}</details>}
   {list&&list.total>list.reports.length&&<p className="helper">{t.admin.more(list.reports.length,list.total)}</p>}
-  </section><Crashes/><ScreenSizes/>
+  </section><Crashes/><Statistics/>
  </div>;
 }
 

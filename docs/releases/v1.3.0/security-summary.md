@@ -1,5 +1,7 @@
 # Security review
 
+This covers the crash reports, and an earlier question that asked only about the size of the screen. The general question about how the app is used, its counting and its overview (P06, P07) are **not reviewed yet**.
+
 **Security approved** at pre-squash commit `48d04ac`, with three minor findings. **Privacy: changes required** there, and both **approved** at pre-squash commit `57f66e7`.
 
 | Severity | Finding | Fix |

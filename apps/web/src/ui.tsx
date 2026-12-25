@@ -23,11 +23,13 @@ import {placeTarget,type PhotoActions} from './photos.js';
 import {uploadIds} from './upload-ids.js';
 import {ARRIVED} from './new-item.js';
 import {Expenses} from './expenses.js';
+import {functionOf} from '../../../packages/domain/src/monitoring.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {tripPicture} from '../../../packages/domain/src/trip-picture.js';
 import {parseRoute,routePath,type Tab} from './routes.js';
 import {Reports} from './reports-admin.js';
-import {ScreensCard,useScreenCount} from './screens.js';
+import {countFunction,countPage} from './counting.js';
+import {StatisticsCard,useStatistics} from './statistics.js';
 import {drawing,showPage} from './trace.js';
 import {People} from './people.js';
 import {Packing} from './packing.js';
@@ -291,9 +293,9 @@ export function App(){
   followAccount(saved.language);setUser(saved);done(saved);return saved;
  };
  /** Said once for all devices of the account. */
- const answerScreens=async(yes:boolean)=>{const db=localDb,saved=await api.answerScreens(yes);if(db===localDb)setUser(saved);};
- useScreenCount(user,offline,()=>{const db=localDb;api.me().then(me=>{if(me&&db===localDb)setUser(now=>now?.id===me.id?me:now);}).catch(()=>{});});
- const question=<ScreensCard key={user?.id} user={user} offline={offline} onAnswer={answerScreens}/>;
+ const answerStatistics=async(yes:boolean)=>{const db=localDb,saved=await api.answerStatistics(yes);if(db===localDb)setUser(saved);};
+ useStatistics(user,offline,()=>{const db=localDb;api.me().then(me=>{if(me&&db===localDb)setUser(now=>now?.id===me.id?me:now);}).catch(()=>{});});
+ const question=<StatisticsCard key={user?.id} user={user} offline={offline} onAnswer={answerStatistics}/>;
  /** After a start without a connection the app does not know who is signed in; ask again. */
  const reconnect=async()=>{
   // Also when offline access was switched off meanwhile: whose page this is stays known until it is left.
@@ -373,6 +375,7 @@ export function App(){
     // The server knows a repeated change and does nothing. If the repayment was removed since, it is not stored.
     if(command.entity==='payment'&&command.action==='save'&&!next.trip.payments.some(p=>p.id===(command.value as Payment).id))throw new ApiError(LOCAL_ERRORS.REPAYMENT_GONE,409,false,'REPAYMENT_GONE');
    }
+   if(sent&&db===localDb)countFunction(functionOf(command,shown[0] as object|undefined),command.mutationId);
    if(db!==localDb||selectedRef.current!==id)return false;
    if(!sent)setMessage(t.keptNotSent);
    else{const only=trusted()&&(offline||!confirmed);if(!quiet||only)say(only?t.savedHere:t.saved,true);}
@@ -405,7 +408,7 @@ export function App(){
   add:async(place,files)=>{if(!selected)return;if(!navigator.onLine)throw new Error(t.photosNeedConnection);
    const upload=await uploadIds(`${selected} ${place.id}`,files);
    for(const [i,file] of files.entries()){const photo=await shrinkPhoto(file);if(!here())return;await api.photo(selected,placeTarget(place),photo,upload.ids[i]);}
-   upload.arrived();
+   upload.arrived();countFunction('photoAdded');
    await refresh(selected);setMessage(t.photosAdded(files.length));},
   refresh:async()=>{if(selected)await refresh(selected);},
   remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}},
@@ -447,18 +450,21 @@ export function App(){
   for(const f of fresh)setTimeout(()=>setNotices(n=>n.filter(x=>x.id!==f.id)),5000);
  },[view,confirmed,user?.email]);
  const openPlan=(sheet:PlanSheet)=>{setTab('plan');setModal(null);setPlanIntent(i=>({sheet,n:(i?.n??0)+1}));};
- const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);await refresh(selected);setMessage(t.combined(ids.length));return true;}catch(error){setMessage(errorText(error,t.couldNotCombine));return false;}finally{setBusy(false);}};
+ const combineReceipts=async(ids:string[])=>{if(!selected)return false;setBusy(true);try{await api.mergeReceipts(selected,ids);countFunction('receiptsCombined');await refresh(selected);setMessage(t.combined(ids.length));return true;}catch(error){setMessage(errorText(error,t.couldNotCombine));return false;}finally{setBusy(false);}};
  const receiptAction=async(id:string,action:'retry'|'manual'|'dismiss')=>{if(!selected)return;setBusy(true);try{await api.receiptAction(selected,id,action);await refresh(selected);say(t.receiptAction[action],action!=='manual');}catch(error){setMessage(errorText(error,t.couldNotUpdateReceipt));}finally{setBusy(false);}};
  const logout=async()=>{const db=localDb,unsynced=await unsyncedCount(true);if(db!==localDb||unsynced&&!window.confirm(t.signOutUnsynced(unsynced)))return;try{await api.logout();}catch{if(db===localDb)setMessage(t.signOutOffline);return;}if(db!==localDb)return;switchTo(null);try{await clearOffline();}finally{localStorage.setItem('splitfairy-session-change',uid());}openAccount('');followAccount(null);list([],false);setUnsent({});setUser(null);setSignedOut(true);setView(null);setSelected(null);setAccount(false);setNaming(false);putMessage('');};
 
- const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const db=localDb,fd=new FormData(e.currentTarget);setBusy(true);try{const created=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');if(db!==localDb)return;await loadTrips();if(db!==localDb)return;await selectTrip(created.id);setModal(null);}catch(error){if(db===localDb)setMessage(errorText(error,t.couldNotCreateTrip));}finally{setBusy(false);}};
- const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');await refresh(selected);if(!here())return;say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
+ const onTrip=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const db=localDb,fd=new FormData(e.currentTarget);setBusy(true);try{const created=await api.createTrip(String(fd.get('name')),String(fd.get('start')),String(fd.get('end')),String(fd.get('theme')||'classic'),fd.get('currency')==='USD'?'USD':'EUR');if(db!==localDb)return;countFunction('tripCreated');await loadTrips();if(db!==localDb)return;await selectTrip(created.id);setModal(null);}catch(error){if(db===localDb)setMessage(errorText(error,t.couldNotCreateTrip));}finally{setBusy(false);}};
+ const onInvite=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!selected)return;const fd=new FormData(e.currentTarget);setBusy(true);try{await api.invite(selected,String(fd.get('email')),fd.get('role')==='viewer'?'viewer':'member');countFunction('personInvited');await refresh(selected);if(!here())return;say(t.invitationSent,true);setModal(null);}catch(error){setMessage(errorText(error,t.couldNotInvite));}finally{setBusy(false);}};
  const projected={values:status.balances,transfers:status.transfers,optimal:status.optimal,invalid:!status.valid};
  const signIn=(!user&&!view&&!(localDb?.owner&&(account||trips.length&&trusted())))||signedOut;
  // For a report. While this page is drawn already, because a page that crashes is never shown.
  const place=user===undefined?null:magicToken||signIn?'signIn':person??(selected?tab:'trips');
  if(place)drawing(place);
  useEffect(()=>{if(place)showPage(place);});
+ // Counted once each time it opens, when there is something to see.
+ const opened=place===tab&&view?.trip.id!==selected?null:place;
+ useEffect(()=>{if(opened)countPage(opened);},[opened]);
  if(user===undefined)return <Loading label={t.gathering}/>;
  if(magicToken)return <MagicLogin token={magicToken} signedInAs={user?.email} onCancel={()=>setMagicToken(null)} onSignedIn={async u=>{const {isNew,...plain}=u;setMagicToken(null);setMessage('');localStorage.setItem('splitfairy-session-change',uid());if(await enter(plain)&&isNew)setNaming(true);}}/>;
  // Signing in again keeps this device's unsent changes. They are sent once offline access is on again (t.held).
@@ -471,7 +477,7 @@ export function App(){
  const inTrip=!!selected&&!account;
  return <div className="shell"><aside className="sidebar"><Logo/><button type="button" className="trip-switch" onClick={()=>void showTrips()} aria-label={inTrip?t.switchCurrent(trip.name):t.allTrips}><span className="eyebrow">{inTrip?t.yourVacation:t.trips}</span><strong data-private={inTrip?"":undefined}>{inTrip?trip.name:t.allTrips}</strong><small>{inTrip?t.switchTrip:t.chooseTrip}</small></button>{inTrip&&<nav className="nav">{SECTIONS.map(([key,Icon])=><button key={key} className={onList(key)?'nav-link active':'nav-link'} aria-label={t.nav[key]} title={t.nav[key]} aria-current={onList(key)?'page':undefined} onClick={()=>openTab(key)}><Icon size={20}/><span>{t.nav[key]}</span>{key==='balances'&&overdueDays>0&&<i className="nav-alert" aria-hidden="true"/>}</button>)}</nav>}<div className="sidebar-bottom"><div className="side-note"><LogoMark size={18}/><span>{t.motto}</span></div><button type="button" className="text-button small-user" aria-label={t.yourAccount(user?.name??t.guest)} aria-current={account?'page':undefined} onClick={()=>setAccount(true)}><UserCog size={16} aria-hidden="true"/> {user?.name??t.guest}</button><button className="text-button" onClick={logout}>{t.signOut}</button></div></aside><div className="main-wrap"><header className={`topbar${inTrip?'':' no-trip'}`}><div className="mobile-logo"><Logo/></div>{inTrip&&<button className="trip-chip" onClick={()=>void showTrips()} aria-label={t.switchCurrent(trip.name)}><span data-private="">{trip.name}</span><ChevronDown size={16}/></button>}<div className="breadcrumb">{account?t.account:<>{inTrip?<bdi data-private="">{trip.name}</bdi>:t.yourVacations} <span>/</span> {t.breadcrumb[tab]}</>}</div><div className="top-actions">{inTrip&&<><span className={`sync-indicator ${offline?'offline':''}`}>{offline?<CloudOff size={16}/>:pending||elsewhere?<CloudUpload size={16}/>:!confirmed?<RefreshCw size={16}/>:<Wifi size={16}/>}<span>{offline?t.offline:conflicts?t.conflicts(conflicts):pending?t.pending(pending):!confirmed?t.checking:elsewhere?elsewhereWaiting?t.elsewhere(elsewhere):t.elsewhereRefused(elsewhere):t.allSynced}</span></span></>}<FeedbackButton subtle/>{inTrip&&<>{!viewer&&!trip.archived&&<Button label={t.addNew} onClick={()=>setModal('add-choice')}><Plus size={18}/><span>{t.addNew}</span></Button>}</>}{!inTrip&&!account&&user&&<button type="button" className="account-chip" data-account-link="" aria-label={t.yourAccount(user.name,user.email)} onClick={()=>setAccount(true)}><span><strong>{user.name}</strong><small>{user.email}</small></span><UserCog size={18} aria-hidden="true"/></button>}</div></header><main className="content">{updateReady&&<UpdateBanner/>}{user&&!trusted()&&pending+elsewhere>0&&<Notice><span>{t.held(pending+elsewhere)}</span><button type="button" className="text-button" onClick={()=>void sendHeld()}>{t.sendHeld}</button></Notice>}<TickProvider>
  {person==='reports'&&user?.admin?<Reports onBack={()=>setAccount(true)}/>:account?<><div role="status" className="account-note">{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16} aria-hidden="true"/></div>}</div>
-  <Account key={String(naming)} user={user} view={view} back={selected?view?.trip.name??null:null} onBack={()=>{if(selected)setAccount(false);else void showTrips();}} onRename={(name,language)=>rename(name,language,()=>say(t.saved,true))} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} onLogout={()=>void logout()} onReconnect={reconnect} onReports={()=>setPerson('reports')} onOffline={onOfflineAccess} onScreens={answerScreens}/></>
+  <Account key={String(naming)} user={user} view={view} back={selected?view?.trip.name??null:null} onBack={()=>{if(selected)setAccount(false);else void showTrips();}} onRename={(name,language)=>rename(name,language,()=>say(t.saved,true))} onDisplay={next=>{setDisplay(next);setDisplayState(next);}} onLogout={()=>void logout()} onReconnect={reconnect} onReports={()=>setPerson('reports')} onOffline={onOfflineAccess} onStatistics={answerStatistics}/></>
  :!selected?<>{!listed.current&&trips.length>0&&<Notice>{t.savedTrips}</Notice>}{user&&<Invitations key={user.id} reload={loadTrips}/>}<TripList canCreate={!!user?.admin||signupOpen} user={user} trips={trips} unsent={unsent} message={message} onDismiss={()=>setMessage('')} onOpen={id=>void selectTrip(id)} onCreate={()=>setModal('new-trip')} onLogout={()=>void logout()}>{question}</TripList></>:
  <><div className="page-heading"><div><div className="eyebrow">{trip.start&&trip.end?`${fmt(trip.start)} – ${fmt(trip.end)}`:t.tripTogether}</div><h1>{tab==='today'?t.hello(user?.name?.split(' ')[0]):t.headings[tab]}</h1><p>{tab==='today'?t.happening(trip.name):t.leads[tab]}</p></div><div className="heading-art"><LogoMark size={34}/></div></div>{message&&<div className="toast" onClick={()=>setMessage('')}>{message}<X size={16}/></div>}{trip.archived&&<Notice>{t.archived}{view?.role==='organizer'?` ${t.unarchive}`:''}</Notice>}{conflicts>0&&<Notice>{t.changesRefused}</Notice>}
  {tab==='balances'&&<p className="helper">{t.checkSynced}</p>}{viewer&&<Notice>{t.viewerOnly}</Notice>}{projected.invalid&&<Notice>{t.noBalances}</Notice>}{tab==='today'&&<Today me={me} role={view?.role??'member'} incomplete={incomplete} trip={trip} projected={projected} overdueDays={overdueDays} onAdd={setModal} onTab={setTab}/>}<div style={{display:tab==='plan'?'block':'none'}}><Plan key={trip.id} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} routeDay={planDay} onDayChange={setPlanDay} trip={trip} save={save} remove={remove} busy={busy} photos={photoActions} who={{id:user?.id??'',organizer:view?.role==='organizer'}} intent={planIntent} onOpenShopping={()=>setTab('shopping')} onAddBill={eventId=>{setTab('expenses');setAddExpense({eventId});}}/></div>{isList&&<ListSwitch trip={trip} tab={tab} onTab={setTab}/>}{tab==='shopping'&&view&&<ShoppingList key={trip.id} trip={trip} myFamily={trip.people.find(p=>p.email&&p.email===user?.email)?.familyId??null} save={save} remove={remove} busy={busy}/>}{tab==='packing'&&view&&<Packing key={trip.id} trip={trip} user={user} save={save} remove={remove} busy={busy}/>}{tab==='expenses'&&<Expenses addRequested={addExpense} onAddHandled={()=>setAddExpense(null)} trip={trip} user={me} role={view?.role??'member'} save={save} resolve={resolve} onScan={()=>setModal('scan')} onReceiptAction={receiptAction} onCombine={combineReceipts} busy={busy}/>} {tab==='balances'&&!projected.invalid&&<Balances incomplete={incomplete} overdueDays={overdueDays} trip={trip} projected={projected} save={save} remove={remove} onRefresh={()=>void refresh(trip.id)} user={user} role={view?.role??'member'} busy={busy}/>} {tab==='balances'&&!projected.invalid&&!incomplete&&<Statements key={trip.id} trip={trip}/>}
@@ -578,13 +584,13 @@ function Scan({trip,selected,onQueued,onDone,onMessage}:{trip:Trip;selected:stri
   if(one){
    setBusy(t.scan.uploadingPhotos(files.length));
    try{const photos:File[]=[];for(const item of files)photos.push(await shrinkPhoto(item.file));if(db!==localDb)return;const [first,...more]=photos;
-    if(trusted()){await queuePhoto(selected,first,more);await onQueued();setBusy('');onMessage(t.scan.savedOne);onDone();return;}
-    await api.receipt(selected,first,files[0].id,more);setBusy('');onMessage(t.scan.uploadedOne(files.length),true);onDone();}
+    if(trusted()){await queuePhoto(selected,first,more);countFunction('receiptScanned');await onQueued();setBusy('');onMessage(t.scan.savedOne);onDone();return;}
+    await api.receipt(selected,first,files[0].id,more);countFunction('receiptScanned');setBusy('');onMessage(t.scan.uploadedOne(files.length),true);onDone();}
    catch(error){setBusy('');setFailed(files.length);onMessage(errorText(error,t.scan.couldNotUpload));}
    return;
   }
   for(const [i,item] of files.entries()){setBusy(t.scan.uploadingOf(i+1,files.length));
-   try{const photo=await shrinkPhoto(item.file);if(db!==localDb)return;if(trusted()){await queuePhoto(selected,photo);queued++;await onQueued();}else{await api.receipt(selected,photo,item.id);sent++;}}catch{left.push(item);}}
+   try{const photo=await shrinkPhoto(item.file);if(db!==localDb)return;if(trusted()){await queuePhoto(selected,photo);queued++;countFunction('receiptScanned');await onQueued();}else{await api.receipt(selected,photo,item.id);sent++;countFunction('receiptScanned');}}catch{left.push(item);}}
   setBusy('');
   if(left.length){setFiles(left);setFailed(left.length);onMessage(t.scan.someFailed(sent+queued,left.length));return;}
   onMessage(queued?t.scan.saved(queued):t.scan.uploaded(sent));onDone();};

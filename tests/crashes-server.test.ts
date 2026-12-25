@@ -1,4 +1,4 @@
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
@@ -242,8 +242,9 @@ async function onDisk(data:string,more:Partial<Config>={},create:typeof createAp
  const app:App=await create({store:disk,dataDir:data,adminEmail:owner.email,secret:'a very long integration test secret',startWorker:false,sendMail:async()=>{},dist,...more});
  return {db,disk,app,close:async()=>{await app.close();db.close();}};
 }
-const size={width:390,height:660,ratio:3,device:'phone'};
-const sendSize=(app:App)=>app.inject({method:'POST',url:'/api/v1/screens',headers:as(other),payload:size});
+const used={pages:{today:2},functions:{expenseAdded:1},starts:{under1s:1},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'de',installed:true};
+/** One account sends at most ten a day. */
+const sendDay=(app:App,user:{id:string}=other)=>app.inject({method:'POST',url:'/api/v1/statistics',headers:as(user),payload:used});
 
 describe('a backup',()=>{
  let work='';
@@ -252,11 +253,11 @@ describe('a backup',()=>{
  it.skipIf(noFlock)('does not fail because of reports that arrive while it runs, and they are kept',async()=>{
   let job:Promise<unknown>|undefined;const data=join(work,'data'),server=await onDisk(data,{backup:()=>job}),{app,disk}=server;
   try{
-   disk.setScreens(other.id,true);await send(app);expect((await list(app)).crashes[0].count).toBe(1);
+   for(const user of [owner,other])disk.setStatistics(user.id,true);await send(app);expect((await list(app)).crashes[0].count).toBe(1);
    let reached=0;
-   during.copy=async()=>{reached++;for(let i=0;i<20;i++){expect((await send(app)).statusCode).toBe(204);expect((await sendSize(app)).statusCode).toBe(204);}expect((await list(app)).crashes[0].count).toBe(1);};
+   during.copy=async()=>{reached++;for(let i=0;i<20;i++){expect((await send(app)).statusCode).toBe(204);expect((await sendDay(app,i%2?owner:other)).statusCode).toBe(204);}expect((await list(app)).crashes[0].count).toBe(1);};
    job=createBackup(data,join(work,'backups'));const snapshot=await job as string;job=undefined;expect(reached).toBeGreaterThan(0);
-   expect((await list(app)).crashes[0].count).toBe(21);expect(server.db.prepare('SELECT count FROM screen_counts').get()).toEqual({count:20});
+   expect((await list(app)).crashes[0].count).toBe(21);expect(server.db.prepare('SELECT count FROM window_counts').get()).toEqual({count:20});expect(server.db.prepare("SELECT count FROM statistic_counts WHERE name='today'").get()).toEqual({count:40});
    await restoreBackup(snapshot,join(work,'restored'),data);const copy=new DatabaseSync(join(work,'restored',databaseName));expect(count(copy)).toBe(1);copy.close();
    // Without knowing about the backup, the same reports do make it fail. So the test above can fail.
    during.copy=async()=>{await send(app);await list(app);};
@@ -279,7 +280,7 @@ const commitOf=(ref:string)=>{try{return execFileSync('git',['rev-parse','--veri
 const commit=commitOf(`refs/tags/${RELEASE}`)??commitOf(CANDIDATE);
 if(!commit&&process.env.CI)throw new Error(`CI must provide the ${RELEASE} tag`);
 
-describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database with crashes and sizes, run from its own code`,{timeout:30_000},()=>{
+describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database with crashes and counts, run from its own code`,{timeout:30_000},()=>{
  let work='',old:any;
  beforeAll(async()=>{
   work=await realpath(await mkdtemp(join(tmpdir(),'sf-crash-old-')));
@@ -290,15 +291,15 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database 
   old={...await load('apps/server/src/store.ts'),...await load('apps/server/src/app.ts'),...await load('scripts/backup.ts'),...await load('scripts/restore.ts')};
  },60_000);
  afterAll(()=>rm(work,{recursive:true,force:true}));
- const tables=(db:DatabaseSync)=>['client_crashes','screen_counts','screen_answers'].map(table=>db.prepare(`SELECT * FROM ${table}`).all());
+ const tables=(db:DatabaseSync)=>['client_crashes','statistic_counts','window_counts','statistic_answers'].map(table=>db.prepare(`SELECT * FROM ${table}`).all());
  async function filled(data:string){
-  const server=await onDisk(data);server.disk.setScreens(other.id,true);await send(server.app);await sendSize(server.app);await list(server.app);
-  await server.app.inject({url:'/api/v1/admin/screens',headers:as(owner)});return server;
+  const server=await onDisk(data);server.disk.setStatistics(other.id,true);await send(server.app);await sendDay(server.app);await list(server.app);
+  await server.app.inject({url:'/api/v1/admin/statistics',headers:as(owner)});return server;
  }
  it('works as before, leaves them alone, and this version goes on with them',async()=>{
-  const data=join(work,'data'),server=await filled(data),before=tables(server.db);expect(before.map(x=>x.length)).toEqual([1,1,1]);await server.close();
+  const data=join(work,'data'),server=await filled(data),before=tables(server.db);expect(before.map(x=>x.length)).toEqual([1,7,1,1]);await server.close();
   const previous=await onDisk(data,{},old.createApp,old.Store),{app}=previous;
-  for(const [method,url] of [['POST','/api/v1/crashes'],['GET','/api/v1/admin/crashes'],['PUT','/api/v1/me/screens']] as const)expect((await app.inject({method,url,headers:as(owner),payload:method==='GET'?undefined:crash()})).statusCode).toBe(404);
+  for(const [method,url] of [['POST','/api/v1/crashes'],['GET','/api/v1/admin/crashes'],['PUT','/api/v1/me/statistics'],['POST','/api/v1/statistics'],['GET','/api/v1/admin/statistics']] as const)expect((await app.inject({method,url,headers:as(owner),payload:method==='GET'?undefined:crash()})).statusCode).toBe(404);
   expect((await app.inject({url:'/api/v1/me',headers:as(other)})).json()).toEqual(other);
   expect((await app.inject({method:'PUT',url:'/api/v1/me',headers:as(other),payload:{name:'Renamed'}})).statusCode).toBe(200);
   expect((await app.inject({method:'POST',url:'/api/v1/feedback',headers:as(other),payload:{submission:'00000000-0000-4000-8000-000000000001',kind:'idea',text:'More'}})).statusCode).toBe(201);
@@ -308,8 +309,30 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database 
   const again=await onDisk(data);
   try{
    expect(tables(again.db)).toEqual(before);await send(again.app);expect((await list(again.app)).crashes).toMatchObject([{count:2}]);
-   expect((await again.app.inject({url:'/api/v1/me',headers:as(other)})).json()).toMatchObject({screens:true});
+   expect((await again.app.inject({url:'/api/v1/me',headers:as(other)})).json()).toMatchObject({statistics:true});
   }finally{await again.close();}
+ });
+ it('is upgraded with everything it has, and nobody has answered yet',async()=>{
+  const data=join(work,'upgrade'),before=await onDisk(data,{},old.createApp,old.Store),{app}=before;
+  const made=(await app.inject({method:'POST',url:'/api/v1/trips',headers:as(owner),payload:{name:'Coast',start:'2026-10-01',end:'2026-10-03'}})).json();
+  const report={submission:'00000000-0000-4000-8000-000000000001',kind:'idea',text:'More'};expect((await app.inject({method:'POST',url:'/api/v1/feedback',headers:as(other),payload:report})).statusCode).toBe(201);
+  // The helper makes new sessions for each server.
+  const names=(before.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'sessions' ORDER BY name").all() as {name:string}[]).map(x=>x.name);
+  const all=(db:DatabaseSync)=>names.map(name=>[name,db.prepare('SELECT sql FROM sqlite_schema WHERE name=?').get(name),db.prepare(`SELECT * FROM ${name}`).all()]);
+  const had=all(before.db);await before.close();
+  for(const name of ['client_crashes','statistic_counts','window_counts','statistic_answers'])expect(names).not.toContain(name);
+  const server=await onDisk(data);
+  try{
+   expect(all(server.db)).toEqual(had);expect(tables(server.db)).toEqual([[],[],[],[]]);
+   expect((await server.app.inject({url:'/api/v1/me',headers:as(other)})).json()).toEqual(other);expect((await sendDay(server.app)).statusCode).toBe(403);
+   expect((await server.app.inject({url:`/api/v1/trips/${made.id}`,headers:as(owner)})).statusCode).toBe(200);
+   expect((await server.app.inject({method:'PUT',url:'/api/v1/me/statistics',headers:as(other),payload:{statistics:true}})).statusCode).toBe(200);expect((await sendDay(server.app)).statusCode).toBe(204);
+  }finally{await server.close();}
+ });
+ it('reads the new tables in its review of memberships',async()=>{
+  const data=join(work,'review'),server=await filled(data);await server.close();
+  const review=spawnSync(process.execPath,[join(work,'old/scripts/review-memberships.ts'),'--db',join(data,databaseName),'--inventory',join(work,'review.json')],{encoding:'utf8'});
+  expect(review.status,review.stderr).toBe(0);
  });
  it.skipIf(noFlock)('makes and restores backups with them',async()=>{
   const data=join(work,'more'),server=await filled(data);

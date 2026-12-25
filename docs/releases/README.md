@@ -22,4 +22,4 @@ The latest release is [v1.2.0](v1.2.0/plan.md) and the next is [v1.3.0](v1.3.0/p
 - [v1.0.0](v1.0.0/plan.md) · G, F09 and F11 · released · [evidence](v1.0.0/acceptance.md) · [retro](v1.0.0/retrospective.md)
 - [v1.1.0](v1.1.0/plan.md) · D16, M06, H20 and H21 · released · [evidence](v1.1.0/acceptance.md) · [retro](v1.1.0/retrospective.md)
 - [v1.2.0](v1.2.0/plan.md) · P02, P04 and P05 · released · [evidence](v1.2.0/acceptance.md) · [retro](v1.2.0/retrospective.md)
-- [v1.3.0](v1.3.0/plan.md) · P03 and P06 · next · [evidence](v1.3.0/acceptance.md) · [retro](v1.3.0/retrospective.md)
+- [v1.3.0](v1.3.0/plan.md) · P03, P06 and P07 · next · [evidence](v1.3.0/acceptance.md) · [retro](v1.3.0/retrospective.md)

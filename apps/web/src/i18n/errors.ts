@@ -171,7 +171,7 @@ const DE:German<typeof ERRORS>={
  FEEDBACK_LIMIT:'Das war viel Feedback in kurzer Zeit. Versuch es in einer Stunde noch einmal.',
  REPORT_NOT_FOUND:'Diese Meldung gibt es nicht.',
  CRASH_NOT_FOUND:'Diesen Absturz gibt es nicht.',
- SCREENS_NOT_ALLOWED:'Deine Bildschirmgröße wird nur gezählt, wenn du Ja gesagt hast.',
+ STATISTICS_NOT_ALLOWED:'Wie du die App nutzt, wird nur gezählt, wenn du Ja gesagt hast.',
  BALANCES_REVIEW:'Die Salden stimmen nicht. Prüfe die Ausgaben, bevor ihr abrechnet.',
  BALANCES_BEFORE_ARCHIVE:'Die Salden stimmen nicht. Klärt das, bevor ihr die Reise archiviert.',
  BALANCES_BEFORE_REPAYMENT:'Die Salden stimmen nicht. Klärt das, bevor ihr eine Rückzahlung eintragt.',

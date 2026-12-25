@@ -1,5 +1,7 @@
 # Code review
 
+This covers the crash reports, and an earlier question that asked only about the size of the screen. The general question about how the app is used, its counting and its overview (P06, P07) are **not reviewed yet**.
+
 **Approved** at pre-squash commit `48d04ac`, with two minor findings. The corrections for all three reviews were **approved** at pre-squash commit `57f66e7`, with two minor findings. After that only documents changed.
 
 | Severity | Finding | Fix |

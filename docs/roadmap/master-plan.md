@@ -37,7 +37,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.3.0](../releases/v1.3.0/plan.md) | P03, P06 | **Next.** Crash reports without an account, and screen sizes after a yes ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
+| [v1.3.0](../releases/v1.3.0/plan.md) | P03, P06, P07 | **Next.** Crash reports without an account, and how the app is used after a yes ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |

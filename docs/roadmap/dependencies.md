@@ -34,9 +34,9 @@ Two new tables, no migration. See [decision 018](../architecture/decisions/018-f
 
 ## v1.3.0
 
-- **P03** uses the error classes and positions of P04. **P06** waits for nothing. Both are shown in the overview of P04.
+- **P03** uses the error classes and positions of P04. **P06** waits for nothing, and **P07** needs the question of P06. All are shown in the overview of P04.
 
-Three new tables, no migration.
+Four new tables, no migration.
 
 ## Later
 

@@ -3,12 +3,11 @@ import {Info,MessageSquareText,Trash2,X} from 'lucide-react';
 import type {Command,Expense,PairAnswer} from '../../../packages/domain/src/model.js';
 import type {Screen} from '../../../packages/domain/src/reports.js';
 import {number} from './format.js';
+import {countPage} from './counting.js';
 import {drawing,enterScreen,openFeedback} from './trace.js';
 import {t} from './i18n/common.js';
 export {AmountRead,cents} from './amount.js';
-export {dateTime,fmt,fmtTime,getDisplay,list,money,number,setDisplay,weekday,type DisplaySettings} from './format.js';
-/** The traveller's local calendar day (UTC would be yesterday just after midnight in Europe). */
-export const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+export {dateTime,fmt,fmtTime,getDisplay,list,money,number,setDisplay,today,weekday,type DisplaySettings} from './format.js';
 export const uid=()=>crypto.randomUUID();
 /** `quiet` skips the "Saved." note, for small taps like ticking an item. `onFailure` gets the reason when the change was sent but not saved. `notDuplicateOf` are the similar expenses this one was said to be a payment beside. */
 export type SaveOptions={quiet?:boolean;mutationId?:string;requireSuccess?:boolean;onFailure?:(error:unknown)=>void;notDuplicateOf?:Command['notDuplicateOf']};
@@ -94,7 +93,7 @@ export function useBackToClose(onClose:()=>void){
 /** Names an open form for a report, so that it says where somebody was. With null the report names what is below. */
 export function useScreen(screen:Screen|null){
  if(screen)drawing(screen);
- useEffect(()=>screen?enterScreen(screen):undefined,[screen]);
+ useEffect(()=>{if(!screen)return;countPage(screen);return enterScreen(screen);},[screen]);
 }
 /** For dialogs that are not a Sheet: back closes them too. */
 export function BackToClose({onClose,screen}:{onClose:()=>void;screen:Screen}){useBackToClose(onClose);useScreen(screen);return null;}

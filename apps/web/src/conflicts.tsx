@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
 import {describeExpense,describeItem,differences,propose} from './compare.js';
+import {countFunction} from './counting.js';
 import {getLanguage} from './language.js';
 import {discardRefused,replaceRefused,retryRefused,trusted,type Pending} from './offline.js';
 import {formatCurrency} from './currency.js';
@@ -30,12 +31,14 @@ function wholeExpense(value:unknown,trip:Trip):string{
 export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server:TripView;shown:Trip;refresh:()=>void}){
  const {command,state}=entry,conflict=state==='conflict',locked=readOnly(command,server);
  const [failure,setFailure]=useState('');
- const act=async(work:()=>Promise<void>)=>{setFailure('');try{await work();refresh();}catch(e){setFailure(message(e));}};
+ /** Discarding is a choice too: the other version stays. */
+ const settled=()=>{if(conflict)countFunction('conflictAnswered');refresh();};
+ const act=async(work:()=>Promise<void>)=>{setFailure('');try{await work();settled();}catch(e){setFailure(message(e));}};
  if(command.action==='resolve')return <RefusedAnswer entry={entry} locked={locked} shown={shown} act={act} failure={failure}/>;
  const posted=command.entity==='expense'&&(command.value as {status?:string}|null)?.status!=='void';
  return <div className="conflict">
   <strong>{conflict?t.clashed(command.entity):t.refused(command.entity)}</strong><span>{errorText(entry)}</span>
-  {locked?<p>{locked}</p>:posted?<ReviewExpense command={command} trip={server.trip} refresh={refresh}/>:conflict&&<ReviewItem entry={entry} trip={server.trip} refresh={refresh}/>}
+  {locked?<p>{locked}</p>:posted?<ReviewExpense command={command} trip={server.trip} refresh={settled}/>:conflict&&<ReviewItem entry={entry} trip={server.trip} refresh={settled}/>}
   <details><summary>{t.reviewMine}</summary><pre>{command.entity==='expense'?readable()?wholeExpense(command.value,shown):JSON.stringify(command.value,null,2)
    :command.action==='delete'?t.removeThis(command.entity)
    :describeItem(command.entity,command.value,shown).filter(([,text])=>text).map(([label,text])=>`${label}: ${text}`).join('\n')}</pre></details>

@@ -4,7 +4,9 @@ The coordinator owns these. Record defects and automate a regression for each re
 
 Limits accepted with the plan:
 
-- With few people, a size or a time can show who it was.
+- With few people, a size, a time or a function can show who it was. The overview is up to date when it is opened, so an administrator who opens it before and after a single report sees that report as the difference.
+- One report for each device and day is what the app does. The server cannot check it without an ID, so it limits an account to 10 in 24 hours. A restart resets this.
+- After a no on another device, an app that is still open counts on until its next start or its next sending. The server stores nothing of it.
 - Anyone can send an invented crash. With real positions of the running build, somebody can fill the table within five days, and then new crashes are only logged. The administrator deletes one at a time.
 - 500 invented reports from many addresses within five minutes keep a new real crash out of the overview and the log until the next write.
 - A crash that cannot be sent is dropped.

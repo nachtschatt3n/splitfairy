@@ -3,6 +3,7 @@ import {useState,type ChangeEvent} from 'react';
 import {FileText,Paperclip,Trash2} from 'lucide-react';
 import type {Stay,Trip} from '../../../packages/domain/src/model.js';
 import {api,fileUrl} from './api.js';
+import {countFunction} from './counting.js';
 import {localDb} from './offline.js';
 import {uploadIds} from './upload-ids.js';
 import {t} from './i18n/stayfiles.js';
@@ -19,7 +20,7 @@ export function StayFiles({trip,stay,userId,organizer,onChanged}:{trip:Trip;stay
   setError('');setUploading(chosen.length);
   const db=localDb;
   // The rest is not sent under the name of whoever is signed in by then.
-  try{const upload=await uploadIds(`${trip.id} ${stay.id}`,chosen);for(const [i,file] of chosen.entries()){if(db!==localDb)return;await api.file(trip.id,stay.id,file,upload.ids[i]);}upload.arrived();await onChanged();}
+  try{const upload=await uploadIds(`${trip.id} ${stay.id}`,chosen);for(const [i,file] of chosen.entries()){if(db!==localDb)return;await api.file(trip.id,stay.id,file,upload.ids[i]);}upload.arrived();countFunction('fileAdded');await onChanged();}
   catch(err){setError(errorText(err,t.couldNotAttach));}
   finally{setUploading(0);}
  };

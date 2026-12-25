@@ -1,7 +1,7 @@
 import './monitoring.css';
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {Bug,MonitorSmartphone} from 'lucide-react';
-import {isTested,type Crash,type CrashList,type SizeList} from '../../../packages/domain/src/monitoring.js';
+import {Bug,ChartNoAxesColumn} from 'lucide-react';
+import {isTested,START_STEPS,STATISTICS_LIMITS,type Crash,type CrashList,type StatisticsList} from '../../../packages/domain/src/monitoring.js';
 import {api,ApiError} from './api.js';
 import {Button,Empty,dateTime,number} from './common.js';
 import {errorText} from './i18n/errors.js';
@@ -26,16 +26,17 @@ export function LoadFailed({reason,text,onRetry}:{reason:unknown;text:string;onR
 }
 /** Only the first rows, until somebody asks for the rest. */
 const ROWS=10;
-function useRows<T>(rows:T[]):[T[],ReactNode]{
+/** `of` says which list it is, because there are several on the page. */
+function useRows<T>(rows:T[],of:string):[T[],ReactNode]{
  const [all,setAll]=useState(false);
- return [all?rows:rows.slice(0,ROWS),rows.length>ROWS&&<button type="button" className="text-button" aria-expanded={all} onClick={()=>setAll(!all)}>{all?t.admin.fewer:t.admin.all(rows.length)}</button>];
+ return [all?rows:rows.slice(0,ROWS),rows.length>ROWS&&<button type="button" className="text-button" aria-expanded={all} aria-label={`${all?t.admin.fewer:t.admin.all(rows.length)}: ${of}`} onClick={()=>setAll(!all)}>{all?t.admin.fewer:t.admin.all(rows.length)}</button>];
 }
 
 /** The errors that nobody handled, for the administrator. */
 export function Crashes(){
  const id=useId(),words=t.admin.crashes,heading=useRef<HTMLHeadingElement>(null);
  const {list,setList,error,load}=useList<CrashList>(api.crashes,next=>Array.isArray(next?.crashes));
- const [deleted,setDeleted]=useState(false),[rows,more]=useRows(list?.crashes??[]);
+ const [deleted,setDeleted]=useState(false),[rows,more]=useRows(list?.crashes??[],words.title);
  /** The focus goes to the heading, because the row is gone. */
  const gone=(crash:Crash)=>{setList(now=>now&&{crashes:now.crashes.filter(x=>x.id!==crash.id),total:now.total-1});setDeleted(true);heading.current?.focus();};
  return <section className="reports-part" aria-labelledby={id}><h2 id={id} ref={heading} tabIndex={-1}>{words.title}</h2><p className="helper">{words.lead}</p>
@@ -66,15 +67,35 @@ function CrashRow({crash,onGone}:{crash:Crash;onGone:(crash:Crash)=>void}){
   {failed&&<p className="form-error" role="alert">{refusal(failed.reason,t.admin.failed)}</p>}</li>;
 }
 
-/** The windows of the people who said yes, for the administrator. */
-export function ScreenSizes(){
- const id=useId(),words=t.admin.sizes,{list,error,load}=useList<SizeList>(api.screenSizes,next=>Array.isArray(next?.sizes)),[rows,more]=useRows(list?.sizes??[]);
- return <section className="reports-part" aria-labelledby={id}><h2 id={id}>{words.title}</h2><p className="helper">{words.lead}</p>
+type Row={name:string;count:number};
+/** One table of counts. The bar compares a row with the highest of its group, and there is no sum (see FUNCTIONS in monitoring.ts). */
+function Counts({words,groups}:{words:{title:string;name:string;count:string};groups:{title?:string;rows:Row[]}[]}){
+ const id=useId(),filled=groups.filter(group=>group.rows.length),[single,more]=useRows(filled.length===1?filled[0].rows:[],words.title);
+ return <section className="card" aria-labelledby={id}><h3 id={id}>{words.title}</h3>
+  {filled.length?<table className="count-table" aria-labelledby={id}><thead><tr><th scope="col">{words.name}</th><th scope="col">{words.count}</th></tr></thead>
+   {filled.map(({title,rows},i)=>{const most=Math.max(...rows.map(row=>row.count));return <tbody key={i}>{title&&<tr className="count-group"><th scope="rowgroup" colSpan={2}>{title}</th></tr>}
+    {(filled.length===1?single:rows).map(row=><tr key={row.name}><th scope="row">{row.name}<i aria-hidden="true" style={{width:`${row.count/most*100}%`}}/></th><td>{number(row.count)}</td></tr>)}</tbody>;})}</table>
+   :<p className="helper">{t.admin.statistics.none}</p>}{more}</section>;
+}
+/** How the people who said yes use the app, for the administrator. */
+export function Statistics(){
+ const id=useId(),words=t.admin.statistics,{list,error,load}=useList<StatisticsList>(api.statistics,next=>!!next?.counts&&Array.isArray(next.windows));
+ const [rows,more]=useRows(list?.windows??[],words.windows.title),counts=list?.counts;
+ const named=<T extends string>(from:{name:T;count:number}[],names:Record<T,string>):Row[]=>from.map(({name,count})=>({name:names[name],count}));
+ return <section className="reports-part" aria-labelledby={id}><h2 id={id}>{words.title}</h2><p className="helper">{words.lead(STATISTICS_LIMITS.days)}</p>
   <p className="helper" role="status">{list||error?'':words.loading}</p>
   {error&&<LoadFailed reason={error.reason} text={words.couldNotLoad} onRetry={()=>void load()}/>}
-  {list&&<div className="card">{rows.length?<table className="size-table" aria-labelledby={id}><thead><tr><th scope="col">{words.window}</th><th scope="col">{words.days}</th><th scope="col">{words.tested}</th></tr></thead>
-    <tbody>{rows.map(size=><tr key={[size.width,size.height,size.ratio,size.device].join(' ')}><th scope="row"><span>{size.width} × {size.height}</span><small>{words.devices[size.device]} · {words.density(number(size.ratio))}</small></th><td>{size.days}</td><td>{isTested(size)?words.near:words.far}</td></tr>)}</tbody></table>
-   :<Empty icon={<MonitorSmartphone/>} heading={words.empty} body={words.emptyHint}/>}{more}
-   {list.total>list.sizes.length&&<p className="helper">{t.admin.more(list.sizes.length,list.total)}</p>}</div>}
+  {counts&&(rows.length||Object.values(counts).some(kind=>kind.length)?<div className="count-cards">
+   <Counts words={words.pages} groups={[{rows:named(counts.page,feedback.screens)}]}/>
+   <Counts words={words.functions} groups={[{rows:named(counts.function,words.function)}]}/>
+   <Counts words={words.starts} groups={[{rows:named(START_STEPS.flatMap(step=>counts.start.filter(x=>x.name===step)),words.start)}]}/>
+   <Counts words={words.devices} groups={[{title:words.groups.browser,rows:named(counts.browser,feedback.families)},{title:words.groups.system,rows:named(counts.system,feedback.families)},
+    {title:words.groups.language,rows:named(counts.language,words.language)},{title:feedback.fields.installed,rows:named(counts.installed,{app:feedback.installed,tab:feedback.inTab})}]}/>
+   <section className="card count-windows" aria-labelledby={`${id}-w`}><h3 id={`${id}-w`}>{words.windows.title}</h3>
+    {rows.length?<table className="count-table" aria-labelledby={`${id}-w`}><thead><tr><th scope="col">{words.windows.name}</th><th scope="col">{words.windows.count}</th><th scope="col">{words.windows.tested}</th></tr></thead>
+     <tbody>{rows.map(x=><tr key={[x.width,x.height,x.ratio,x.device].join(' ')}><th scope="row"><span>{x.width} × {x.height}</span><small>{words.device[x.device]} · {words.density(number(x.ratio))}</small></th><td>{number(x.days)}</td><td>{isTested(x)?words.near:words.far}</td></tr>)}</tbody></table>
+     :<p className="helper">{words.none}</p>}{more}
+    {list.windowsTotal>list.windows.length&&<p className="helper">{t.admin.more(list.windows.length,list.windowsTotal)}</p>}</section></div>
+   :<div className="card"><Empty icon={<ChartNoAxesColumn/>} heading={words.empty} body={words.emptyHint}/></div>)}
  </section>;
 }
