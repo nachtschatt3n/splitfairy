@@ -10,7 +10,7 @@ import sharp from 'sharp';
 import {expect,it,vi} from 'vitest';
 import {createApp} from '../apps/server/src/app.js';
 import {heavy} from '../apps/server/src/deskew.js';
-import {normalizePage,normalizePhoto,publishPages} from '../apps/server/src/receipt-files.js';
+import {normalizePage,normalizePhoto,normalizeReportPicture,publishPages} from '../apps/server/src/receipt-files.js';
 import {uploadRoom} from '../apps/server/src/rooms.js';
 import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 import {Store} from '../apps/server/src/store.js';
@@ -116,6 +116,25 @@ it('takes the same formats at the sizes phones and messengers produce',async()=>
  const files=[at(3024,4032).webp({quality:60,effort:0}),at(1500,2000).avif({quality:40,effort:0}),at(3024,4032).jpeg({progressive:true}),
   at(3024,4032).withMetadata({orientation:6}).jpeg({progressive:true}),at(1800,12_000).png(),at(1800,16_000).withMetadata({orientation:3}).jpeg()];
  for(const file of files)expect((await sharp(await normalizePage(b64(await file.toBuffer()))).metadata()).format).toBe('jpeg');
+});
+/** A valid progressive JPEG with one of its passes, over the whole picture, `extra` times more. */
+async function inPasses(extra:number){
+ const plain=await sharp({create:{width:300,height:400,channels:3,background:'#888'}}).jpeg({progressive:true}).toBuffer();let at=2,table=0,pass:Buffer|null=null;
+ while(at<plain.length&&plain[at+1]!==0xd9){
+  const kind=plain[at+1],body=at+2+plain.readUInt16BE(at+2);
+  if(kind===0xc4)table=at;
+  let end=body;if(kind===0xda)while(plain[end]!==0xff||plain[end+1]===0)end++;
+  // A first pass of the fine parts. All of them are zero here, so it can be repeated, at full precision.
+  if(kind===0xda&&plain[body-3]>0&&plain[body-1]>>4===0&&!pass){pass=Buffer.from(plain.subarray(table,end));pass[body-table-1]=0;}
+  at=end;
+ }
+ return Buffer.concat([plain.subarray(0,at),...Array(extra).fill(pass!),plain.subarray(at)]);
+}
+it('refuses a picture in more passes than any camera writes, which would keep the server busy for minutes',async()=>{
+ const fine=await inPasses(50),many=await inPasses(300);
+ // The decoder alone takes both.
+ for(const file of [fine,many])expect((await sharp(file).raw().toBuffer()).length).toBe(300*400*3);
+ for(const normalize of [normalizePage,normalizePhoto,normalizeReportPicture]){await normalize(b64(fine));await expect(normalize(b64(many))).rejects.toThrow('Invalid photo');}
 });
 it('refuses other formats by their first bytes, before any decoder sees them',async()=>{
  const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400"/></svg>'.padEnd(200));

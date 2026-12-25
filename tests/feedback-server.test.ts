@@ -62,6 +62,7 @@ describe('sending',()=>{
   expect(await tell()).toBe(1);await admin(app,'PATCH',number,owner,{done:true});
   await send(app,other,body);expect((await list(app)).open).toBe(0);expect(await tell()).toBe(0);
   await send(app,other,{...body,text:'Now with more words'});expect((await list(app)).reports).toMatchObject([{number,doneAt:null}]);expect(await tell()).toBe(1);
+  await admin(app,'PATCH',number,owner,{done:true});await send(app,other,{...body,text:'Now with more words',kind:'idea'});expect((await list(app)).open).toBe(1);expect(await tell()).toBe(1);
  });
  it('stores nothing when the session ends while the picture is being made',async()=>{
   const app=await start({freeSpace:async()=>{store.db.prepare('DELETE FROM sessions WHERE user_id=?').run(other.id);return 1e12;}});

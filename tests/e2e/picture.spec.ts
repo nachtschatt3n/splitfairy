@@ -245,6 +245,19 @@ for(const {language,locale} of languages)test.describe(`in ${language}`,()=>{
   await page.locator('.wise-card .btn').click();await expect(dialog(page)).toBeVisible();await expect(dialog(page).locator('.wise-list li')).toHaveCount(1);
   expect(await copyOf(page,bundle)).toBe(below);expect(below).not.toMatch(/wise/i);
  });
+ test('nor does an empty end of the page tell that the Wise form is open',async({page,world,bundle})=>{
+  await show(page,world,'balances');
+  const end=()=>page.evaluate(()=>{window.scrollTo({top:1e6,behavior:'instant'});return scrollY;});
+  // Room to scroll on every window.
+  await page.locator('main').evaluate(main=>{const space=document.createElement('div');space.style.gridTemplateColumns='1fr';space.innerHTML='<p>·</p>'.repeat(60);main.prepend(space);});
+  // Chromium on a phone makes a list one pixel higher when it lays the page out again, so that happens first.
+  await copyOf(page,bundle);
+  const at=await end();expect(at).toBeGreaterThan(300);const below=await copyOf(page,bundle);
+  await page.locator('.wise-card .btn').evaluate((button:HTMLElement)=>button.click());await expect(dialog(page).locator('.wise-list li')).toHaveCount(1);
+  expect(await page.evaluate(()=>scrollY)).toBe(at);
+  const focused=()=>page.evaluate(()=>!!document.activeElement?.closest('[role=dialog]'));expect(await focused()).toBe(true);
+  expect(await copyOf(page,bundle)).toBe(below);expect(await page.evaluate(()=>scrollY)).toBe(at);expect(await focused()).toBe(true);
+ });
 });
 
 /** Mean difference of two pictures of one size, 0 to 255. */

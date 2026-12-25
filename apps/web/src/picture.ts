@@ -43,10 +43,11 @@ const wide=(n:number)=>px(Math.max(1,Math.ceil(n/STEP))*STEP);
  * that was only left out of the copy. It is all put back before the browser paints.
  */
 function withoutWise<T>(read:()=>T):T{
- const hidden=[...document.querySelectorAll<HTMLElement>(WISE)].filter(element=>!element.querySelector('[role="dialog"]')),focused=document.activeElement;
+ const hidden=[...document.querySelectorAll<HTMLElement>(WISE)],focused=document.activeElement;
  const styles=hidden.map(element=>element.getAttribute('style')),scrolled=new Map<Element,[number,number]>();
  for(const element of hidden)for(let at:Element|null=element;at;at=at.parentElement)if(at.scrollTop||at.scrollLeft)scrolled.set(at,[at.scrollTop,at.scrollLeft]);
- for(const element of hidden)element.style.setProperty('display','none','important');
+ // The card holds its own form. While that is open, the card only stops taking room, so that the form keeps its focus.
+ for(const element of hidden)if(element.querySelector('[role="dialog"]'))element.style.setProperty('position','fixed','important');else element.style.setProperty('display','none','important');
  try{return read();}
  finally{
   hidden.forEach((element,i)=>{const style=styles[i];element.setAttribute('style',style??'');if(style===null)element.removeAttribute('style');});

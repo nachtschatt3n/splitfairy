@@ -12,6 +12,9 @@ import {ConflictError,InputError,type Store} from './store.js';
 /** What decoding one photo may hold in memory. Ordinary JPEG and PNG are read a few lines at a time and are far
  *  below it at any accepted size. */
 const DECODE_BYTES=125_000_000;
+/** More passes than any camera or program writes. Each one goes over the whole picture again, and a crafted file has thousands. */
+const MAX_PASSES=100;
+function passes(source:Buffer){let n=0;for(let at=source.indexOf('ffda','hex');at>=0;at=source.indexOf('ffda',at+2,'hex'))n++;return n;}
 /** Refuses anything but a photo in a format we take, of at most `maxPixels`, that can be decoded within
  *  DECODE_BYTES. The first bytes are looked at first, so that no other decoder ever sees the upload. */
 async function checkPhoto(source:Buffer,maxPixels:number){
@@ -19,6 +22,7 @@ async function checkPhoto(source:Buffer,maxPixels:number){
  if(!/^(\xff\xd8\xff|\x89PNG|RIFF[^]{4}WEBP|[^]{4}ftyp)/.test(start))throw new InputError('PHOTO_INVALID');
  const photo=await sharp(source).metadata(),{format,depth,channels,isProgressive,chromaSubsampling,orientation=1,autoOrient}=photo;
  const pixels=autoOrient.width*autoOrient.height;
+ if(format==='jpeg'&&isProgressive&&passes(source)>MAX_PASSES)throw new InputError('PHOTO_INVALID');
  if(!['jpeg','png','webp','heif'].includes(format)||pixels>maxPixels)throw new InputError('PHOTO_INVALID');
  // Bytes held for each pixel, measured: WebP and AVIF decode the whole picture at once, more than once over.
  // So does a picture stored in passes, and one that has to be turned must be whole before it can be.
