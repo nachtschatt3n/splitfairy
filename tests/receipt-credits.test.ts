@@ -373,6 +373,7 @@ describe('reading credits',()=>{
    expect(JSON.parse(both.asked[1].messages[1].content)).not.toHaveProperty('proven');
    // One voucher that is proven does not excuse another with the same name.
    expect((await kept({total:105,items:[105,8.7],credits:[next,{...next,amount:20}]},{total:105,items,credits:[next]})).first).toBe(true);
+   for(const credits of [[next,next],[{...next,amount:20}],[{label:'Reward',amount:5}]])expect((await kept({total:105,items:[105,8.7],credits},{total:105,items,credits:[next]})).first).toBe(true);
   });
   it('is skipped when the items alone make the total and a credit was found',async()=>{
    const {receipt,asked}=await read([{total:105,items:[96.3,8.7],credits:reward(20)}]);

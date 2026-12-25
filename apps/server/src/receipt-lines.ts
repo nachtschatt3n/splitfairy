@@ -19,7 +19,7 @@ const PAYMENT=list(`visa mastercard maestro amex girocard paypal klarna twint vp
 /** Only a way of paying or a total: "Girocard", "Visa Debit ****1234", "SUMME EUR". One other word, as in "Gift Card" or "Cash reward", is enough to keep it. */
 export const isPaymentOrTotal=(label:string)=>{const all=words(plain(label).replace(PAIRS,'card'));return all.length>0&&all.every(word=>PAYMENT.has(word));};
 
-const NEXT=/\b(?:next (?:purchase|order|visit|shop|time|stay|meal)|nachste[nrs]? (?:kauf|einkauf|besuch|mal|bestellung)|prochaine?s? (?:achats?|visites?|commandes?)|proxim[ao] (?:compra|visita|spesa|acquisto)|volgende? (?:aankoop|bezoek|bestelling)|n(?:ae|æ)ste (?:kob|køb|besog|besøg)|neste (?:kjop|kjøp|besok|besøk)|nasta (?:kop|besok))\b/;
+const NEXT=/\b(?:next (?:purchase|order|visit|shop|time|stay|meal)|nachste[nrs]? (?:kauf|einkauf|besuch|mal|bestellung)|prochaine?s? (?:achats?|visites?|commandes?)|(?:proxim|prossim)[ao] (?:compra|visita|spesa|acquisto)|volgende? (?:aankoop|bezoek|bestelling)|n(?:ae|æ)ste (?:kob|køb|besog|besøg)|neste (?:kjop|kjøp|besok|besøk)|nasta (?:kop|besok))\b/;
 
 /** The names of a tax that shops print although the prices contain it. A plain "Tax" is not one: in the US it is added. */
 const TAX=list('vat gst hst mwst ust mehrwertsteuer umsatzsteuer ptu moms mva dph tva iva btw');
@@ -28,8 +28,8 @@ const AROUND=list(`included inclusive incl including inkl inklusive enthalten en
  tax taxes total sum summe rate a b c d e eur usd gbp chf cad aud sek nok dkk pln czk kr`);
 /** Only a tax: "GST included", "dont TVA 5,5%". Not "Gutschein (0% MwSt)" and not "Café (TVA 10%)". */
 const isTax=(label:string)=>{const all=words(label);return all.some(word=>TAX.has(word))&&all.every(word=>TAX.has(word)||AROUND.has(word));};
-/** A voucher with "next purchase" in its name that says it was redeemed on this receipt. */
-const REDEEMED=/\b(?:redeemed|applied|eingelost|verrechnet|utilisee?|canjead[oa]|riscattat[oa]|ingewisseld|indl[oø]st|innl[oø]st|inlost)\b/;
+/** A voucher with "next purchase" in its name that says it was redeemed on this receipt. A word too many only makes the review ask. */
+const REDEEMED=/\b(?:redeemed|applied|used|eingelost\w*|verrechnet\w*|angerechnet\w*|utilise\w*|deduite?s?|canjead\w*|aplicad\w*|utilizad\w*|usad[oa]s?|riscattat\w*|utilizzat\w*|usat[oaie]|ingewisseld\w*|gebruikte?|verzilverde?|indl[oø]st\w*|innl[oø]st\w*|inlost\w*)\b/;
 
 /** `proven`: the credits left out because the receipt adds up without them, not for their label alone. A voucher that
  *  was redeemed, but named like one for the next purchase, is lost here if only the full total is printed. */
