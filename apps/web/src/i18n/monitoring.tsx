@@ -11,7 +11,7 @@ export const t=messages({
  no:'No, thanks',
  kept:'Your answer is saved. You can change it in your account at any time.',
  setting:'Improve the app',
- now:{yes:'Thank you. It is counted how you use the app.',no:'It is not counted how you use the app.',open:'You have not answered yet. Nothing is counted until you say yes.'},
+ now:{yes:'Thank you. The app counts how you use it.',no:'The app does not count how you use it.',open:'You have not answered yet. Nothing is counted until you say yes.'},
  admin:{
   retry:'Try again',
   delete:'Delete',

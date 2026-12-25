@@ -115,7 +115,6 @@ export const daySchema=z.strictObject({
  /** The one the app is shown in, not those of the device. */
  language:z.enum(LANGUAGES),
  /** As an app, or in a tab of the browser. */
- installed:z.boolean(),
 }).refine(({pages,functions,starts})=>[pages,functions,starts].some(counts=>Object.keys(counts).length));
 export type DayReport=z.infer<typeof daySchema>;
 /** The privacy text names every one. */
@@ -136,21 +135,21 @@ export const countOne=<K extends keyof Counted>(counted:Counted,part:K,name:keyo
  const had=counted[part] as Partial<Record<PropertyKey,number>>;return readCounted({...counted,[part]:{...had,[name]:(had[name]??0)+1}});
 };
 /** What the app sends for a finished day, or null when nothing was counted or the window is outside the limits. */
-export function dayReport(counted:Counted,about:{width:number;height:number;ratio:number}&Pick<DayReport,'device'|'browser'|'system'|'language'|'installed'>):DayReport|null{
- const round=(value:number)=>Math.round(value/STATISTICS_LIMITS.step)*STATISTICS_LIMITS.step,{width,height,ratio,device,browser,system,language,installed}=about;
+export function dayReport(counted:Counted,about:{width:number;height:number;ratio:number}&Pick<DayReport,'device'|'browser'|'system'|'language'>):DayReport|null{
+ const round=(value:number)=>Math.round(value/STATISTICS_LIMITS.step)*STATISTICS_LIMITS.step,{width,height,ratio,device,browser,system,language}=about;
  const near=RATIOS.reduce((best,x)=>Math.abs(x-ratio)<Math.abs(best-ratio)?x:best);
- return daySchema.safeParse({...readCounted(counted),width:round(width),height:round(height),ratio:near,device,browser,system,language,installed}).data??null;
+ return daySchema.safeParse({...readCounted(counted),width:round(width),height:round(height),ratio:near,device,browser,system,language}).data??null;
 }
 
 /** Everything but the window, each kind counted by itself. `page`, `function` and `start` count how often, the others days of use. */
-export const STATISTICS={page:PAGES,function:FUNCTIONS,start:START_STEPS,browser:BROWSERS,system:SYSTEMS,language:LANGUAGES,installed:['app','tab']} as const;
+export const STATISTICS={page:PAGES,function:FUNCTIONS,start:START_STEPS,browser:BROWSERS,system:SYSTEMS,language:LANGUAGES} as const;
 export type StatisticKind=keyof typeof STATISTICS;
 export type StatisticName<K extends StatisticKind=StatisticKind>=typeof STATISTICS[K][number];
 export const STATISTIC_KINDS=Object.keys(STATISTICS) as StatisticKind[];
 export type Statistic<K extends StatisticKind=StatisticKind>={name:StatisticName<K>;count:number};
 /** Takes a day apart, so that nothing stored says what belongs together: rows of `statistic_counts`, and one of `window_counts`. */
-export function takeApart({pages,functions,starts,width,height,ratio,device,browser,system,language,installed}:DayReport):{counts:{kind:StatisticKind;name:StatisticName;count:number}[];window:AppWindow}{
- const parts:Record<StatisticKind,object>={page:pages,function:functions,start:starts,browser:{[browser]:1},system:{[system]:1},language:{[language]:1},installed:{[installed?'app':'tab']:1}};
+export function takeApart({pages,functions,starts,width,height,ratio,device,browser,system,language}:DayReport):{counts:{kind:StatisticKind;name:StatisticName;count:number}[];window:AppWindow}{
+ const parts:Record<StatisticKind,object>={page:pages,function:functions,start:starts,browser:{[browser]:1},system:{[system]:1},language:{[language]:1}};
  return {counts:STATISTIC_KINDS.flatMap(kind=>Object.entries(parts[kind]).map(([name,count])=>({kind,name:name as StatisticName,count:count as number}))),window:{width,height,ratio,device}};
 }
 /** One window over all weeks that are kept (`week` in the tables is the Monday in UTC, as YYYY-MM-DD). `days` are days of use, not people or devices. */

@@ -2,7 +2,7 @@ import {STATISTICS_LIMITS,countOne,dayReport,isPage,monitoringPaths,readCounted,
 import type {Screen} from '../../../packages/domain/src/reports.js';
 import {today} from './format.js';
 import {getLanguage} from './language.js';
-import {deviceKind,deviceOf,installed} from './trace.js';
+import {deviceKind,deviceOf} from './trace.js';
 
 /**
  * How the app is used, counted on this device after a yes (docs/architecture/decisions/018-feedback-and-monitoring.md). What is
@@ -62,7 +62,7 @@ export function countFunction(name:AppFunction|null,change?:string){
 }
 
 /**
- * Sends the finished days. Each is deleted here before it leaves, so an answer that is lost cannot count it twice, and only one tab
+ * Sends the finished days. Each is deleted here before it leaves, so an answer that is lost cannot count it twice. It is put back only when the server says that it took nothing. Only one tab
  * sends at a time. Signed in, because the server checks the yes. Not with `request` in api.ts: feedback would say that it was sent.
  */
 export async function sendDays(owner:string,refused:()=>void){
@@ -70,12 +70,14 @@ export async function sendDays(owner:string,refused:()=>void){
   const kept=read();if(!navigator.onLine||kept?.owner!==owner)return;
   const next=turned(kept),{userAgent,maxTouchPoints}=navigator;
   // A window outside the limits: another time.
-  const day=next.done[0]&&dayReport(next.done[0],{width:innerWidth,height:innerHeight,ratio:devicePixelRatio,device:deviceKind(userAgent,maxTouchPoints),...deviceOf(userAgent,maxTouchPoints),language:getLanguage(),installed:installed()});
+  const day=next.done[0]&&dayReport(next.done[0],{width:innerWidth,height:innerHeight,ratio:devicePixelRatio,device:deviceKind(userAgent,maxTouchPoints),...deviceOf(userAgent,maxTouchPoints),language:getLanguage()});
   if(!day)return;
   write({...next,done:next.done.slice(1)});
   const {ok,status}=await fetch(`/api/v1${monitoringPaths.sendDay}`,{method:'POST',headers:{'Content-Type':'application/json','X-Splitfairy-Account':owner},body:JSON.stringify(day),credentials:'same-origin',referrerPolicy:'no-referrer',keepalive:true,signal:AbortSignal.timeout(10_000)});
   // The yes was taken back on another device.
   if(status===403){if(read()?.owner===owner)forget();refused();}
+  // Not taken, so it can wait, unless the device belongs to somebody else by now.
+  if(status===429||status===503){const later=read();if(later?.owner===owner)write({...later,done:[next.done[0],...later.done].slice(-WAITING)});}
   if(!ok)return;
  }};
  try{await(navigator.locks?navigator.locks.request(KEY,{ifAvailable:true},lock=>lock?send():undefined):send());}catch{/* this day is not counted */}

@@ -242,7 +242,7 @@ async function onDisk(data:string,more:Partial<Config>={},create:typeof createAp
  const app:App=await create({store:disk,dataDir:data,adminEmail:owner.email,secret:'a very long integration test secret',startWorker:false,sendMail:async()=>{},dist,...more});
  return {db,disk,app,close:async()=>{await app.close();db.close();}};
 }
-const used={pages:{today:2},functions:{expenseAdded:1},starts:{under1s:1},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'de',installed:true};
+const used={pages:{today:2},functions:{expenseAdded:1},starts:{under1s:1},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'de'};
 /** One account sends at most ten a day. */
 const sendDay=(app:App,user:{id:string}=other)=>app.inject({method:'POST',url:'/api/v1/statistics',headers:as(user),payload:used});
 
@@ -297,7 +297,7 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database 
   await server.app.inject({url:'/api/v1/admin/statistics',headers:as(owner)});return server;
  }
  it('works as before, leaves them alone, and this version goes on with them',async()=>{
-  const data=join(work,'data'),server=await filled(data),before=tables(server.db);expect(before.map(x=>x.length)).toEqual([1,7,1,1]);await server.close();
+  const data=join(work,'data'),server=await filled(data),before=tables(server.db);expect(before.map(x=>x.length)).toEqual([1,6,1,1]);await server.close();
   const previous=await onDisk(data,{},old.createApp,old.Store),{app}=previous;
   for(const [method,url] of [['POST','/api/v1/crashes'],['GET','/api/v1/admin/crashes'],['PUT','/api/v1/me/statistics'],['POST','/api/v1/statistics'],['GET','/api/v1/admin/statistics']] as const)expect((await app.inject({method,url,headers:as(owner),payload:method==='GET'?undefined:crash()})).statusCode).toBe(404);
   expect((await app.inject({url:'/api/v1/me',headers:as(other)})).json()).toEqual(other);

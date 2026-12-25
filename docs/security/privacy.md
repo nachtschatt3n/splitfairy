@@ -74,7 +74,7 @@ After a yes, each device counts during the day. When the day is over it sends th
 | Field | What it is |
 | --- | --- |
 | `pages` | How often each page or form was opened, at most 200 each. The names are from a fixed list, such as "Plan" or "New expense". |
-| `functions` | How often each function was finished, at most 200 each. The names are from a fixed list, such as "Expense typed in". Something that failed does not count. |
+| `functions` | How often each function was finished, at most 200 each. The names are from a fixed list, such as "Expense typed in". Something that failed at once does not count. A change that is kept on the device counts when it is saved there, also when the server refuses it later. |
 | `starts` | How often the app needed how long to its first page, at most 200 each, in 6 steps from under 1 second to 10 seconds or more. |
 | `width` | Width of the app window, rounded to 10 pixels. |
 | `height` | Height of the app window, rounded to 10 pixels. |
@@ -83,7 +83,6 @@ After a yes, each device counts during the day. When the day is over it sends th
 | `browser` | The family only, such as Safari. |
 | `system` | The family only, such as Android. |
 | `language` | The language the app is shown in. |
-| `installed` | Whether it was opened as an app or as a page in the browser. |
 
 The names are in [monitoring.ts](../../packages/domain/src/monitoring.ts). The report has no name of a person or trip, amount, text, receipt, photo, ID, date or time of day, and it does not say in which order something was used. The links to Wise are never counted, and nothing says that something was left out.
 

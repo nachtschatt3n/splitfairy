@@ -90,7 +90,7 @@ export function Statistics(){
    <Counts words={words.functions} groups={[{rows:named(counts.function,words.function)}]}/>
    <Counts words={words.starts} groups={[{rows:named(START_STEPS.flatMap(step=>counts.start.filter(x=>x.name===step)),words.start)}]}/>
    <Counts words={words.devices} groups={[{title:words.groups.browser,rows:named(counts.browser,feedback.families)},{title:words.groups.system,rows:named(counts.system,feedback.families)},
-    {title:words.groups.language,rows:named(counts.language,words.language)},{title:feedback.fields.installed,rows:named(counts.installed,{app:feedback.installed,tab:feedback.inTab})}]}/>
+    {title:words.groups.language,rows:named(counts.language,words.language)}]}/>
    <section className="card count-windows" aria-labelledby={`${id}-w`}><h3 id={`${id}-w`}>{words.windows.title}</h3>
     {rows.length?<table className="count-table" aria-labelledby={`${id}-w`}><thead><tr><th scope="col">{words.windows.name}</th><th scope="col">{words.windows.count}</th><th scope="col">{words.windows.tested}</th></tr></thead>
      <tbody>{rows.map(x=><tr key={[x.width,x.height,x.ratio,x.device].join(' ')}><th scope="row"><span>{x.width} × {x.height}</span><small>{words.device[x.device]} · {words.density(number(x.ratio))}</small></th><td>{number(x.days)}</td><td>{isTested(x)?words.near:words.far}</td></tr>)}</tbody></table>

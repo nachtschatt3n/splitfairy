@@ -37,7 +37,7 @@ describe('how the app is used',()=>{
   const {countFunction,countPage,sendDays,technical}=await counted();countPage('today');countFunction('photoAdded');
   await sendDays('alice',()=>{});expect(fetcher).not.toHaveBeenCalled();
   at('2026-10-04T00:05:00');countPage('plan');await sendDays('alice',()=>{});await sendDays('alice',()=>{});
-  const body={pages:{today:1},functions:{photoAdded:1},starts:{},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'en',installed:false};
+  const body={pages:{today:1},functions:{photoAdded:1},starts:{},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'en'};
   expect(fetcher.mock.calls).toEqual([['/api/v1/statistics',{method:'POST',headers:{'Content-Type':'application/json','X-Splitfairy-Account':'alice'},body:JSON.stringify(body),credentials:'same-origin',referrerPolicy:'no-referrer',keepalive:true,signal:expect.any(AbortSignal)}]]);
   expect(Object.keys(body)).toEqual(DAY_FIELDS);expect(stored()).toMatchObject({day:'2026-10-04',now:{pages:{plan:1}},done:[]});
   // Feedback does not say that it was sent.
@@ -46,6 +46,15 @@ describe('how the app is used',()=>{
  it('is not sent again when no answer came',async()=>{
   fetcher.mockRejectedValue(new TypeError('offline'));const {countPage,sendDays}=await counted();countPage('today');at('2026-10-04T08:00:00');
   await sendDays('alice',()=>{});expect(fetcher).toHaveBeenCalledTimes(1);expect(stored()!.done).toEqual([]);await sendDays('alice',()=>{});expect(fetcher).toHaveBeenCalledTimes(1);
+ });
+ it.each([429,503])('waits when the server says that it took nothing (%i), and is not put back for somebody else',async status=>{
+  fetcher.mockResolvedValue(new Response(null,{status}));const {countPage,sendDays,api:{bindAccount}}=await counted();countPage('today');at('2026-10-04T08:00:00');countPage('plan');
+  await sendDays('alice',()=>{});expect(fetcher).toHaveBeenCalledTimes(1);expect(stored()).toMatchObject({now:{pages:{plan:1}},done:[{pages:{today:1}}]});
+  fetcher.mockImplementation(async()=>{bindAccount('beatrice');return new Response(null,{status});});await sendDays('alice',()=>{});expect(fetcher).toHaveBeenCalledTimes(2);expect(kept.size).toBe(0);
+ });
+ it.each([400,500,502])('is not sent again when it is unclear or hopeless (%i)',async status=>{
+  fetcher.mockResolvedValue(new Response(null,{status}));const {countPage,sendDays}=await counted();countPage('today');at('2026-10-04T08:00:00');
+  await sendDays('alice',()=>{});await sendDays('alice',()=>{});expect(fetcher).toHaveBeenCalledTimes(1);expect(stored()!.done).toEqual([]);
  });
  it('waits without a connection, each day by itself, and a day without use is none',async()=>{
   const {countPage,sendDays}=await counted();browser.onLine=false;

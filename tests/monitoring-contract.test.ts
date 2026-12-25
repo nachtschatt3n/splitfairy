@@ -13,7 +13,7 @@ const AT='index-Ab_3-x.js:14:2033';
 const ABOUT={screen:'expenses',build:'Ab_3-x',browser:'safari',system:'ios'} as const;
 const CRASH:CrashInput={kind:'error',class:'TypeError',at:[AT],...ABOUT};
 const WINDOW={width:390,height:660,ratio:3,device:'phone'} as const;
-const RUNS={browser:'safari',system:'ios',language:'de',installed:true} as const;
+const RUNS={browser:'safari',system:'ios',language:'de'} as const;
 const COUNTED={pages:{today:3,expenses:2},functions:{expenseAdded:2},starts:{under2s:1}};
 const REPORT:DayReport={...COUNTED,...WINDOW,...RUNS};
 const read=(value:unknown)=>daySchema.safeParse(value).success;
@@ -61,7 +61,7 @@ describe('a crash report',()=>{
 
 describe('a day of use',()=>{
  it('has exactly the fields of the plan, and the server reads what the app sends',()=>{
-  expect(DAY_FIELDS).toEqual(['pages','functions','starts','width','height','ratio','device','browser','system','language','installed']);
+  expect(DAY_FIELDS).toEqual(['pages','functions','starts','width','height','ratio','device','browser','system','language']);
   const sent=dayReport(COUNTED,{...RUNS,width:393,height:659,ratio:3,device:'phone'})!;
   expect(sent).toEqual(REPORT);expect(Object.keys(sent)).toEqual(DAY_FIELDS);expect(daySchema.parse(JSON.parse(JSON.stringify(sent)))).toEqual(sent);
  });
@@ -76,7 +76,7 @@ describe('a day of use',()=>{
   expect(read(REPORT)).toBe(true);
   for(const extra of ['account','day','time','at','trip','id','order','total'])expect(read({...REPORT,[extra]:MARK}),extra).toBe(false);
   for(const field of DAY_FIELDS){const {[field]:_,...rest}=REPORT;expect(read(rest),field).toBe(false);}
-  for(const more of [{width:393},{width:'390'},{ratio:2.625},{device:'other'},{browser:MARK},{system:MARK},{language:'fr'},{installed:1}])expect(read({...REPORT,...more}),JSON.stringify(more)).toBe(false);
+  for(const more of [{width:393},{width:'390'},{ratio:2.625},{device:'other'},{browser:MARK},{system:MARK},{language:'fr'},{installed:true}])expect(read({...REPORT,...more}),JSON.stringify(more)).toBe(false);
   for(const part of ['pages','functions','starts'])for(const value of [{[MARK]:1},{other:1},{wise:1},{constructor:1},[],[1],null,'today'])expect(read({...REPORT,[part]:value}),`${part} ${JSON.stringify(value)}`).toBe(false);
   for(const value of [null,[],MARK])expect(read(value)).toBe(false);
   // Fastify refuses this name before; if it came through, nothing of it would be left.
@@ -92,7 +92,7 @@ describe('a day of use',()=>{
  });
  it('fits into the body limit at its largest',()=>{
   const all=(names:readonly string[])=>Object.fromEntries(names.map(name=>[name,STATISTICS_LIMITS.perEntry]));
-  const largest={pages:all(PAGES),functions:all(FUNCTIONS),starts:all(START_STEPS),width:8000,height:8000,ratio:1.25,device:'computer',browser:'firefox',system:'android',language:'en',installed:false};
+  const largest={pages:all(PAGES),functions:all(FUNCTIONS),starts:all(START_STEPS),width:8000,height:8000,ratio:1.25,device:'computer',browser:'firefox',system:'android',language:'en'};
   expect(read(largest)).toBe(true);expect(Buffer.byteLength(JSON.stringify(largest))).toBeLessThan(STATISTICS_LIMITS.body*.8);
  });
  it('needs a plain yes or no as the answer',()=>{
@@ -146,8 +146,7 @@ describe('what is counted',()=>{
   expect(window).toEqual(WINDOW);expect(Object.keys(window)).toEqual(WINDOW_FIELDS);expect(rest).toEqual({});
   expect(counts).toEqual([
    {kind:'page',name:'today',count:3},{kind:'page',name:'expenses',count:2},{kind:'function',name:'expenseAdded',count:2},{kind:'start',name:'under2s',count:1},
-   {kind:'browser',name:'safari',count:1},{kind:'system',name:'ios',count:1},{kind:'language',name:'de',count:1},{kind:'installed',name:'app',count:1}]);
-  expect(takeApart({...REPORT,installed:false}).counts.at(-1)).toEqual({kind:'installed',name:'tab',count:1});
+   {kind:'browser',name:'safari',count:1},{kind:'system',name:'ios',count:1},{kind:'language',name:'de',count:1}]);
   expect([...new Set(counts.map(x=>x.kind))]).toEqual(STATISTIC_KINDS);
   for(const {kind,name} of counts)expect(STATISTICS[kind] as readonly string[]).toContain(name);
  });

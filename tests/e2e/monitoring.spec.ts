@@ -65,7 +65,7 @@ test('P06 P07 nothing is counted before a yes, and then one device sends each da
  const {now}=(await kept(page))!;expect(now).toMatchObject({pages:{shopping:1,balances:1,today:1,add:1},functions:{shoppingItemAdded:1,shoppingItemTicked:1}});expect(sent).toEqual([]);
  await nextDay(page);await front(page);await expect.poll(()=>sent.length).toBe(1);const {width,height}=page.viewportSize()!;
  expect(sent[0].status).toBe(204);
- expect(sent[0].body).toEqual({...now,width:Math.round(width/10)*10,height:Math.round(height/10)*10,ratio:expect.any(Number),device:info.project.name.startsWith('desktop')?'computer':'phone',browser:expect.any(String),system:expect.any(String),language:'en',installed:false});
+ expect(sent[0].body).toEqual({...now,width:Math.round(width/10)*10,height:Math.round(height/10)*10,ratio:expect.any(Number),device:info.project.name.startsWith('desktop')?'computer':'phone',browser:expect.any(String),system:expect.any(String),language:'en'});
  await front(page);await page.reload();await expect(page.getByRole('main')).toBeVisible();await front(page);await page.goto('/trips');await expect(page.getByRole('region',{name:'Your trips'})).toBeVisible();await page.waitForTimeout(300);
  expect(sent).toHaveLength(1);await expect(card(page)).toHaveCount(0);
  // Another device of the same account is not asked, and counts by itself.
@@ -74,7 +74,7 @@ test('P06 P07 nothing is counted before a yes, and then one device sends each da
   const other=await context.newPage(),there=days(other);await again(other);await other.goto('/trips');await expect.poll(async()=>(await kept(other))?.now.pages).toEqual({trips:1});await expect(card(other)).toHaveCount(0);
   await nextDay(other);await front(other);await expect.poll(()=>there.map(x=>x.status)).toEqual([204]);
   // Taken back there, this one is refused, deletes what it has and stops.
-  await other.goto('/account');await setting(other).getByRole('button',{name:'No, thanks'}).click();await expect(setting(other)).toContainText('It is not counted how you use the app.');expect(await kept(other)).toBeNull();
+  await other.goto('/account');await setting(other).getByRole('button',{name:'No, thanks'}).click();await expect(setting(other)).toContainText('The app does not count how you use it.');expect(await kept(other)).toBeNull();
   const asked=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/me');await nextDay(page);await front(page);await asked;expect(sent.map(x=>x.status)).toEqual([204,403]);
   await expect.poll(()=>kept(page)).toBeNull();await openTrip(page,trip);expect(await kept(page)).toBeNull();await front(page);await page.waitForTimeout(300);expect(sent).toHaveLength(2);
  }finally{await context.close();}
@@ -93,7 +93,7 @@ test('P06 after a no nobody is asked again, here or on another device, and nothi
  expect(sent).toEqual([]);expect(await kept(page)).toBeNull();
  // Changed on the account page.
  await page.goto('/account');const part=setting(page);await expect(part.getByRole('button',{name:'No, thanks'})).toHaveAttribute('aria-pressed','true');await sound(page,'.statistics-setting');await part.scrollIntoViewIfNeeded();await shot(page,info,'setting');
- await part.getByRole('button',{name:'Yes, gladly'}).click();await expect(part).toContainText('It is counted how you use the app.');await openTrip(page,trip);await expect.poll(async()=>(await kept(page))?.now.pages).toEqual({today:1});
+ await part.getByRole('button',{name:'Yes, gladly'}).click();await expect(part).toContainText('The app counts how you use it.');await openTrip(page,trip);await expect.poll(async()=>(await kept(page))?.now.pages).toEqual({today:1});
  // Signing out deletes it.
  await page.goto('/account');await page.getByRole('main').getByRole('button',{name:'Sign out'}).click();await expect(page.getByLabel('Email address')).toBeVisible();expect(await kept(page)).toBeNull();expect(sent).toEqual([]);
 });
@@ -126,9 +126,9 @@ const seen=(width:number,height:number,ratio:WindowCount['ratio'],device:WindowC
 const CRASHES=[row(1,{count:14}),row(2,{kind:'screen',class:'Other',place:'index-AbCdEfGh.js:14:203312',firstBuild:'Ab_1-c',lastBuild:'Ab_1-c',screen:'today'}),row(3,{kind:'promise',class:'QuotaExceededError',place:null,at:[],firstBuild:null,lastBuild:null,screen:'photo',browser:'other',system:'other'})];
 const USED:StatisticsList={counts:{
  page:PAGES.slice(0,13).map((name,i)=>({name,count:Math.round(1280/(i+1)**2)})),function:FUNCTIONS.map((name,i)=>({name,count:60-i})),start:[{name:'under2s',count:38},{name:'under1s',count:21},{name:'longer',count:2}],
- browser:[{name:'safari',count:41},{name:'chrome',count:12},{name:'other',count:1}],system:[{name:'ios',count:44},{name:'windows',count:10}],language:[{name:'de',count:50},{name:'en',count:4}],installed:[{name:'app',count:37},{name:'tab',count:17}]},
+ browser:[{name:'safari',count:41},{name:'chrome',count:12},{name:'other',count:1}],system:[{name:'ios',count:44},{name:'windows',count:10}],language:[{name:'de',count:50},{name:'en',count:4}]},
  windows:[seen(390,660,3,'phone',41),seen(1370,900,1.25,'computer',12),seen(820,1180,2,'tablet',3),seen(3840,2160,1,'computer',1)],windowsTotal:4};
-const NOTHING:StatisticsList={counts:{page:[],function:[],start:[],browser:[],system:[],language:[],installed:[]},windows:[],windowsTotal:0};
+const NOTHING:StatisticsList={counts:{page:[],function:[],start:[],browser:[],system:[],language:[]},windows:[],windowsTotal:0};
 /** The overview with these answers; `null` never comes and a number is a refusal. */
 async function overview(page:Page,crashes:object|number|null,used:object|number|null){
  for(const [path,answer] of [['crashes',crashes],['statistics',used]] as const){await page.unroute(`**/api/v1/admin/${path}`);await page.route(`**/api/v1/admin/${path}`,route=>answer===null?undefined:typeof answer==='number'?route.fulfill({status:answer,json:{error:'Synthetic'}}):route.fulfill({json:answer}));}
@@ -150,7 +150,7 @@ for(const viewport of [{width:320,height:568},{width:375,height:667},{width:1366
   await expect(functions.getByRole('row')).toHaveCount(11);const all=functions.getByRole('button',{name:say('Show all 27: Functions','Alle 27 zeigen: Funktionen')});await all.focus();await page.keyboard.press('Enter');await expect(functions.getByRole('row')).toHaveCount(28);
   expect(await cells(part('Start of the app','Start der App'))).toEqual([[say('Under 1 second','Unter 1 Sekunde'),'21'],[say('1 to 2 seconds','1 bis 2 Sekunden'),'38'],[say('10 seconds or more','10 Sekunden oder mehr'),'2']]);
   expect(await cells(part('Devices','Geräte'))).toEqual([['Browser'],['Safari','41'],['Chrome','12'],[say('Another one','Unbekannt'),'1'],['System'],[say('iPhone or iPad','iPhone oder iPad'),'44'],['Windows','10'],
-   [say('Language of the app','Sprache der App')],[say('German','Deutsch'),'50'],[say('English','Englisch'),'4'],[say('Opened as','Geöffnet als')],[say('An app on the home screen','App auf dem Startbildschirm'),'37'],[say('A page in the browser','Seite im Browser'),'17']]);
+   [say('Language of the app','Sprache der App')],[say('German','Deutsch'),'50'],[say('English','Englisch'),'4']]);
   const windows=part('Window sizes','Fenstergrößen');await expect(windows.getByRole('row').nth(1)).toContainText(say('Phone · density 3','Handy · Dichte 3'));
   expect((await cells(windows)).map(row=>row.slice(1))).toEqual([['41',say('Yes','Ja')],['12',say('Yes','Ja')],['3',say('Yes','Ja')],['1',say('No','Nein')]]);
   await expect(used).toContainText(say('With few people, a size or a time can still show who it was.','Bei wenigen Personen kann eine Größe oder eine Zeit trotzdem zeigen, wer es war.'));
@@ -231,7 +231,7 @@ test('P03 P06 a crash of each kind reaches the overview once with its line, and 
    await server.signIn(first,email,'Robin');for(const invite of await(await first.request.get('/api/v1/invites')).json())await first.request.post(`/api/v1/invites/${invite.id}/accept`);
    const before=await used();await visit(first);await shop(first,'Synthetic salt');await visit(first);await pass(first);expect(sent,'before the answer').toEqual([[],[]]);
    // Also a report that somebody makes by hand.
-   expect((await first.request.post(`${server.origin}${DAY}`,{data:{pages:{today:1},functions:{},starts:{},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'en',installed:false}})).status()).toBe(403);
+   expect((await first.request.post(`${server.origin}${DAY}`,{data:{pages:{today:1},functions:{},starts:{},width:390,height:660,ratio:3,device:'phone',browser:'safari',system:'ios',language:'en'}})).status()).toBe(403);
    expect(await used(),'before the answer').toEqual(before);
    await card(first).getByRole('button',{name:answer,exact:true}).click();await expect(first.getByText('Your answer is saved.')).toBeVisible();await visit(first);await visit(first);await shop(first,'Synthetic tea');await pass(first);await pass(first);await expect.poll(used).toEqual(after[0]);
    await server.signIn(second,email,'Robin');await visit(second);await expect(card(second)).toHaveCount(0);await shop(second,'Synthetic rice');await pass(second);await expect.poll(used).toEqual(after[1]);

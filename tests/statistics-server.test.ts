@@ -7,11 +7,11 @@ import {FUNCTIONS,PAGES,START_STEPS,STATISTICS_LIMITS,type DayReport,type Statis
 import {addSession,cookie,oneTrip,other,owner,shown,start,store,type App} from './support/one-trip.js';
 
 const DAY=86_400_000,WINDOW={width:390,height:660,ratio:3,device:'phone'} as const;
-const USED:DayReport={pages:{today:4,expenses:2},functions:{expenseAdded:2},starts:{under1s:3},...WINDOW,browser:'safari',system:'ios',language:'de',installed:true};
+const USED:DayReport={pages:{today:4,expenses:2},functions:{expenseAdded:2},starts:{under1s:3},...WINDOW,browser:'safari',system:'ios',language:'de'};
 /** What the overview says after USED came in once. */
 const LISTED={page:[{name:'today',count:4},{name:'expenses',count:2}],function:[{name:'expenseAdded',count:2}],start:[{name:'under1s',count:3}],
- browser:[{name:'safari',count:1}],system:[{name:'ios',count:1}],language:[{name:'de',count:1}],installed:[{name:'app',count:1}]};
-const NOTHING={counts:{page:[],function:[],start:[],browser:[],system:[],language:[],installed:[]},windows:[],windowsTotal:0};
+ browser:[{name:'safari',count:1}],system:[{name:'ios',count:1}],language:[{name:'de',count:1}]};
+const NOTHING={counts:{page:[],function:[],start:[],browser:[],system:[],language:[]},windows:[],windowsTotal:0};
 const as=(user:{id:string},more:Record<string,string>={})=>({cookie:cookie(user),...more});
 const send=(app:App,user:{id:string}|null=other,body:object=USED,more:Record<string,string>={})=>app.inject({method:'POST',url:'/api/v1/statistics',headers:{...(user?as(user):{}),...more},payload:body});
 const answer=(app:App,user:{id:string},body:object,more:Record<string,string>={})=>app.inject({method:'PUT',url:'/api/v1/me/statistics',headers:as(user,more),payload:body});
@@ -68,19 +68,19 @@ describe('a day of use',()=>{
   for(const user of [owner,other]){await answer(app,user,{statistics:true});expect((await send(app,user)).body).toBe('');}
   expect([...counts(),...windows()]).toEqual([]);await list(app);
   const week='2026-12-21',row=(kind:string,name:string,count:number)=>({week,kind,name,count});
-  expect(counts()).toEqual([row('browser','safari',2),row('function','expenseAdded',4),row('installed','app',2),row('language','de',2),row('page','expenses',4),row('page','today',8),row('start','under1s',6),row('system','ios',2)]);
+  expect(counts()).toEqual([row('browser','safari',2),row('function','expenseAdded',4),row('language','de',2),row('page','expenses',4),row('page','today',8),row('start','under1s',6),row('system','ios',2)]);
   expect(windows()).toEqual([{week,...WINDOW,count:2}]);
-  vi.setSystemTime(Date.UTC(2026,11,28));await send(app);await send(app,other,{...USED,ratio:1.25,installed:false,language:'en',pages:{account:1,expenses:9}});
+  vi.setSystemTime(Date.UTC(2026,11,28));await send(app);await send(app,other,{...USED,ratio:1.25,language:'en',pages:{account:1,expenses:9}});
   const {counts:all,windows:sizes,windowsTotal}=await list(app);
   expect([sizes,windowsTotal]).toEqual([[{...WINDOW,days:3},{...WINDOW,ratio:1.25,days:1}],2]);
-  expect(all).toMatchObject({page:[{name:'expenses',count:15},{name:'today',count:12},{name:'account',count:1}],installed:[{name:'app',count:3},{name:'tab',count:1}],language:[{name:'de',count:3},{name:'en',count:1}]});
+  expect(all).toMatchObject({page:[{name:'expenses',count:15},{name:'today',count:12},{name:'account',count:1}],language:[{name:'de',count:3},{name:'en',count:1}]});
   expect(windows()).toMatchObject([{week,count:2},{week:'2026-12-28',ratio:1.25},{week:'2026-12-28',count:1}]);expect(counts()).toContainEqual({week:'2026-12-28',kind:'page',name:'today',count:4});
   expect(lines).toEqual([]);
  });
  it('is refused as a whole outside the limits and lists, and a count cannot be made up beyond the limit',async()=>{
   const app=await start(),people=[other];store.setStatistics(other.id,true);let sent=0;
   const refused:[object|string,number][]=[
-   ...[{width:190},{height:8010},{width:393},{ratio:2.6},{device:'other'},{browser:'Zebrafish'},{system:'plan9'},{language:'fr'},{installed:'yes'},{account:other.id},{day:'2026-12-25'},{trip:'t'},
+   ...[{width:190},{height:8010},{width:393},{ratio:2.6},{device:'other'},{browser:'Zebrafish'},{system:'plan9'},{language:'fr'},{installed:true},{account:other.id},{day:'2026-12-25'},{trip:'t'},
     {pages:{signIn:1}},{pages:{reports:1}},{pages:{other:1}},{pages:{Zebrafish:1}},{pages:['today']},{functions:{wiseLinkAdded:1}},{functions:{other:1}},{starts:{'0.8':1}},{functions:{constructor:1}},
     {pages:{today:STATISTICS_LIMITS.perEntry+1}},{pages:{today:0}},{pages:{today:-1}},{pages:{today:1.5}},{pages:{today:'4'}},{pages:{},functions:{},starts:{}}].map((more):[object,number]=>[{...USED,...more},400]),
    ...Object.keys(USED).map((field):[object,number]=>[{...USED,[field]:undefined},400]),
@@ -120,7 +120,7 @@ describe('a day of use',()=>{
   }
   expect([sent,refused]).toEqual([330,33]);const full=await list(app);expect(full.windowsTotal).toBe(STATISTICS_LIMITS.windowsPerWeek);expect(full.windows).toHaveLength(200);
   // The other counts of a day go on, also when its window has no room.
-  expect(full.counts.browser).toEqual([{name:'safari',count:330}]);expect(counts()).toHaveLength(8);
+  expect(full.counts.browser).toEqual([{name:'safari',count:330}]);expect(counts()).toHaveLength(7);
   await answer(app,other,{statistics:true});await send(app,other,{...USED,width:200});await send(app,other,{...USED,width:7000});
   const {windows:sizes,windowsTotal}=await list(app);expect(windowsTotal).toBe(STATISTICS_LIMITS.windowsPerWeek);expect(sizes[0]).toMatchObject({width:200,days:2});
  });

@@ -53,6 +53,7 @@ export function StatisticsCard({user,offline,onAnswer}:{user:User|null|undefined
 export function StatisticsSetting({user,onAnswer}:{user:User;onAnswer:AnswerStatistics}){
  const id=useId(),{statistics}=user;
  return <section className="card statistics-setting" aria-labelledby={id}><h2 id={id}>{t.setting}</h2><p id={`${id}-q`}>{t.question}</p>
+  <p className="helper">{t.what}</p><p className="helper">{t.who}</p>
   <Answers now={statistics} labelledBy={`${id}-q`} onAnswer={onAnswer}/>
-  <p role="status">{t.now[statistics===undefined?'open':statistics?'yes':'no']}</p><p className="helper">{t.what}</p><p className="helper">{t.who}</p></section>;
+  <p role="status">{t.now[statistics===undefined?'open':statistics?'yes':'no']}</p></section>;
 }
