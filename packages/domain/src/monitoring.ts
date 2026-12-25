@@ -13,7 +13,7 @@ export const CRASH_LIMITS={
  /** Different crashes for each page load. */
  perLoad:5,
  /** Rows in the table, and new ones a day for the whole installation. */
- rows:500,newPerDay:100,days:90,
+ rows:500,newPerDay:100,unknownPerDay:50,days:90,
 } as const;
 export const CRASH_KINDS=['screen','error','promise'] as const;
 export type CrashKind=typeof CRASH_KINDS[number];

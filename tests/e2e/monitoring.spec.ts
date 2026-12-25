@@ -152,8 +152,8 @@ test('P03 P06 a crash of each kind reaches the overview once with its line, and 
   expect(crashes.map(({kind,class:name,count,screen})=>[kind,name,count,screen]).sort()).toEqual([['error','RangeError',2,'other'],['promise','TypeError',2,'trips'],['screen','TypeError',2,'trips']]);
   expect(source(of('error').place)).toContain('document.documentElement.lang=');expect(source(of('promise').place)).toContain('from?.focus(');expect(source(of('screen').place)).toContain('trip.start');
   const db=new DatabaseSync(server.database);try{expect(JSON.stringify(db.prepare('SELECT * FROM client_crashes').all())).not.toMatch(/Synthetic|1234|organizer|Ana/);}finally{db.close();}
-  const lines=server.log().split('\n').filter(line=>line.includes('client_crash')).map(line=>JSON.parse(line));expect(lines).toHaveLength(6);expect(server.log()).not.toMatch(/Synthetic private|1234\.56/);
-  expect(new Set(lines.map(line=>Object.keys(line).join()))).toEqual(new Set(['level,time,pid,hostname,event,kind,class,screen,build,msg']));
+  const lines=server.log().split('\n').filter(line=>line.includes('client_crash')).map(line=>JSON.parse(line));expect(lines.reduce((sum,line)=>sum+line.count,0)).toBe(6);expect(server.log()).not.toMatch(/Synthetic private|1234\.56/);
+  expect(new Set(lines.map(line=>Object.keys(line).join()))).toEqual(new Set(['level,time,pid,hostname,event,kind,class,screen,build,count,msg']));
   // As the administrator sees them. One that is deleted is gone, also after loading again.
   await admin.goto('/account/reports');const part=admin.getByRole('region',{name:'Crashes'}),row=(crash:Crash)=>part.getByRole('listitem').filter({hasText:crash.place!});
   for(const crash of crashes){await expect(row(crash)).toHaveCount(1);await expect(row(crash)).toContainText('2 times');}

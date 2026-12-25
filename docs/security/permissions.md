@@ -8,7 +8,7 @@
 | Trip member | Read the trip and its attachments, subject to family visibility rules, and perform permitted shared edits. Ownership rules apply to sensitive mutations. |
 | Trip organizer | Manage trip settings, people, families, invitations and existing grants, and perform permitted organizer overrides. |
 | Installation administrator | Manage signup and sign-in recovery, create trips, read, finish and delete feedback, read and delete crashes, and read the counted screen sizes. Trip data is still scoped by membership. |
-| Personal access token | Call eligible REST and MCP operations as its account. Manage tokens through a browser session. Links to Wise transactions, feedback, crashes and screen sizes are out of reach. |
+| Personal access token | Call eligible REST and MCP operations as its account. Manage tokens through a browser session. Links to Wise transactions, feedback, crashes and counted screen sizes are out of reach. `GET /me` tells it whether its account agreed to the count. |
 
 Any current member, including a viewer and on an archived trip, can keep private links between expenses and their own Wise transactions. Only the person who made a link can see or remove it. Organizers and administrators have no access through the app.
 

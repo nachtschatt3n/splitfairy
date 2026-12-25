@@ -20,7 +20,7 @@ Each line is one JSON object. Match the `event` field exactly. The names are sta
 | `receipt_failed` | 40 | `count` | Reading failed for `count` more receipts since the last check, one minute earlier. |
 | `mail_failed` | 40 | `reason` | One email was not accepted by the SMTP server. Count the lines. |
 | `request_failed` | 50 | `id`, `method`, `route`, `status`, `ms` | The API answered with 500 or more. See [below](#from-a-report-to-its-log-line). |
-| `client_crash` | 40 | `kind`, `class`, `screen`, `build` | The app of somebody failed. See [below](#from-a-crash-to-its-line). An older app that is still open writes `error` with the class instead of the four fields. |
+| `client_crash` | 40 | `kind`, `class`, `screen`, `build`, `count` | The app of somebody failed. See [below](#from-a-crash-to-its-line). An older app that is still open writes `error` with the class instead of the five fields. |
 | `storage_low` | 50 | none | A photo, receipt, document or the picture of a report was refused for lack of space. One line for each refusal. |
 | `monitoring_failed` | 50 | `reason` | The check behind `backup_overdue` and `receipt_failed` failed. Written once until it works again. |
 
@@ -48,12 +48,12 @@ When there are new reports, the hourly check sends the administrator one mail an
 
 ## From a crash to its line
 
-The app reports its own failures, see [privacy](../security/privacy.md#crash-reports) for what they say. The server writes one `client_crash` line for each report at once. `kind` is `screen` for the crash screen, `error` or `promise`. The line has no request ID, and it does not say where in the code it was.
+The app reports its own failures, see [privacy](../security/privacy.md#crash-reports) for what they say. Within five minutes the server writes a `client_crash` line. Equal ones share a line, and `count` says how many there were. `kind` is `screen` for the crash screen, `error` or `promise`. The line has no request ID, and it does not say where in the code it was.
 
 That is in the app: **Crashes** at `/account/reports` groups equal ones and shows the line in the source, how often, when and in which builds. The names of the builds are those on the account page under "App version". Look at the source of the release that has this build. A crash of another build than the running one keeps the position in the shipped file.
 
-- **Anyone can send an invented crash**, also without an account. Send a notice at most, at a low rate, and never page for a single line. 30 reports in 15 minutes are taken from one address, and 100 new crashes a day for the whole installation. A new one above that is only logged. When the 500 places are taken, crashes that are not from the running build go first.
-- **Not reported:** a tab that the phone closed, an error without a position in the files of the app, a bundle that the browser cannot read, a report that could not be sent, and a failure in the code for the links to Wise, unless the crash screen appeared.
-- **The overview is written later than the log.** Crashes and [screen sizes](analytics.md#screen-sizes) are collected in memory and stored every five minutes, when the server stops and when the administrator opens the overview, but not during the daily backup. If the server is killed, what was collected is lost.
+- **Anyone can send an invented crash**, also without an account. Send a notice at most, at a low rate, and never page for a single line. 30 reports in 15 minutes are taken from one address, and 100 new crashes a day for the whole installation, of which at most 50 without a known line in the source of the running build. A new one above that is only logged. When the 500 places are taken, crashes that are not from the running build go first.
+- **Not reported:** a tab that the phone closed, an error without a position in the files of the app, a bundle that the browser cannot read, a report that could not be sent, and a failure in the code for the links to Wise, unless the crash screen appeared. Such a failure is not logged either.
+- **Nothing is written at once.** Crashes and [screen sizes](analytics.md#screen-sizes) are collected in memory and stored every five minutes, when the server stops and when the administrator opens the overview, but not during the daily backup. The log lines come at the same moments, also during the backup. If the server is killed, what was collected is lost.
 - `crash reports and screen sizes not written, trying again` repeats while the database cannot be written. Nothing is lost meanwhile.
 - `source map not usable` means that the maps in `dist/maps` are missing or broken. Crashes then keep their raw position. The image build checks that the maps are there and that none is public.

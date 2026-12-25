@@ -1,7 +1,9 @@
 import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
+import {once} from 'node:events';
 import {mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {mkdir,mkdtemp,readdir,realpath,rm,symlink} from 'node:fs/promises';
+import {connect,type AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -64,11 +66,12 @@ describe('a report',()=>{
   expect(Math.abs(Date.parse(error.lastAt)-Date.now())).toBeLessThan(60_000);
   await send(app);expect((await list(app)).crashes.find(x=>x.kind==='error')).toMatchObject({id:error.id,count:3,firstAt:error.firstAt,screen:'today'});
  });
- it('writes one line at once, and neither the line nor the database has a word of it that is not on a list',async()=>{
+ it('writes one line for equal ones, and neither the line nor the database has a word of it that is not on a list',async()=>{
   const app=await run({logLevel:'trace'}),lines=listen(app);
   await send(app,crash({class:MARK,screen:MARK,browser:MARK,system:MARK,at:[MARK,at(2)]}),'192.0.2.7',{'user-agent':MARK,referer:`https://example.invalid/${MARK}`,cookie:cookie(owner)});
-  expect(lines).toEqual([{level:40,time:expect.any(Number),pid:expect.any(Number),hostname:expect.any(String),event:'client_crash',kind:'error',class:'Other',screen:'other',build:BUILD,msg:'crash reported'}]);
-  await list(app);const stored=JSON.stringify(store.db.prepare('SELECT * FROM client_crashes').all());
+  await send(app,crash({class:MARK,screen:MARK}));expect(lines).toEqual([]);await list(app);
+  expect(lines).toEqual([{level:40,time:expect.any(Number),pid:expect.any(Number),hostname:expect.any(String),event:'client_crash',kind:'error',class:'Other',screen:'other',build:BUILD,count:2,msg:'crash reported'}]);
+  const stored=JSON.stringify(store.db.prepare('SELECT * FROM client_crashes').all());
   expect(stored).not.toMatch(/Zebrafish|1234\.56|alice|192\.0\.2|owner/);expect(lines).toHaveLength(1);
  });
  it('is refused with another field, kind or shape, from another site, and above 1 KB',async()=>{
@@ -95,7 +98,7 @@ describe('a report',()=>{
 describe('the place',()=>{
  it('is taken only from files of the running build, and stays raw for another build',async()=>{
   const app=await run({logLevel:'trace'}),lines=listen(app);
-  await send(app,crash({at:[at(1,1,'invented-Ab.js')]}));expect(lines).toEqual([]);
+  await send(app,crash({at:[at(1,1,'invented-Ab.js')]}));await list(app);expect(lines).toEqual([]);
   await send(app,crash({kind:'screen',at:[at(1,1,'invented-Ab.js')]}));await send(app,crash({at:[at(1,1,'invented-Ab.js'),at(2)]}));
   await send(app,crash({build:'Older',at:[at(3,9,'index-Older.js')]}));await send(app,crash({build:null,at:[at(2)]}));
   const {crashes}=await list(app);
@@ -111,6 +114,8 @@ describe('the place',()=>{
   const app=await run({logLevel:'trace'}),lines=listen(app);
   await send(app,crash({at:[at(3)]}));await send(app,crash({at:[at(3,4),at(2)]}));await send(app,crash({kind:'screen',at:[at(3)]}));
   const {crashes}=await list(app);expect(crashes.map(x=>[x.kind,x.place,x.at]).sort()).toEqual([['error','apps/web/src/today.tsx:10',[at(2)]],['screen',null,[]]]);
+  // The first has no line in the log either. Beside the overview, it would tell what kind of code failed.
+  expect(lines.map(line=>line.kind).sort()).toEqual(['error','screen']);
   expect(JSON.stringify([lines,store.db.prepare('SELECT * FROM client_crashes').all()])).not.toMatch(/wise|:3:/i);
  });
  it.each<[string,unknown]>([['is broken','{'],['is empty',{}],['has broken mappings',{...MAP,mappings:7}],['has a strange path',{...MAP,sources:['<b>',null,{}]}],['is missing',null]])('stays raw when the map %s',async(_label,map)=>{
@@ -136,23 +141,28 @@ describe('the place',()=>{
 });
 
 describe('invented reports',()=>{
- it('add no more than a hundred rows a day, also after some were deleted and in several goes, and known ones go on counting',async()=>{
+ it('add no more than fifty rows a day, also after some were deleted and in several goes, and known ones go on counting',async()=>{
   vi.useFakeTimers({toFake:['Date'],now:Date.UTC(2026,11,25,12)});
   const app=await run();await send(app);await list(app);
   for(let round=0;round<3;round++){
    for(let i=0;i<60;i++)await send(app,crash({build:`B${round}`,at:[at(i+1,round+1,'index-x.js')]}));
-   const {total,crashes}=await list(app);expect(total).toBeLessThanOrEqual(100);
+   const {total,crashes}=await list(app);expect(total).toBeLessThanOrEqual(51);
    if(round===0)for(const {id} of crashes.filter(x=>x.lastBuild==='B0').slice(0,20))expect((await remove(app,id)).statusCode).toBe(200);
   }
-  expect(count()).toBe(80);await send(app);expect((await list(app)).crashes.find(x=>x.lastBuild===BUILD)!.count).toBe(2);
+  expect(count()).toBe(31);await send(app);expect((await list(app)).crashes.find(x=>x.lastBuild===BUILD)!.count).toBe(2);
   // After a restart the rows that are left are counted.
-  const again=await run();for(let i=0;i<50;i++)await send(again,crash({build:'C',at:[at(i+1,1,'index-c.js')]}));expect((await list(again)).total).toBe(100);
+  const again=await run();for(let i=0;i<50;i++)await send(again,crash({build:'C',at:[at(i+1,1,'index-c.js')]}));expect((await list(again)).total).toBe(51);
   vi.setSystemTime(Date.UTC(2026,11,26,0,1));
-  await send(app,crash({kind:'promise'}));expect((await list(app)).total).toBe(101);
+  await send(app,crash({kind:'promise'}));expect((await list(app)).total).toBe(52);
  });
- it('do not keep a crash of the running build out when they arrive with it',async()=>{
+ it.each(['with','before'])('do not keep a crash of the running build out when they arrive %s it',async when=>{
   const app=await run();for(let i=0;i<CRASH_LIMITS.rows+20;i++)await send(app,crash({build:'B',at:[at(i+1,1,'index-x.js')]}));
-  await send(app);const {total,crashes}=await list(app);expect(total).toBe(100);expect(crashes.some(x=>x.place==='apps/web/src/today.tsx:10')).toBe(true);
+  if(when==='before')await list(app);
+  await send(app);const {total,crashes}=await list(app);expect(total).toBe(51);expect(crashes.some(x=>x.place==='apps/web/src/today.tsx:10')).toBe(true);
+ });
+ it('are not known because they name the running build, when the source has no such line',async()=>{
+  const app=await run();for(let i=0;i<60;i++)await send(app,crash({at:[at(900+i)]}));
+  await list(app);await send(app);const {total,crashes}=await list(app);expect(total).toBe(51);expect(crashes.some(x=>x.place==='apps/web/src/today.tsx:10')).toBe(true);
  });
  it('take the place of others like them, first of those seen once, but never of a known one',async()=>{
   const app=await run(),unknown={known:0,build:'B'};
@@ -169,8 +179,8 @@ describe('invented reports',()=>{
   await send(app,crash({kind:'promise'}));await list(app);expect(count()).toBe(CRASH_LIMITS.rows);expect(store.db.prepare("SELECT count(*) n FROM client_crashes WHERE kind='promise'").get()).toEqual({n:0});
  });
  it('cannot make a known crash look like one of another build',async()=>{
-  rmSync(join(dist,'maps'),{recursive:true});const app=await run();await send(app);await list(app);
-  await send(app,crash({build:'Forged'}));expect((await list(app)).crashes).toMatchObject([{count:2,lastBuild:BUILD}]);
+  const app=await run();await send(app);await list(app);await send(app,crash({build:'Forged'}));
+  const {crashes}=await list(app);expect(crashes.map(x=>[x.place,x.count,x.lastBuild]).sort()).toEqual([['apps/web/src/today.tsx:10',1,BUILD],[at(2),1,'Forged']]);
  });
 });
 
@@ -309,4 +319,10 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} on a database 
    for(const folder of ['from-ours','from-theirs']){const copy=new DatabaseSync(join(work,folder,databaseName));try{expect(tables(copy)).toEqual(tables(server.db));}finally{copy.close();}}
   }finally{await server.close();}
  });
+});
+it('is stored when the server stops, also while somebody keeps an unused connection open',async()=>{
+ const app=await run();await app.listen({port:0,host:'127.0.0.1'});
+ const unused=connect((app.server.address() as AddressInfo).port,'127.0.0.1');await once(unused,'connect');
+ await send(app);let stopped=false;const stop=app.close().then(()=>{stopped=true;});
+ try{await vi.waitFor(()=>expect(count()).toBe(1));expect(stopped).toBe(false);}finally{unused.destroy();await stop;}
 });

@@ -15,9 +15,10 @@ const today=(now:number)=>Math.floor(now/DAY);
 /** The Monday in UTC. The first day of the epoch was a Thursday. */
 export const weekOf=(now:number)=>new Date((today(now)-(today(now)+3)%7)*DAY).toISOString().slice(0,10);
 
-/** `known`: from the running build, with a position in a file of ours. That is no proof, but the best there is. */
+/** `known`: from the running build, and its first position leads to a line of the source. That is no proof, but the best there is. */
 type Seen={report:CrashInput;known:boolean;count:number;first:number;last:number};
 type Placed=Seen&{place:string};
+type Made={all:number;unknown:number};
 type Size=SizeInput&{week:string;count:number};
 const keyOf=(...parts:unknown[])=>JSON.stringify(parts);
 function collect<T extends Seen>(into:Map<string,T>,key:string,more:T){
@@ -25,26 +26,27 @@ function collect<T extends Seen>(into:Map<string,T>,key:string,more:T){
  into.set(key,had?{...more,known:had.known||more.known,count:had.count+more.count,first:Math.min(had.first,more.first),last:Math.max(had.last,more.last)}:more);
 }
 
-/** Writes everything in one step, or nothing. `made` is how many crashes were new today; the answer is the same after this. */
-function write({db}:Store,crashes:Iterable<Placed>,sizes:Iterable<Size>,build:string|null,made:number,now=Date.now()){
+/** Writes everything in one step, or nothing. `before` is how many crashes were new today; the answer is the same after this. */
+function write({db}:Store,crashes:Iterable<Placed>,sizes:Iterable<Size>,build:string|null,before:Made,now=Date.now()):Made{
  const count=(sql:string,...values:(string|number)[])=>(db.prepare(sql).get(...values) as {n:number}).n;
  db.exec('BEGIN IMMEDIATE');
  try{
   db.prepare('DELETE FROM client_crashes WHERE last<?').run(now-CRASH_LIMITS.days*DAY);
   db.prepare('DELETE FROM screen_counts WHERE week<?').run(new Date(now-SIZE_LIMITS.days*DAY).toISOString().slice(0,10));
   // After a restart the table is all that is left to count.
-  made=Math.max(made,count('SELECT count(*) n FROM client_crashes WHERE first>=?',today(now)*DAY));
+  const made={all:Math.max(before.all,count('SELECT count(*) n FROM client_crashes WHERE first>=?',today(now)*DAY)),
+   unknown:Math.max(before.unknown,count('SELECT count(*) n FROM client_crashes WHERE known=0 AND first>=?',today(now)*DAY))};
   // A crash that may be invented takes no place that one of ours needs.
   for(const {report,known,count:times,first,last,place} of [...crashes].sort((a,b)=>Number(b.known)-Number(a.known))){
    const about=[JSON.stringify(report.at),report.screen,report.browser,report.system],flag=Number(known);
    if(db.prepare(`UPDATE client_crashes SET count=count+?,last=max(last,?),last_build=CASE WHEN known>? THEN last_build ELSE ? END,known=max(known,?),positions=?,screen=?,browser=?,system=? WHERE kind=? AND class=? AND place=?`)
     .run(times,last,flag,report.build,flag,...about,report.kind,report.class,place).changes)continue;
-   if(made>=CRASH_LIMITS.newPerDay)continue;
+   if(made.all>=CRASH_LIMITS.newPerDay||!known&&made.unknown>=CRASH_LIMITS.unknownPerDay)continue;
    if(count('SELECT count(*) n FROM client_crashes')>=CRASH_LIMITS.rows&&!db.prepare(`DELETE FROM client_crashes WHERE id=(SELECT id FROM client_crashes WHERE known=0 OR (? AND last_build IS NOT ?)
      ORDER BY known,count>1,last LIMIT 1)`).run(flag,build).changes)continue;
    db.prepare(`INSERT INTO client_crashes(id,kind,class,place,known,count,first,last,first_build,last_build,positions,screen,browser,system) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(randomUUID(),report.kind,report.class,place,flag,times,first,last,report.build,report.build,...about);
-   made++;
+   made.all++;if(!known)made.unknown++;
   }
   for(const {week,width,height,ratio,device,count:times} of sizes){
    const size=[week,width,height,ratio,device];
@@ -69,7 +71,7 @@ function listSizes({db}:Store):SizeList{
 
 export function registerMonitoring(app:FastifyInstance,{store,sessionUser,shipped,backup,timer}:{store:Store;/** Throws for anyone without a browser session. */sessionUser:(request:FastifyRequest)=>User;shipped:ShippedApp;
  /** The backup that is running, if any. */backup?:()=>Promise<unknown>|undefined;/** Off in tests. */timer:boolean}){
- let waiting=new Map<string,Seen>(),sizes=new Map<string,Size>(),made={day:0,count:0},cleaned=0;
+ let waiting=new Map<string,Seen>(),sizes=new Map<string,Size>(),made={day:0,all:0,unknown:0},cleaned=0;
  const placed=new Map<string,Placed>();
  // One after the other: what is being looked up must not be missed by whoever deletes it.
  let last:Promise<unknown>=Promise.resolve();
@@ -84,8 +86,11 @@ export function registerMonitoring(app:FastifyInstance,{store,sessionUser,shippe
    if(known){
     const at=report.at.filter(position=>lines.get(position)!==null);
     if(!at.length&&report.kind!=='screen')continue;
-    report={...report,at};known=at.length>0;place=known?lines.get(at[0])??at[0]:'';
+    report={...report,at};place=at.length?lines.get(at[0])??at[0]:'';known=at.length>0&&place!==at[0];
    }
+   // Only now is it known what the line may say. One for each crash, however often it came, so nobody can flood the log.
+   // app.log, not request.log: the line must not carry an ID of the request.
+   app.log.warn({event:'client_crash',kind:report.kind,class:report.class,screen:report.screen,build:report.build,count:entry.count},'crash reported');
    collect(placed,keyOf(report.kind,report.class,place),{...entry,report,known,place});
   }
  }
@@ -96,19 +101,18 @@ export function registerMonitoring(app:FastifyInstance,{store,sessionUser,shippe
   const now=Date.now();
   if(!placed.size&&!sizes.size&&(closing||now-cleaned<HOUR))return;
   try{
-   made={day:today(now),count:write(store,placed.values(),sizes.values(),shipped.build,made.day===today(now)?made.count:0,now)};
+   made={day:today(now),...write(store,placed.values(),sizes.values(),shipped.build,made.day===today(now)?made:{all:0,unknown:0},now)};
    placed.clear();sizes=new Map();cleaned=now;
   }catch{app.log.warn('crash reports and screen sizes not written, trying again');}
  });
  void flush();
  if(timer){const every=setInterval(()=>void flush(),WRITE_MS);every.unref();app.addHook('onClose',async()=>clearInterval(every));}
- app.addHook('onClose',()=>flush(true));
+ // First before the server waits for open connections, which may take longer than it is given, and then for what still came in.
+ app.addHook('preClose',()=>flush(true));app.addHook('onClose',()=>flush(true));
 
  function take(report:CrashInput){
   const ours=shipped.build!==null&&report.build===shipped.build;
   if(ours){report={...report,at:report.at.filter(shipped.has)};if(!report.at.length&&report.kind!=='screen')return;}
-  // app.log, not request.log: the line must not carry an ID of the request.
-  app.log.warn({event:'client_crash',kind:report.kind,class:report.class,screen:report.screen,build:report.build},'crash reported');
   const known=ours&&report.at.length>0,key=keyOf(known,report.kind,report.class,report.at[0]),now=Date.now();
   // Invented ones cannot fill the room of the others.
   const full=[...waiting.values(),...placed.values()].filter(entry=>entry.known===known).length>=CRASH_LIMITS.rows;

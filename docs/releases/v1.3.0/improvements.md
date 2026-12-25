@@ -5,7 +5,7 @@ The coordinator owns these. Record defects and automate a regression for each re
 Limits accepted with the plan:
 
 - With few people, a size or a time can show who it was.
-- Anyone can send an invented crash.
+- Anyone can send an invented crash. With real positions of the running build, somebody can fill the table within five days, and then new crashes are only logged. The administrator deletes one at a time.
 - A crash that cannot be sent is dropped.
 - A normal stop writes what was collected. A server that is killed loses the counts of the last few minutes, or everything since a running backup began.
 - Collected reports do not wait for a backup that is started by hand.

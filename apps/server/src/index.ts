@@ -85,6 +85,8 @@ async function shutdown(signal:string){
  app.log.info({signal},'shutting down');
  clearInterval(backupTimer);
  const deadline=setTimeout(()=>process.exit(1),15_000);
+ // A connection on which nothing was ever asked is not idle for Node, and would hold up the stop until the deadline.
+ setTimeout(()=>app.server.closeAllConnections(),10_000).unref();
  try{
   job?.stop();
   await Promise.all([app.close(),job?.done.catch(()=>{})]);

@@ -1,3 +1,6 @@
+import {once} from 'node:events';
+import {request as httpRequest} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {weekOf} from '../apps/server/src/monitoring.js';
 import {SIZE_LIMITS,type SizeList} from '../packages/domain/src/monitoring.js';
@@ -40,6 +43,13 @@ describe('a size',()=>{
   expect(await list(app)).toEqual({sizes:[],total:0});
   expect((await send(app,other,SIZE,{'x-splitfairy-account':other.id})).statusCode).toBe(204);
   await answer(app,other,{screens:false});await refused();expect((await list(app)).sizes).toEqual([{...SIZE,days:1}]);
+ });
+ it('is refused when the answer turns to no while it is still coming in',async()=>{
+  const app=await start();await answer(app,other,{screens:true});await app.listen({port:0,host:'127.0.0.1'});
+  const text=JSON.stringify(SIZE),sent=httpRequest({port:(app.server.address() as AddressInfo).port,host:'127.0.0.1',method:'POST',path:'/api/v1/screens',agent:false,headers:{...as(other),'content-type':'application/json','content-length':text.length}});
+  const answered=once(sent,'response');sent.write(text.slice(0,5));
+  await new Promise(done=>setTimeout(done,150));await answer(app,other,{screens:false});sent.end(text.slice(5));
+  const [reply]=await answered;reply.resume();expect(reply.statusCode).toBe(403);expect((await list(app)).total).toBe(0);
  });
  it('is stored as a number for the week, without an account or a time',async()=>{
   vi.useFakeTimers({toFake:['Date'],now:Date.UTC(2026,11,27,23,59)});
