@@ -22,7 +22,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.24.1](../releases/v0.24.1/plan.md) | H19 | Fixes from the review of the whole app: a stalled connection, unsent changes, attachments, sign-in and invitations. | `213beeba` · `sha256:7edb2126…` |
 | [v0.24.2](../releases/v0.24.2/plan.md) | H22 | Windows and tabs opened in quick succession stay open. | `7ce11e09` · `sha256:f0203ef4…` |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | The first stable release, with the application of v0.24.2. Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. | `7d2ff46c` · `sha256:e9a08c0d…` |
-| [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. |
+| [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. | `98b60a0c` · `sha256:5fcd8ba6…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
