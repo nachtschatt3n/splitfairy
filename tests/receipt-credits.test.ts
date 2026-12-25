@@ -313,6 +313,8 @@ describe('reading credits',()=>{
  it('leaves out a card payment before it checks the sums and stores them',async()=>{
   const {receipt,asked}=await read([{total:85,items:[96.3,8.7],credits:[...reward(20),{label:'Girocard',amount:85}]}]);
   expect(asked).toHaveLength(1);expect(receipt.credits?.lines).toEqual([{label:'Reward 1',amount:2000}]);
+  // The word for a tax in its name does not make a voucher one: with the full total alone, nothing would ask about it.
+  expect((await read([{total:105,items:[96.3,8.7],credits:[{label:'Gutschein (0% MwSt)',amount:20}]}])).receipt.credits?.lines).toHaveLength(1);
   expect((await read([{total:105,items:[96.3,8.7],credits:[{label:'Cash',amount:50},{label:'Card',amount:55}]}])).receipt).not.toHaveProperty('credits');
  });
  it.each([['a missing list',undefined],['null',null],['a text','none'],['an empty label',[{label:' ',amount:20}]],['no label',[{amount:20}]],['three decimals',reward(20,1.005)],['an amount as text',[{label:'Reward',amount:'20.00'}]],
@@ -369,6 +371,8 @@ describe('reading credits',()=>{
    const both=await kept({total:105,items:[105,8.7],credits:[next,...reward(3)]},{total:105,items,credits:[next]});
    expect(both.first).toBe(true);expect(both.receipt.credits?.lines).toHaveLength(2);
    expect(JSON.parse(both.asked[1].messages[1].content)).not.toHaveProperty('proven');
+   // One voucher that is proven does not excuse another with the same name.
+   expect((await kept({total:105,items:[105,8.7],credits:[next,{...next,amount:20}]},{total:105,items,credits:[next]})).first).toBe(true);
   });
   it('is skipped when the items alone make the total and a credit was found',async()=>{
    const {receipt,asked}=await read([{total:105,items:[96.3,8.7],credits:reward(20)}]);

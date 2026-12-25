@@ -1,6 +1,7 @@
 /** Lines the model lists although the prompt says to leave them out. A prompt is a request; these are rules. Each one
- *  needs a label that says so in full, or the sums of the receipt as proof. A dropped line that was a credit after all
- *  leaves a difference, and the review asks about that. Amounts are in cents, credits positive. */
+ *  needs a label that says so in full, and all but the first also the sums of the receipt. The sums alone prove little:
+ *  if only the full total is printed, the items make it up without any credit, and nobody would be asked about one that
+ *  was dropped. So one word that is not known keeps the line. Amounts are in cents, credits positive. */
 type Line={label:string;amount:number};
 const plain=(label:string)=>label.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
 const words=(label:string)=>plain(label).match(/\p{L}+/gu)??[];
@@ -22,17 +23,24 @@ const NEXT=/\b(?:next (?:purchase|order|visit|shop|time|stay|meal)|nachste[nrs]?
 
 /** The names of a tax that shops print although the prices contain it. A plain "Tax" is not one: in the US it is added. */
 const TAX=list('vat gst hst mwst ust mehrwertsteuer umsatzsteuer ptu moms mva dph tva iva btw');
-const isTax=(label:string)=>words(label).some(word=>TAX.has(word));
+const AROUND=list(`included inclusive incl including inkl inklusive enthalten enthaltene inbegriffen davon darin dont compris comprise inclus incluse
+ incluido incluida incluidos incluso inclusa inclusief waarvan heraf herav hvorav varav inkluderet inkludert w tym z toho v cene of which in the
+ tax taxes total sum summe rate a b c d e eur usd gbp chf cad aud sek nok dkk pln czk kr`);
+/** Only a tax: "GST included", "dont TVA 5,5%". Not "Gutschein (0% MwSt)" and not "Café (TVA 10%)". */
+const isTax=(label:string)=>{const all=words(label);return all.some(word=>TAX.has(word))&&all.every(word=>TAX.has(word)||AROUND.has(word));};
+/** A voucher with "next purchase" in its name that says it was redeemed on this receipt. */
+const REDEEMED=/\b(?:redeemed|applied|eingelost|verrechnet|utilisee?|canjead[oa]|riscattat[oa]|ingewisseld|indl[oø]st|innl[oø]st|inlost)\b/;
 
-/** `proven`: the credits left out because the receipt adds up without them, not for their label alone. */
+/** `proven`: the credits left out because the receipt adds up without them, not for their label alone. A voucher that
+ *  was redeemed, but named like one for the next purchase, is lost here if only the full total is printed. */
 export function withoutStrayLines(items:Line[],credits:Line[],total:number){
- let kept=credits.filter(c=>!isPaymentOrTotal(c.label)),proven:string[]=[];
+ let kept=credits.filter(c=>!isPaymentOrTotal(c.label)),proven:Line[]=[];
  // A voucher for the next purchase says so, and included tax is not a credit either. They stay if the receipt does not
  // add up without them, or if they were handed over like money.
- const stray=(c:Line)=>NEXT.test(plain(c.label))||isTax(c.label),rest=kept.filter(c=>!stray(c)),adds=(rows:Line[])=>sum(items)-sum(rows)===total;
- if((adds(rest)||adds([]))&&sum(credits)!==total){proven=kept.filter(stray).map(c=>c.label);kept=rest;}
- // Tax that is in the prices already: without exactly these lines, the receipt adds up.
+ const stray=(c:Line)=>{const label=plain(c.label);return NEXT.test(label)&&!REDEEMED.test(label)||isTax(label);},rest=kept.filter(c=>!stray(c)),adds=(rows:Line[])=>sum(items)-sum(rows)===total;
+ if((adds(rest)||adds([]))&&sum(credits)!==total){proven=kept.filter(stray);kept=rest;}
+ // Tax that is in the prices already: the receipt does not add up, and without exactly these lines it does.
  const goods=items.filter(i=>!isTax(i.label)),taxes=sum(items)-sum(goods),over=sum(items)-total;
- const included=taxes>0&&(over-sum(kept)===taxes||kept.length>0&&over===taxes);
+ const included=taxes>0&&!adds(kept)&&(over-sum(kept)===taxes||kept.length>0&&over===taxes);
  return {items:included?goods:items,credits:kept,proven};
 }

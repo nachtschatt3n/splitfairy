@@ -31,6 +31,10 @@ describe('a voucher for the next purchase',()=>{
   expect(strip(goods,[[label,500],['Card',1845]],2345).credits).toEqual([label]);
   expect(strip(goods,[[label,500]],2300).credits).toEqual([label]);
   expect(strip(goods,[['NEXT Gift Card',500]],2345).credits).toEqual(['NEXT Gift Card']);
+  for(const redeemed of ['Next Purchase Coupon redeemed','Gutschein nächster Einkauf eingelöst'])expect(strip(goods,[[redeemed,500]],2345).credits,redeemed).toEqual([redeemed]);
+ });
+ it('does not take a real credit with it when only the full total is printed',()=>{
+  for(const label of ['Voucher next visit','Rabat næste køb','Kupong neste kjøp','Rabatt nästa köp'])expect(strip(goods,[['Reward',345],[label,500]],2345).credits,label).toEqual(['Reward']);
  });
 });
 
@@ -52,6 +56,16 @@ describe('tax that the prices include',()=>{
   // "Tax" alone is added in the US: a difference of the same size may be a credit, so the review asks.
   expect(strip([['Coffee',1000],['Sales Tax',150]],[],1000).items).toHaveLength(2);
   expect(strip([['Coffee',1000],['Ivar beer',150]],[],1000).items).toHaveLength(2);
+ });
+ it('does not take a credit or a purchase with it that only mentions a tax',()=>{
+  for(const label of ['Gutschein (0% MwSt)','Gutschein inkl. MwSt','Gift Card (VAT exempt)','Buono regalo IVA esclusa','Carte cadeau (hors TVA)'])expect(strip([['Kite',5000]],[[label,500]],5000).credits,label).toEqual([label]);
+  // The free coffee was missed. The difference has to stay, so that the review asks.
+  expect(strip([['Café (TVA 10%)',300],['Tarte',800]],[],800).items).toHaveLength(2);
+  expect(strip([['Shirt incl. VAT',2000]],[],0).items).toHaveLength(1);
+ });
+ it('stays when the receipt adds up with it',()=>{
+  expect(strip([['Kite',5000],['GST 10%',500]],[['Reward',500]],5000)).toEqual({items:['Kite','GST 10%'],credits:['Reward']});
+  expect(strip([['Café (TVA 10%)',300],['Tarte',800]],[['Fidélité',300]],800)).toEqual({items:['Café (TVA 10%)','Tarte'],credits:['Fidélité']});
  });
 });
 

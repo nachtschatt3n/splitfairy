@@ -125,7 +125,7 @@ const prompt=()=>[
  'Return prices and the final total exactly as printed, as numbers. Never convert amounts between currencies.',
  'Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.',
  'Do not invent unreadable items, and never change a price so that the items add up. Return JSON only.'].join(' ');
-type Reading=z.infer<typeof extracted>&{credits:z.infer<typeof credited>;proven:string[]};
+type Reading=z.infer<typeof extracted>&{credits:z.infer<typeof credited>;proven:z.infer<typeof credited>};
 const cents=(n:number)=>Math.round(n*100);
 const mapped=(rows:{label:string;amount:number}[],amount:(n:number)=>number)=>rows.map(row=>({label:row.label,amount:amount(row.amount)}));
 /** The answer of the model. Credits count by their absolute amount: some receipts print them with a minus, some without. */
@@ -133,15 +133,16 @@ function readingFrom(answer:unknown):Reading{
  const {items,...reading}=extracted.parse(answer),{data:credits=[]}=credited.safeParse((answer as {credits?:unknown}).credits);
  const listed=items.length+credits.length>500?[]:mapped(credits.filter(c=>c.amount),n=>Math.abs(cents(n)));
  const kept=withoutStrayLines(mapped(items,cents),listed,cents(reading.total));
- return {...reading,items:mapped(kept.items,n=>n/100),credits:mapped(kept.credits,n=>n/100),proven:kept.proven};
+ return {...reading,items:mapped(kept.items,n=>n/100),credits:mapped(kept.credits,n=>n/100),proven:mapped(kept.proven,n=>n/100)};
 }
 const sum=(rows:{amount:number}[])=>rows.reduce((n,row)=>n+cents(row.amount),0);
 const gap=(r:Reading)=>Math.abs(sum(r.items)-sum(r.credits)-cents(r.total));
 /** With a credit, items that alone make the total mean that the receipt prints the full price. The review asks about it. */
 const explained=(r:Reading)=>!!r.credits.length&&sum(r.items)===cents(r.total);
 /** Whether to take the second reading. A credit that disappears, or a total that rises without one, closes the gap by
- *  hiding what was redeemed, and then nobody is asked. One that the second reading proves to be none may disappear. */
-const better=(second:Reading,first:Reading)=>gap(second)<gap(first)&&sum(second.credits)>=sum(first.credits.filter(c=>!second.proven.includes(c.label)))&&(second.credits.length>0||cents(second.total)<=cents(first.total));
+ *  hiding what was redeemed, and then nobody is asked. One that the second reading proves to be none may disappear, once. */
+const unproven=(first:Reading,second:Reading)=>{const proven=[...second.proven];return first.credits.filter(c=>{const at=proven.findIndex(p=>p.label===c.label&&cents(p.amount)===cents(c.amount));if(at>=0)proven.splice(at,1);return at<0;});};
+const better=(second:Reading,first:Reading)=>gap(second)<gap(first)&&sum(second.credits)>=sum(unproven(first,second))&&(second.credits.length>0||cents(second.total)<=cents(first.total));
 
 /** The request body, made while it is being sent. Written out whole, eight pages would be in memory as base64
  *  and again in each copy `fetch` keeps until the model answers, which can take minutes. */
