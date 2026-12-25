@@ -15,7 +15,15 @@ B25, expenses that were entered twice. Released, before v1.0.0, so that the inte
 
 ## v1.0.0
 
-These need the operator, a real device or the deployment. F11, the monitoring alert, uses the signal of v0.20.0. The recovery drill (F09) needs an off-volume backup and an isolated target, not new code. Integrated acceptance (G01–02) comes last, on the frozen candidate.
+Released. These needed the operator, a real device or the deployment. F11, the monitoring alert, uses the signal of v0.20.0. The recovery drill (F09) needed an off-volume backup and an isolated target, not new code. Integrated acceptance (G01–02) came last, on the frozen candidate.
+
+## v1.1.0
+
+- **D16, step 1**, the question in the review, needs no model and can ship alone.
+- **D16, step 2**, reading and storing credits, needs step 1: without the question, v1.1.0 could not ask who gets a stored credit. It ships only if its measurement passes. The old prompt is measured before the prompt changes.
+- **M06**, **H20** and **H21** wait for nothing and are commits of their own. H20 and step 2 both change the reader, so agree on the order.
+
+No migration. The new fields on the receipt and the trip are optional. See [decision 017](../architecture/decisions/017-rewards-and-credits.md).
 
 ## Later
 

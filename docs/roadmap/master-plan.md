@@ -31,10 +31,11 @@ A code audit in December 2026 found that these planned features already existed.
 
 ## Planned
 
-Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. The numbers v1.1.0 and v1.2.0 are dropped: German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
+Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. Neither number was released: v1.1.0 is now used for D16, and v1.2.0 stays unused. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
 
 | Version | Features | Scope |
 |---|---|---|
+| [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | **Next.** Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
@@ -53,7 +54,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 | H | Instructions, release evidence, test harness, assistant tools |
 | J | Device-specific layout |
 | L | Localisation and formatting |
-| M | The account surface |
+| M | The account surface and the picture of a trip |
 | N, Q, R | Bank links, reconciliation, the Wise connection |
 | P | What the browser reports |
 

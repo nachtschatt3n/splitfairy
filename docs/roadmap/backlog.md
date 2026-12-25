@@ -4,7 +4,7 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 
 ## Next: v1.1.0
 
-Rewards on receipts, and the picture of a trip. See the [plan](../releases/v1.1.0/plan.md).
+Who gets a reward or credit on a receipt (D16), the picture of a trip (M06), a required `OLLAMA_URL` (H20) and a `SECURITY.md` (H21). See the [plan](../releases/v1.1.0/plan.md).
 
 ## Open, not code
 
@@ -19,8 +19,8 @@ Rewards on receipts, and the picture of a trip. See the [plan](../releases/v1.1.
 |---|---|---|
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
 | L02–06 | [German](../releases/v0.21.0/plan.md) shipped in v0.21.0. Open: the pictures of the sign-in tour still show the English app, and no native speaker outside the project has read the texts. The operator [waived that](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for v1.0.0. | Unscheduled |
-| H20 | Require `OLLAMA_URL`. Without it the server uses a built-in private address, and receipt photos would go to whatever answers there. Two scripts for testing the model contain the same address. | Next code release |
-| H21 | A `SECURITY.md` that names the private way to report a vulnerability. The operator chose GitHub's private reporting, which is switched on. The file is missing. | After v1.0.0 |
+| H20 | Require `OLLAMA_URL`. Without it the server uses a built-in private address, and receipt photos would go to whatever answers there. Two scripts for testing the model contain the same address. | v1.1.0 |
+| H21 | A `SECURITY.md` that names the private way to report a vulnerability. The operator chose GitHub's private reporting, which is switched on. The file is missing. | v1.1.0 |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
 | N01–05, Q01–04, R01–03 | [Links to Wise transactions](../releases/v0.23.0/plan.md) shipped in v0.23.0 without comparing a real statement, by decision of the operator. Open: compare the first import with the [accepted columns](../releases/v0.23.0/acceptance.md#what-the-parser-accepts). | First import |
