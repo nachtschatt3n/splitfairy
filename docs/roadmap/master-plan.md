@@ -31,7 +31,7 @@ A code audit in December 2026 found that these planned features already existed.
 
 ## Planned
 
-Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. Neither number was released: v1.1.0 is now used for D16, and v1.2.0 stays unused. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
+Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. Neither number was released: v1.1.0 is now used for D16, and v1.2.0 for [feedback](../releases/v1.2.0/plan.md). The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
 
 | Version | Features | Scope |
 |---|---|---|
