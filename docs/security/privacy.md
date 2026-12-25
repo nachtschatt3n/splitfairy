@@ -25,7 +25,7 @@ A report holds what the person wrote or chose: `kind`, `text`, and `picture` if 
 | Your account | `account` | Who sent it. The overview shows the current name and email address of the account. |
 | Page or form | `screen` | A name from a [fixed list](../../packages/domain/src/reports.ts), such as "New expense". Never a title or an address. |
 | Before that | `screens` | The last 10 of these names. |
-| Last requests | `requests` | The last 10 requests of the app to this server, without photos and live updates: `method`, `route` as a pattern without IDs or names, `status`, `ms` for the duration, and `id` only if the server failed. |
+| Last requests | `requests` | The last 10 requests of the app to this server, without loading photos and without live updates: `method`, `route` as a pattern without IDs or names, `status`, `ms` for the duration, and `id` only if the server failed. |
 | Last errors | `errors` | The last 5 errors: `class` from the list the crash report uses, and `at` for up to 5 positions in the files of the app. Never the message. |
 | App version | `build` | The name of the running build. |
 | Browser | `browser` | The family only, such as Safari. |

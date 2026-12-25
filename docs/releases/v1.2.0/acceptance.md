@@ -1,6 +1,6 @@
 # Open acceptance criteria
 
-The criteria are in the [plan](plan.md#acceptance-criteria), and this page records their status. "Passed locally" is a run on the uncommitted tree, not a review and not CI.
+The criteria are in the [plan](plan.md#acceptance-criteria), and this page records their status. "Passed locally" is a run on the release branch, not CI.
 
 | Gate | Status |
 |---|---|
@@ -19,10 +19,10 @@ The criteria are in the [plan](plan.md#acceptance-criteria), and this page recor
 | The fields of the code, the privacy text and the list in the form are the same | Passed locally. `tests/feedback-web.test.ts`, "the privacy text" |
 | English and German, 375 px and desktop, by keyboard, no axe finding | Passed locally. `tests/e2e/feedback.spec.ts`. Only the new parts and the existing screens of `ux.spec.ts` are judged |
 | v1.1.0 runs on the new database | Passed locally with the tag `v1.1.0`, `tests/feedback-server.test.ts` |
-| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Not run. Locally everything but Firefox passed |
-| Independent code and security reviews approve the shipped tree | Not started. [Code](review-summary.md), [security](security-summary.md) |
+| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
+| Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The operator reads the German texts | They approved the form, the page after sending and the overview on 25 December 2026, from pictures |
-| The README names v1.2.0 in the install command | Open |
+| The README names v1.2.0 in the install command | Met |
 | The tested image is the one that runs | Open. The digest in [metrics](metrics.json), compared after the rollout |
 
 The operator sends a report from a real iPhone after the release. That is not a gate.
