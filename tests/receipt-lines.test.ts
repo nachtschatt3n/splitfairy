@@ -7,17 +7,18 @@ import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receip
 import {draftFromReceipt,reviewSummary} from '../apps/web/src/receipt-draft.js';
 import {currencyTrip,scanned} from './support/currency-trip.js';
 import {FIXTURES} from './receipts/fixtures.js';
+import type {Receipt} from '../packages/domain/src/model.js';
 
 describe('a line that is',()=>{
  it('a reward, a gift card, a voucher or store credit is a credit',()=>{
   for(const label of ['Reward redeemed','REWARDS','Card reward','Cashback','Cash back','Gift Card','GIFTCARD 1234','E-Gift Card','Gift voucher','Voucher','Gift Card (VAT exempt)','Store Credit','Loyalty credit applied','Points redeemed','Bonus',
    'Gutschein','Gutschein (0% MwSt)','Eingelöster Gutschein','Einkaufsgutschein','Geschenkkarte','Geschenkgutschein','Gutschrift','Bonusguthaben','Prämie eingelöst','PAYBACK Punkte',
    "Bon d'achat utilisé",'BON D’ACHAT','Carte cadeau','Chèque cadeau','Avoir','Crédit fidélité','Tarjeta regalo','Vale','Buono regalo','Buono sconto','Cadeaukaart','Waardebon','Tegoedbon',
-   'Gavekort','Tilgodebevis','Presentkort','Karta podarunkowa','Dárková karta','Poukaz'])expect(isCredit(label),label).toBe(true);
+   'Gavekort','Tilgodebevis','Presentkort','Karta podarunkowa','Dárková karta','Poukaz','Lahjakortti','Gift-Card','E-GIFT-CARD','Cash-back','Carte-cadeau','Chèque-cadeau','Tarjeta de regalo','Treuebonus','Treueprämie','Bonus-Scheck','Next Gift Card'])expect(isCredit(label),label).toBe(true);
  });
  it('a coupon, a saving, a deposit, a payment or a voucher for another day is not',()=>{
   for(const label of ['Coupon Crackers','Discount','Rabatt','Member price','Multibuy saving','Remise','Descuento','Sconto','Korting','Sleva','-','Leergut','Pfand','Pfandgutschein','Leergutbon Gutschein','Deposit credit','Statiegeld tegoed','Anzahlung','Advance payment',
-   'Credit Card','Carte de crédit','Tarjeta de crédito','Kreditkarte','Girocard','Cash','Rückgeld','Valentine box','Reiseprämienbuch',
+   'Credit Card','CREDIT-CARD','BONUS AH KAAS','Bonus Rabatt','Bonuskauf','Carte de crédit','Tarjeta de crédito','Kreditkarte','Girocard','Cash','Rückgeld','Valentine box','Reiseprämienbuch',
    'Gutschein für den nächsten Kauf','Voucher for your next purchase',"Bon d'achat pour votre prochain achat",'Vale para su próxima compra','Buono per il prossimo acquisto','Waardebon volgende aankoop','Gavekort til næste køb'])expect(isCredit(label),label).toBe(false);
  });
 });
@@ -27,6 +28,12 @@ describe('the lines of a receipt',()=>{
   const lines=[{label:'Kite',amount:5000},{label:'Gift Card',amount:2500},{label:'Coupon',amount:-300},{label:'Reward',amount:-1000},{label:'Gift Card',amount:-1500},{label:'Reward',amount:0}];
   // What was bought may be a gift card. Only a minus makes it a credit.
   expect(apart(lines)).toEqual({items:lines.slice(0,3).concat(lines[5]),credits:[{label:'Reward',amount:1000},{label:'Gift Card',amount:1500}]});
+ });
+ it('stay items when there is nothing else: a refund slip can be confirmed as before',()=>{
+  const refund=[{label:'Gutschrift',amount:-2000}],trip=currencyTrip().trip();let n=0;
+  expect(apart(refund)).toEqual({items:refund,credits:[]});expect(apart([])).toEqual({items:[],credits:[]});
+  const draft=draftFromReceipt(scanned({...apart(refund),credits:undefined,total:-2000}) as Receipt,trip,'',()=>`k${++n}`);
+  expect(reviewSummary({...draft,items:draft.items.map(i=>({...i,needsTarget:false}))},trip).problems).not.toContain('Add at least one item.');
  });
  it('give the credits of every receipt that is measured, once the reader lists them with a minus',()=>{
   for(const {id,expect:{items,credits=[]}} of FIXTURES)expect([id,apart([...items,...credits.map(c=>({label:c.label,amount:-c.amount}))])]).toEqual([id,{items,credits}]);

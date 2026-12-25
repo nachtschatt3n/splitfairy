@@ -1,9 +1,9 @@
 import {execFileSync} from 'node:child_process';
 import {mkdir,mkdtemp,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {claimReceipt,processReceipt} from '../apps/server/src/receipt.js';
+import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 import {Store} from '../apps/server/src/store.js';
 import {CREDIT_PAYER,CREDIT_SHARED,draftFromReceipt,expenseFromDraft,restoreReview,reviewSummary,storedReview} from '../apps/web/src/receipt-draft.js';
 import {receiptCredits,type Trip} from '../packages/domain/src/model.js';
@@ -27,7 +27,7 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} and credits, r
   execFileSync('tar',['-x','-C',source],{input:execFileSync('git',['archive',commit!,'apps','packages','package.json','tsconfig.json'],{maxBuffer:1e8})});
   await symlink(await realpath(resolve('node_modules')),join(source,'node_modules'));
   const load=(path:string)=>import(join(source,path));
-  old={...await load('apps/server/src/store.ts'),...await load('apps/web/src/receipt-draft.ts'),setLanguage:(await load('apps/web/src/language.ts')).setLanguage};
+  old={...await load('apps/server/src/store.ts'),...await load('apps/web/src/receipt-draft.ts'),processReceipt:(await load('apps/server/src/receipt.ts')).processReceipt,setLanguage:(await load('apps/web/src/language.ts')).setLanguage};
  },60_000);
  afterAll(()=>rm(work,{recursive:true,force:true}));
 
@@ -46,6 +46,17 @@ describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} and credits, r
  const draftOf=(trip:Trip,id='r1')=>{const draft=draftFromReceipt(trip.receipts.find(r=>r.id===id)!,trip,'',key);return {...draft,items:draft.items.map(i=>i.credit?i:{...i,needsTarget:false})};};
  const answered=(trip:Trip,target:string,id='r1')=>{const draft=draftOf(trip,id);return {...draft,items:draft.items.map(i=>i.credit?{...i,target,needsTarget:false}:i)};};
  const balance=(trip:Trip)=>settleStatus(trip,'2026-03-10').balances.cedar;
+
+ it('asks the model word for word the same, also in the self-check and for two photos',async()=>{
+  const asked=async(process:typeof processReceipt,pages:number)=>{
+   const t=currencyTrip(),dir=join(work,`asked-${++n}`),bodies:string[]=[];
+   t.put(trip=>{trip.receipts=[scanned({id:'r1',status:'queued',merchant:'',date:'',pages})];});
+   for(let page=1;page<=pages;page++){const file=receiptPage(dir,t.id,'r1',page);await mkdir(dirname(file),{recursive:true});await writeFile(file,Buffer.from([1,2,page]));}
+   await process(t.store,dir,'http://vision.invalid','m',claimReceipt(t.store)!,async(_url,init)=>{bodies.push(await new Response(init!.body).text());return Response.json({message:{content:JSON.stringify({...ANSWER,total:86,currency:'EUR'})}});});
+   return bodies;
+  };
+  for(const pages of [1,2]){const now=await asked(processReceipt,pages);expect(now).toHaveLength(2);expect(now).toEqual(await asked(old.processReceipt,pages));}
+ });
 
  it('shows a difference for a receipt with a credit instead of sharing it silently',async()=>{
   const trip=(await written()).trip();
