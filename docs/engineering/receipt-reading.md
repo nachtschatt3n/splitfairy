@@ -133,6 +133,20 @@ total, so the review stops it. A trip rate decided the bare `$` and `kr` receipt
 Without it that fixture read 4/4 in five runs of five, as with the old prompt, and 3/4 in the full run above.
 A receipt without any printed currency has not been measured.
 
+## Credits
+
+D16 added 14 fixtures: seven receipts partly paid with a reward, gift card or voucher, and seven that print something
+like one. The scorer adds up the 22 older receipts on their own, because a new prompt must lose nothing on them, and
+counts over all 36:
+
+- **found**: the credit has the right amount. A receipt that could not be read counts as not found.
+- **invented**: a credit the paper does not have. A card payment read as one is invented.
+- **hidden**: a credit was missed and the totals match without it, so the review asks nothing.
+- **total too low**, on receipts without a credit.
+
+The scorer and the fixtures were committed before the reader was changed. The old reader is measured from a second
+worktree at that commit, so both read the same pictures. Not measured yet.
+
 ## Memory
 
 The production container has 512 MB and one CPU, shared by everybody. These are the limits, and where they live:

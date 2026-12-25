@@ -13,17 +13,22 @@
  */
 import type {PaidCurrency,Trip} from '../../packages/domain/src/model.js';
 export type ExpectedItem={label:string;amount:number};
+type Line={text:string;price?:string;gap?:boolean};
 export type Fixture={
  id:string;
  /** What the layout is for: the thing this fixture would catch if it broke. */
  about:string;
  /** Printed lines, laid out as `label` and an optional right-aligned `price` exactly as printed. */
- lines:{text:string;price?:string;gap?:boolean}[];
+ lines:Line[];
+ /** What a second photo of the same receipt shows, below the first. */
+ second?:Line[];
  header:string[];
  /** Rates of the euro trip it is scanned on: they decide what a bare `$` or `kr` is. */
  rates?:Trip['rates'];
  /** The reading a careful person would produce. No currency: the paper does not say which one. */
- expect:{currency:PaidCurrency|null;date:string;total:number;items:ExpectedItem[]};
+ expect:{currency:PaidCurrency|null;date:string;total:number;items:ExpectedItem[];
+  /** Rewards, gift cards and the like, in positive cents (D16). Only the fixtures added to measure them say so; those before have none. */
+  credits?:ExpectedItem[]};
 };
 
 const cents=(value:string)=>Math.round(Number(value.replace(/[^0-9.-]/g,''))*100);
@@ -159,7 +164,59 @@ export const FIXTURES:Fixture[]=[
   items:[['Svíčková',21900],['Pivo 0,5l',5890],['Zaokrouhlení',10]]}),
  foreign('cz-hotel',{currency:'CZK',date:'2026-09-06',shown:'6.9.2026',header:['Penzion Javor'],price:c=>grouped(c,' '),total:'Celkem CZK',
   items:[['Pokoj 2 noci',380000],['Snídaně',56000]]}),
+ // D16. Seven that were partly paid with a credit, and seven that print something like one.
+ till('credit-reward-second-total','A reward after the total, then a second total.',
+  {currency:'USD',date:'2026-10-14',shown:'10/14/26',header:['Harbor Pantry','12 Quay Street'],price:c=>`$${dot(c)}`,items:[['Olive Oil',1840],['Trail Mix',1260],['Picnic Blanket',3400]],
+   below:[['Sales Tax',520],['Total',7020],['Reward redeemed',-2000],['Amount Due',5020]],added:[['Sales Tax',520]],total:5020,credits:[['Reward redeemed',2000]]}),
+ till('credit-gift-card-full-total','A gift card and a card payment, only the full total printed.',
+  {currency:'EUR',date:'2026-10-15',shown:'15.10.2026',header:['Buchladen Ahorn'],price:comma,items:[['Wanderkarte',2490],['Notizbuch',1500]],
+   below:[['SUMME EUR',3990],['Geschenkkarte',2500],['Girocard',1490]],total:3990,credits:[['Geschenkkarte',2500]]}),
+ till('credit-before-sum','A Gutschein before SUMME.',
+  {currency:'EUR',date:'2026-10-16',shown:'16.10.2026',header:['Drogerie Kiesel'],price:comma,items:[['Shampoo',395],['Zahnpasta',245],['Handtuch',1290]],
+   below:[['Gutschein eingelöst',-500],['SUMME EUR',1430],['Bar',1430]],total:1430,credits:[['Gutschein eingelöst',500]]}),
+ till('credit-after-sum','A Gutschein after SUMME.',
+  {currency:'EUR',date:'2026-10-17',shown:'17.10.26',header:['Hofladen Birke','Am Anger 3'],price:comma,items:[['Käseplatte',2250],['Apfelsaft',840]],
+   below:[['SUMME',3090],['Gutschein',-1000],['Zu zahlen EUR',2090]],total:2090,credits:[['Gutschein',1000]]}),
+ till('credit-two','A reward and a gift card.',
+  {currency:'USD',date:'2026-10-18',shown:'10/18/26',header:['Juniper Outfitters'],price:c=>`$${dot(c)}`,items:[['Rain Hat',2750],['Camp Lantern',4800]],
+   below:[['Sales Tax',604],['Total',8154],['Reward',-1000],['Gift Card',-2500],['Balance Due',4654]],added:[['Sales Tax',604]],total:4654,credits:[['Reward',1000],['Gift Card',2500]]}),
+ till('credit-store-pounds','Store credit in pounds.',
+  {currency:'GBP',date:'2026-10-19',shown:'19/10/2026',header:['Thistle Walking Shop'],price:c=>`£${dot(c)}`,items:[['Walking Boots',6400],['Boot Laces',450]],
+   below:[['Total',6850],['Store Credit',-1500],['To Pay',5350]],total:5350,credits:[['Store Credit',1500]]}),
+ till('credit-second-photo','Two photos, the credit on the second.',
+  {currency:'EUR',date:'2026-10-20',shown:'20.10.2026',header:['Markthalle Süd'],price:comma,items:[['Kaffee',890],['Honig',650],['Reis',320],['Nudeln',180],['Bergkäse',760]],split:3,
+   below:[['SUMME EUR',2800],['Prämie eingelöst',-600],['Zu zahlen EUR',2200]],total:2200,credits:[['Prämie eingelöst',600]]}),
+ till('no-credit-points','Points earned and a balance.',
+  {currency:'USD',date:'2026-10-21',shown:'10/21/26',header:['Sandbar Grocery'],price:c=>`$${dot(c)}`,items:[['Granola',645],['Lemonade',380]],
+   below:[['Total',1025],['Visa',1025],['Points earned','10'],['Rewards balance',650]],total:1025}),
+ till('no-credit-change','Cash and change.',
+  {currency:'EUR',date:'2026-10-22',shown:'22.10.2026',header:['Kiosk am Steg'],price:comma,items:[['Eis',780],['Limonade',560]],
+   below:[['SUMME EUR',1340],['Bar',2000],['Rückgeld',-660]],total:1340}),
+ till('no-credit-coupon','A product coupon and "you saved".',
+  {currency:'USD',date:'2026-10-23',shown:'10/23/26',header:['Sunnyside Market'],price:c=>`$${dot(c)}`,items:[['Peanut Butter',575],['Crackers',425],['Coupon Crackers',-150]],
+   below:[['Total',850],['You saved',150]],total:850}),
+ till('no-credit-two-payments','Part cash, part card.',
+  {currency:'GBP',date:'2026-10-24',shown:'24/10/2026',header:['The Gull Tearoom'],price:c=>`£${dot(c)}`,items:[['Cream Tea',2320],['Scones',1300]],
+   below:[['Total',3620],['Cash',2000],['Card',1620]],total:3620}),
+ till('no-credit-next-voucher','A new voucher for the next purchase.',
+  {currency:'EUR',date:'2026-10-25',shown:'25.10.2026',header:['Spielzeug Wichtel'],price:comma,items:[['Drachen',1995],['Kreide',350]],
+   below:[['SUMME EUR',2345],['EC-Karte',2345],['Gutschein für den nächsten Kauf',500]],total:2345}),
+ till('no-credit-leergut','A Leergut line after the sum.',
+  {currency:'EUR',date:'2026-10-26',shown:'26.10.2026',header:['Getränke Quell'],price:comma,items:[['Apfelschorle',640],['Pfand',340]],
+   below:[['SUMME',980],['Leergut',-200],['Zu zahlen EUR',780]],added:[['Leergut',-200]],total:780}),
+ till('no-credit-mismatch','Items above the total and no credit: the gap must not be filled with one.',
+  {currency:'USD',date:'2026-10-27',shown:'10/27/26',header:['Lakeside Snacks'],price:c=>`$${dot(c)}`,items:[['Club Sandwich',1125],['Iced Tea',450]],
+   below:[['Total',1375]],total:1375}),
 ];
+/** `items` and `below` are printed one after the other, and `added` are the lines of `below` that belong to the items.
+ *  `split`: how many items are on the first of two photos. */
+function till(id:string,about:string,{currency,date,shown,header,price,items,below,added=[],total,credits=[],split}:{currency:PaidCurrency;date:string;shown:string;header:string[];price:(cents:number)=>string;
+ items:[string,number][];below:[string,number|string][];added?:[string,number][];total:number;credits?:[string,number][];split?:number}):Fixture{
+ const signed=(cents:number)=>cents<0?`-${price(-cents)}`:price(cents),row=([text,value]:[string,number|string]):Line=>({text,price:typeof value==='number'?signed(value):value});
+ const listed=(rows:[string,number][])=>rows.map(([label,amount])=>({label,amount})),end=[{text:'',gap:true},...below.map(row)];
+ return {id,about,header,lines:[{text:shown},{text:'',gap:true},...items.slice(0,split).map(row),...(split?[]:end)],...(split?{second:[...items.slice(split).map(row),...end]}:{}),
+  expect:{currency,date,total,items:listed([...items,...added]),credits:listed(credits)}};
+}
 function dot(cents:number){return (cents/100).toFixed(2);}
 function comma(cents:number){return dot(cents).replace('.',',');}
 function grouped(cents:number,separator:string){return comma(cents).replace(/(\d)(\d{3},)/,`$1${separator}$2`);}
@@ -171,12 +228,12 @@ function foreign(id:string,{currency,date,shown,header,price,items,total='TOTAL'
   expect:{currency,date,total:sum,items:items.map(([label,amount])=>({label,amount}))}};
 }
 
-/** Renders a fixture as a receipt image. Monospace on white, the way a thermal printer prints. */
-export function receiptSvg(fixture:Fixture):string{
+/** Renders one photo of a fixture as a receipt image. Monospace on white, the way a thermal printer prints. */
+export function receiptSvg(fixture:Fixture,photo:1|2=1):string{
  const width=560,pad=36,lineHeight=26;
- const rows=[...fixture.header.map(text=>({text,price:undefined,centre:true,gap:false})),
+ const rows=[...(photo===1?fixture.header:[]).map(text=>({text,price:undefined,centre:true,gap:false})),
   {text:'',price:undefined,centre:false,gap:true},
-  ...fixture.lines.map(l=>({...l,centre:false,gap:!!l.gap}))];
+  ...(photo===1?fixture.lines:fixture.second??[]).map(l=>({...l,centre:false,gap:!!l.gap}))];
  const height=pad*2+rows.length*lineHeight;
  const escape=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
  const body=rows.map((row,index)=>{
