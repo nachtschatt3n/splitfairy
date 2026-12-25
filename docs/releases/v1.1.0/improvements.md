@@ -8,7 +8,9 @@ Limits accepted with the plan:
 - A voucher read as a discount is shared like an ordinary discount, without a question.
 - An older app or a direct API call can still change the payer of an expense with a payer's credit.
 - If somebody typed the full price from the bill, the question about double entries does not notice the scanned receipt.
+- If somebody moves a person to another family while an expense with a shared credit waits offline, the credit stays divided among the old families. The code review found it. The plan does not change then, so nothing asks. Fixed amounts in any other split behave the same way.
 - Reading credits is measured on invented receipts only.
+- Receipt photos follow a redirect of the address in `OLLAMA_URL`, also to another host. The security review found it, and the README says so.
 
 From earlier releases:
 

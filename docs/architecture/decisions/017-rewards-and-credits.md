@@ -70,4 +70,5 @@ What v1.0.0 does, run from its tag in [`tests/receipt-credits-rollback.test.ts`]
 - An ordinary discount that the reader missed costs one more tap.
 - A total misread too low on an ordinary receipt may need a person to correct it.
 - If the reader misses a credit and the printed total is the one before it, or if it reads a voucher as a discount, the totals match and nothing asks. A hint under the total says to enter what was actually charged or paid.
+- A person who moves to another family while an expense with a shared credit waits offline leaves the credit with the old family.
 - Double entries and Wise links compare the total, which is what was charged, so their rules do not change.

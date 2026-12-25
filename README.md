@@ -88,7 +88,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `PUBLIC_URL` | HTTPS origin for all links. Required in production along with SMTP_HOST. Local development defaults to localhost on the server port. |
 | `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL and nowhere else. Without it no receipt is read: enter them by hand beside the image, as when the model fails. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL, and to where it redirects. Without it no receipt is read: enter them by hand beside the image, as when the model fails. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
