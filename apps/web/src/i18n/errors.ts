@@ -23,7 +23,7 @@ export const LOCAL_ERRORS={
  SYNC_BEFORE_DISABLING:'Sync all changes before switching off offline access.',
  /** Instead of what a server that does not know these answers says about them (see `answerError`). */
  ANSWER_NOT_TAKEN:'The server cannot take this answer right now. Please try again later.',
- /** Only the German text is shown: English keeps the browser's own words (see `unreachable`). */
+ /** For a failed request only the German text is shown: English keeps the browser's own words (see `unreachable`). */
  UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
  /** Only the German text is shown, as above (see `notKept`). */
  DEVICE_FULL:'This device has no room left. Your change was not kept.',

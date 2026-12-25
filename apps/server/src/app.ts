@@ -20,6 +20,7 @@ import {registerMcp} from './mcp.js';
 import {sendSettleReminders} from './reminders.js';
 import {crashClass} from '../../../packages/domain/src/crash.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
+import {tripPicture} from '../../../packages/domain/src/trip-picture.js';
 import {localDay} from './day.js';
 import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
@@ -240,7 +241,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  app.put('/api/v1/me',async(request)=>{const user=auth(request),{name,language}=z.object({name:z.string().trim().min(1).max(80),language:z.enum(LANGUAGES).nullish()}).parse(request.body);config.store.renameUser(user.id,name);if(language!==undefined)config.store.setLanguage(user.id,language);return config.store.userById(user.id);});
  app.post('/api/v1/auth/logout',async(request,reply)=>{const token=request.cookies.splitfairy_session;if(token)config.store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));reply.clearCookie('splitfairy_session',{path:'/'});return {ok:true};});
- app.get('/api/v1/trips',async(request)=>Array.from(config.store.tripsOf(auth(request)),t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:t.photos?.[0]?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
+ app.get('/api/v1/trips',async(request)=>Array.from(config.store.tripsOf(auth(request)),t=>{const status=settleStatus(t,localDay(config.timeZone));return {id:t.id,currency:t.currency,name:t.name,start:t.start,end:t.end,archived:t.archived,theme:t.theme??'classic',cover:tripPicture(t)?.id??null,settle:{valid:status.valid,open:status.open,overdueDays:status.overdueDays}};}));
  app.post('/api/v1/trips',async(request,reply)=>{const body=z.object({name:z.string().trim().min(1).max(160),start:z.iso.date(),end:z.iso.date(),theme:z.enum(TRIP_THEMES).default('classic'),currency:z.enum(CURRENCIES).default('EUR')}).parse(request.body);const trip=config.store.createTrip(auth(request),body.name,body.start,body.end,body.theme,signupOpen(),body.currency);reply.status(201);return trip;});
  // Live updates while the app is open: a tiny event whenever the trip changes; the app then fetches it.
  // Everybody may have the app open many times, but not take all the connections there are.
@@ -366,6 +367,10 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const user=auth(request),{tripId,photoId}=request.params as {tripId:string;photoId:string};
   const trip=config.store.removePhoto(user,tripId,photoId);await pruneStored(tripId);
   return {trip:visibleTrip(trip,user),role:config.store.role(user,tripId)};
+ });
+ app.put('/api/v1/trips/:tripId/picture',async(request)=>{
+  const user=auth(request),{tripId}=request.params as {tripId:string},{photoId}=z.object({photoId:z.string().min(1).max(100)}).parse(request.body);
+  return {trip:visibleTrip(config.store.choosePicture(user,tripId,photoId),user),role:config.store.role(user,tripId)};
  });
  // Documents on a stay (booking confirmations and the like). The type comes from the file's content, never its name.
  const fileFolder=(tripId:string)=>join(config.dataDir,'files',tripId);

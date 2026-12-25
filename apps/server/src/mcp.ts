@@ -72,7 +72,7 @@ function refusePayer(trip:Trip,old:Expense|undefined,item:any){
 }
 
 function tripView(trip:Trip,requested:readonly Section[]){
- const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,/* Nothing an assistant can use. */notDuplicates:_,...rest}=trip;
+ const {families,people,expenses,payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity,/* Nothing an assistant can use. */notDuplicates:_,coverPhotoId:_picture,...rest}=trip;
  const all={families,people,expenses:expenses.map(named),payments,receipts,events,transport,stays,legs,shopping,gear,photos,files,activity};
  // Deduplicated, and compared by membership rather than by length: thirteen sections that are not the
  // default set is not the default set, and thirteen copies of one is not either.

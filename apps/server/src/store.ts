@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {answered,rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
+import {photoOf,removePhotos} from '../../../packages/domain/src/trip-picture.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 import {CodedError,type ErrorCode} from '../../../packages/domain/src/errors.js';
@@ -408,8 +409,16 @@ export class Store{
   return this.editTrip(actor,tripId,trip=>{
    const photo=(trip.photos??[]).find(p=>p.id===photoId);if(!photo)throw new InputError('PHOTO_NOT_FOUND');
    if(photo.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-   trip.photos=(trip.photos??[]).filter(p=>p.id!==photoId);return trip;
+   removePhotos(trip,p=>p.id===photoId);return trip;
   },'delete photo');
+ }
+ /** Makes a photo the picture of the trip. Whoever may add photos may choose. */
+ choosePicture(actor:User,tripId:string,photoId:string):Trip{
+  return this.editTrip(actor,tripId,trip=>{
+   if(!(trip.photos??[]).some(p=>p.id===photoId))throw new InputError('PHOTO_NOT_FOUND');
+   trip.coverPhotoId=photoId;return trip;
+  // Words that older apps can show too.
+  },'save trip');
  }
  /** Attaches a document to a stay for members and organizers. Re-sending the same upload ID is a no-op. */
  addFile(actor:User,tripId:string,file:{id:string;stayId:string;name:string;mime:string;size:number}):StayFile{
@@ -435,7 +444,7 @@ export class Store{
   try{
    const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();const trip=readTrip(row.data);
    if(trip.archived)throw new InputError('TRIP_ARCHIVED');
-   const snapshot=()=>JSON.stringify([trip.photos??[],trip.files??[]]);const before=snapshot();const result=change(trip);
+   const snapshot=()=>JSON.stringify([trip.photos??[],trip.coverPhotoId,trip.files??[]]);const before=snapshot();const result=change(trip);
    if(snapshot()!==before){
     trip.version++;trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description});trip.activity=trip.activity.slice(0,300);
     this.saveTrip(trip);this.changed(tripId);
@@ -678,11 +687,10 @@ export class Store{
      if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){if(!changed)this.recordRevision(tripId,e,actor);sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed)e.version++;}
      list.splice(index,1);
      if(command.entity==='event')for(const item of trip.shopping)if(item.eventId===value.id){item.eventId=null;item.version++;}
-     if(command.entity==='stay')trip.photos=(trip.photos??[]).filter(p=>p.stayId!==value.id);
+     if(command.entity==='stay'||command.entity==='event')removePhotos(trip,photoOf(value.id));
      if(command.entity==='stay')trip.files=(trip.files??[]).filter(f=>f.stayId!==value.id);
      // Arrival times of a removed family or person go with them.
      if(command.entity==='family'||command.entity==='person')for(const st of trip.stays??[]){const kept=(st.schedule??[]).filter(e=>e.familyId!==value.id&&e.personId!==value.id);if(kept.length!==(st.schedule??[]).length){st.schedule=kept;st.version++;}}
-     if(command.entity==='event')trip.photos=(trip.photos??[]).filter(p=>p.eventId!==value.id);
      // Things a removed family was bringing go back to "not decided yet".
      if(command.entity==='family'){for(const item of trip.shopping)if(item.buyerId===value.id||item.boughtBy===value.id){if(item.buyerId===value.id)item.buyerId=null;if(item.boughtBy===value.id)item.boughtBy=null;item.version++;}for(const item of trip.gear??[])if(item.familyId===value.id){item.familyId=null;item.version++;}for(const t of trip.transport??[])if(t.familyId===value.id){t.familyId=null;t.version++;}}
      // Items that were going in a removed car or flight stay on the list without a transport.

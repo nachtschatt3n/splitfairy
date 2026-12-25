@@ -1,5 +1,6 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
+import {photoOf,removePhotos} from '../../../packages/domain/src/trip-picture.js';
 import {sameExpenseSplit,withPaidKept,type Command,type Expense,type Trip} from '../../../packages/domain/src/model.js';
 /** Items as this device shows them before the server has answered, and the queued change each one comes from. */
 const sources=new WeakMap<object,string>();
@@ -51,7 +52,11 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
   if(command.action==='resolve'){answer(next,command);continue;}
   const key=({family:'families',person:'people',event:'events',shopping:'shopping',gear:'gear',transport:'transport',stay:'stays',leg:'legs',expense:'expenses',payment:'payments'} as Record<string,string>)[command.entity];
   const list=((next as any)[key]??=[]) as any[],value=command.value as any,index=list.findIndex(row=>row.id===value.id);
-  if(command.action==='delete'){if(index>=0)list.splice(index,1);continue;}
+  if(command.action==='delete'){
+   if(index>=0)list.splice(index,1);
+   if(command.entity==='stay'||command.entity==='event')removePhotos(next,photoOf(value.id));
+   continue;
+  }
   const updated={...(command.entity==='expense'?withPaidKept(value,list[index]):value),version:(index>=0?list[index].version:0)+1};
   if(command.entity==='expense'){
    // Editing somebody else's expense does not make it one's own.

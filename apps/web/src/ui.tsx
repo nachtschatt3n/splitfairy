@@ -12,7 +12,7 @@ import {ReceiptReview} from './receipt-review.js';
 import {AmountRead,Button,Empty,type Resolve,type SaveOptions,Logo,LogoMark,Notice,ThemePicker,cents,fmt,money,today,uid,getDisplay,setDisplay,type DisplaySettings,BackToClose,leave,leaving,routeWaits,whenRouteSettled} from './common.js';
 import {t} from './i18n/app.js';
 import {t as common} from './i18n/common.js';
-import {errorText,LOCAL_ERRORS} from './i18n/errors.js';
+import {errorText,LocalError,LOCAL_ERRORS} from './i18n/errors.js';
 import {followAccount,useLanguage} from './language.js';
 import {MagicLogin,NameSheet,SignIn,TripList} from './welcome.js';
 import {Plan,joiningLabel,type PlanSheet} from './plan.js';
@@ -24,6 +24,7 @@ import {uploadIds} from './upload-ids.js';
 import {ARRIVED} from './new-item.js';
 import {Expenses} from './expenses.js';
 import {settleStatus} from '../../../packages/domain/src/settle-status.js';
+import {tripPicture} from '../../../packages/domain/src/trip-picture.js';
 import {parseRoute,routePath,type Tab} from './routes.js';
 import {People} from './people.js';
 import {Packing} from './packing.js';
@@ -398,7 +399,10 @@ export function App(){
    upload.arrived();
    await refresh(selected);setMessage(t.photosAdded(files.length));},
   refresh:async()=>{if(selected)await refresh(selected);},
-  remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}}};
+  remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}},
+  ...(view?.role==='viewer'||trip.archived?{}:{choose:async photo=>{
+   if(!selected)return;if(!navigator.onLine)throw new LocalError('UNREACHABLE');
+   await api.choosePicture(selected,photo.id);if(!here())return;await refresh(selected);setMessage(t.pictureChanged);}})};
  // "Add new" can open the Plan's sheets directly.
  const [planIntent,setPlanIntent]=useState<{sheet:PlanSheet;n:number}|null>(null);
  // Date and time format; changing it re-renders everything with the new format.
@@ -467,7 +471,7 @@ function Today({me,role,incomplete,trip,projected,onAdd,onTab,overdueDays=0}: {m
  const coming=trip.events.filter(e=>e.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
  const pending=trip.receipts.filter(r=>r.status==='review'||r.status==='failed');
  const due=trip.shopping.filter(s=>!s.done).length;
- const cover=trip.photos?.[0];
+ const cover=tripPicture(trip);
  const family=(id:string)=>trip.families.find(f=>f.id===id)?.name;
  return <>{overdueDays>0&&<button type="button" className="urgent-banner as-button" onClick={()=>onTab('balances')}><AlertTriangle size={22} aria-hidden="true"/><div><strong>{t.today.overdue(overdueDays)}</strong><p>{projected.transfers.map(x=>t.today.owes(family(x.from),family(x.to),formatCurrency(x.amount,trip.currency))).join(' · ')}</p></div><ArrowRight size={18} aria-hidden="true"/></button>}<TodayQuestion trip={trip} me={me} role={role} onOpen={()=>onTab('expenses')}/><div className={cover?'hero-banner with-photo':'hero-banner'}><div><span className="eyebrow">{t.today.glance}</span><h2>{t.today.slogan}</h2><p>{t.today.lead}</p><Button onClick={()=>onAdd('add-choice')}> <Plus size={18}/> {t.today.add}</Button></div>{cover?<div className="hero-photo"><img src={photoUrl(trip.id,cover.id)} alt={`${trip.stays?.find(x=>x.id===cover.stayId)?.name??trip.events.find(x=>x.id===cover.eventId)?.title??trip.name}`}/></div>:<div className="hero-graphic"><div className="hero-sun"/><div className="hero-plate"><LogoMark size={47}/></div><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/></div>}</div><div className="stat-grid"><div className="stat"><span><CalendarDays size={18}/> {t.today.comingUp}</span><strong>{coming.length}</strong><small>{t.today.planned}</small></div><button type="button" className="stat as-button" onClick={()=>onTab('shopping')} aria-label={t.today.shoppingLabel(due)}><span><ShoppingBasket size={18}/> {t.today.onList}</span><strong>{due}</strong><small>{t.today.toBuy}</small></button><button type="button" className="stat as-button" onClick={()=>onTab('expenses')} aria-label={t.today.receiptsLabel(pending.length)}><span><ReceiptText size={18}/> {t.today.needsLook}</span><strong>{pending.length}</strong><small>{t.today.toReview}</small></button></div><div className="two-column"><section className="card"><div className="card-head"><h2>{t.today.upNext}</h2><button className="text-button" onClick={()=>onTab('plan')}>{t.today.seePlan} <ArrowRight size={15}/></button></div>{coming.length?coming.map(e=><div className="list-row" key={e.id}><span className="list-icon"><CalendarDays size={19}/></span><div><strong>{e.title}</strong><small>{fmt(e.date)} · {t.today.kinds[e.kind]}</small></div><span className="row-tail">{joiningLabel(e,trip)}</span></div>):<Empty icon={<CalendarDays/>} heading={t.today.blank} body={t.today.blankHint} action={<Button kind="secondary" onClick={()=>onTab('plan')}>{t.today.planSomething}</Button>}/>}</section><section className="card"><div className="card-head"><h2>{t.today.money}</h2><button className="text-button" onClick={()=>onTab('balances')}>{t.today.viewBalances} <ArrowRight size={15}/></button></div>{projected.invalid?<p>{t.today.unavailable}</p>:incomplete?<p>{t.today.provisional}</p>:projected.transfers.length?projected.transfers.slice(0,3).map((x,i)=><div className="list-row" key={i}><span className="list-icon peach"><Wallet size={19}/></span><div><strong>{t.today.pays(family(x.from),family(x.to))}</strong><small>{t.today.suggested}</small></div><b className="row-amount">{formatCurrency(x.amount,trip.currency)}</b></div>):<Empty icon={<Wallet/>} heading={t.today.square} body={t.today.squareHint}/>}</section></div></>;
 }

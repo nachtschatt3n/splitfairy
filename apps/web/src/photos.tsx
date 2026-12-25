@@ -1,8 +1,9 @@
-import {errorText} from './i18n/errors.js';
-import {useEffect,useState,type ChangeEvent} from 'react';
-import {ChevronLeft,ChevronRight,ImagePlus,Trash2} from 'lucide-react';
+import {errorText,LocalError} from './i18n/errors.js';
+import {useEffect,useRef,useState,type ChangeEvent} from 'react';
+import {ChevronLeft,ChevronRight,Image as Picture,ImagePlus,Trash2} from 'lucide-react';
 import type {Photo,Trip} from '../../../packages/domain/src/model.js';
-import {photoUrl} from './api.js';
+import {tripPicture} from '../../../packages/domain/src/trip-picture.js';
+import {ApiError,photoUrl} from './api.js';
 import {Button,Sheet} from './common.js';
 import {t} from './i18n/photos.js';
 
@@ -10,7 +11,7 @@ import {t} from './i18n/photos.js';
 /** What photos belong to: a stay, or a plan such as a meal. */
 export type Place={id:string;name:string;kind:'stay'|'event'};
 export const placeTarget=(place:Place)=>place.kind==='stay'?{stayId:place.id}:{eventId:place.id};
-export type PhotoActions={userId:string;organizer:boolean;add:(place:Place,files:File[])=>Promise<void>;remove:(photo:Photo)=>Promise<void>;/** Reload the trip after uploads that bypass the offline queue (e.g. stay files). */refresh:()=>Promise<void>};
+export type PhotoActions={userId:string;organizer:boolean;add:(place:Place,files:File[])=>Promise<void>;remove:(photo:Photo)=>Promise<void>;/** Makes it the picture of the trip. Missing for viewers and on an archived trip. */choose?:(photo:Photo)=>Promise<void>;/** Reload the trip after uploads that bypass the offline queue (e.g. stay files). */refresh:()=>Promise<void>};
 export const MAX_PHOTOS=12;
 export const photosOf=(trip:Trip,placeId:string)=>(trip.photos??[]).filter(p=>(p.stayId??p.eventId)===placeId);
 const canRemove=(actions:PhotoActions,photo:Photo)=>actions.organizer||photo.authorId===actions.userId;
@@ -27,18 +28,32 @@ export function StayCover({trip,place,compact=false,onOpen}:{trip:Trip;place:Pla
 /** Full-size photos of one stay, one at a time. */
 export function PhotoViewer({trip,place,start,actions,onClose}:{trip:Trip;place:Place;start:number;actions:PhotoActions;onClose:()=>void}){
  const photos=photosOf(trip,place.id);
- const [index,setIndex]=useState(start),[busy,setBusy]=useState(false);
+ const [index,setIndex]=useState(start),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const i=Math.min(index,photos.length-1),photo=photos[i];
  // The last photo was removed: nothing left to show.
  useEffect(()=>{if(!photo)onClose();},[photo,onClose]);
+ const isPicture=!!photo&&tripPicture(trip)?.id===photo.id,chosen=useRef(''),note=useRef<HTMLParagraphElement>(null);
+ // The text takes the place of the button that was pressed, so it takes the focus too, which also reads it out.
+ useEffect(()=>{if(isPicture&&chosen.current===photo.id)note.current?.focus();chosen.current='';},[isPicture,photo?.id]);
  if(!photo)return null;
- const step=(d:number)=>setIndex((i+d+photos.length)%photos.length);
+ const step=(d:number)=>{setError('');setIndex((i+d+photos.length)%photos.length);};
+ const choose=async()=>{
+  // Not disabled meanwhile: a disabled button would lose the focus.
+  if(busy)return;
+  setError('');setBusy(true);chosen.current=photo.id;
+  try{await actions.choose!(photo);}
+  catch(err){if(chosen.current!==photo.id)return;chosen.current='';setError(`${t.pictureNotChanged} ${errorText(err instanceof ApiError?err:new LocalError('UNREACHABLE'))}`);}
+  finally{setBusy(false);}
+ };
  return <Sheet title={place.name} eyebrow={t.position(i+1,photos.length)} onClose={onClose}>
   <div className="photo-viewer" onKeyDown={e=>{if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1);}}>
    <img src={photoUrl(trip.id,photo.id)} alt={t.alt(place.name,i+1)}/>
    {photos.length>1&&<div className="photo-nav"><button type="button" className="icon-button" aria-label={t.previous} onClick={()=>step(-1)}><ChevronLeft size={20}/></button><button type="button" className="icon-button" aria-label={t.next} onClick={()=>step(1)}><ChevronRight size={20}/></button></div>}
   </div>
   <p className="helper">{t.addedBy(photo.author)}</p>
+  {isPicture?<p className="helper" ref={note} tabIndex={-1}><Picture size={16} aria-hidden="true"/> {t.isPicture}</p>
+   :actions.choose&&<Button kind="secondary" onClick={()=>void choose()}><Picture size={16} aria-hidden="true"/> {t.useAsPicture}</Button>}
+  {error&&<p className="form-error" role="alert">{error}</p>}
   {canRemove(actions,photo)&&<Button kind="ghost" disabled={busy} onClick={async()=>{if(!window.confirm(t.confirmRemove))return;setBusy(true);try{await actions.remove(photo);}finally{setBusy(false);}}}><Trash2 size={16}/> {t.remove}</Button>}
  </Sheet>;
 }
