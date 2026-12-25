@@ -10,7 +10,7 @@ REST is under `/api/v1`. The PWA uses its session cookie. Assistant clients can 
 | `POST /trips` | Create the trip with `currency` set to `EUR` or `USD` (defaults to `EUR`). |
 | `GET /invites`, `POST /invites/:id/accept`, `POST /invites/:id/decline` | Review and respond to the caller’s eligible invitations. |
 | `POST /trips/:tripId/commands` | Apply an entity change using `mutationId`, `expectedVersion`, `entity`, `action` and `value`. For expenses also `notDuplicateOf` with `save`, and the action `resolve` with `pair`: see [expenses entered twice](decisions/016-expenses-entered-twice.md#commands). |
-| `PUT /trips/:tripId/picture` | Make the photo `photoId` of this trip its picture. For members and organizers, not on an archived trip. |
+| `PUT /trips/:tripId/picture` | Make the photo `photoId` of this trip its picture and return the trip view. For members and organizers, not on an archived trip (`TRIP_ARCHIVED`). A photo that is not on this trip is refused with `PHOTO_NOT_FOUND`. |
 | `GET /trips/:tripId/expenses/:expenseId/revisions` | Read previous expense versions, newest first, with editor and change time. |
 | `GET /trips/:tripId/events` | Subscribe to change hints, then fetch the current trip view. |
 | `GET /trips/:tripId/settlement` | Return the trip currency, cent balances, suggested transfers and whether the count is provably optimal. Invalid balances return an error. |

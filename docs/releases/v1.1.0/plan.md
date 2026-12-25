@@ -11,6 +11,10 @@ Step 1 fixes the reported fault and can ship alone. Step 2 ships only if its mea
 
 H20 is due in the next code release, so it goes along as its own commit with its own test. Without `OLLAMA_URL` the server starts, contacts no address, and a scan fails with the existing message. The two scripts then require the variable.
 
+**For whoever runs the app: set `OLLAMA_URL` before the upgrade.** An installation that relied on the built-in address reads no receipts after it.
+
+H21 adds a `SECURITY.md` that points to GitHub's private vulnerability reporting, and the documentation check requires it.
+
 ## What shapes the design
 
 - **The total stays what was charged.** A payer's credit is a negative line for the paying family only. The others pay their share of the full price.
@@ -61,6 +65,8 @@ A hint under the total always says: "Enter what was actually charged or paid."
 ### After posting
 
 A credit for the payer belongs to whoever paid. In the edit form and in the assistant's `save_item`, the payer therefore cannot be changed while a receipt expense has a negative line that is a fixed amount for the old payer alone. The message says to void the expense and check the receipt again. Moving the line automatically was rejected: it would recalculate every other line with today's people and weights. An older app or a direct API call is not stopped.
+
+If the people of the plan change while the expense waits offline, the fixed amounts of a credit no longer fit. The conflict screen then does not resubmit the expense. It sends the person back to the review, or to the expense if that is already posted.
 
 ## Step 2: reading and storing
 
@@ -132,6 +138,8 @@ Both compare the total, which is what the card was charged, so neither rule chan
 | Not a credit: remove it | Keine Gutschrift: entfernen |
 | Enter what was actually charged or paid. | Gib an, was tatsächlich abgebucht oder bezahlt wurde. |
 | This expense has a credit for Rossi only. To change who paid, void the expense and review the receipt again. | Diese Ausgabe enthält eine Gutschrift nur für Rossi. Um zu ändern, wer bezahlt hat, storniere die Ausgabe und prüfe den Beleg erneut. |
+| Who takes part in the plan has changed, so discard this change and review the receipt again. | Beim Programmpunkt hat sich geändert, wer dabei ist: Verwirf diese Änderung und prüfe den Beleg erneut. |
+| Who takes part in the plan has changed, so discard this change and enter it again. | Beim Programmpunkt hat sich geändert, wer dabei ist: Verwirf diese Änderung und gib sie noch einmal ein. |
 
 The printed label is not translated. "Prämie" and "Guthaben" are avoided: the first also means an insurance premium, the second is used for a Wise balance. The chosen words go into `translating.md`.
 
@@ -179,9 +187,9 @@ The scorer counts credits found, invented and hidden. Hidden means that the tota
 | 2 | Self-check: same total with the credit dropped, one of two credits dropped, an item changed by a cent with a higher total. The first reading stays. | New |
 | 2 | v1.0.0, run from its tag, shows a difference for a receipt with a credit, stops on a draft with an answer, and posts and voids the expense. Balances and credits are unchanged when the new version returns. | New |
 
-New tests: `tests/receipt-credits.test.ts`, `tests/browser/receipt-credits.spec.ts` and `tests/receipt-credits-rollback.test.ts`. The existing tests of conversion, duplicates and Wise links pass unchanged. So do type check, build and the full Playwright matrix. Independent code and security reviews approve the shipped tree.
+New tests: `tests/receipt-credits.test.ts`, `tests/browser/receipt-credits.spec.ts`, `tests/receipt-credits-rollback.test.ts` and, for the receipts and the scorer of the measurement, `tests/receipt-fixtures.test.ts`. The existing tests of conversion, duplicates and Wise links pass unchanged. So do type check, build and the full Playwright matrix. Independent code and security reviews approve the shipped tree.
 
-Without an automatic test: the operator reads the open question in both languages, by their own decision instead of two readers from outside. A model that did not write the texts reviewed them on 24 December 2026, and its corrections are in the table above.
+Without an automatic test: the operator reads the open question in both languages, by their own decision instead of two readers from outside. A model that did not write the texts reviewed them on 24 December 2026, and its corrections are in the table above. The two sentences about a changed plan were added on 25 December and have not been read by anyone else.
 
 ## The picture of a trip (M06)
 
@@ -192,13 +200,14 @@ Asked for by the operator on 25 December 2026. Today the first photo added to th
 - **Stored** as one optional field on the trip, `coverPhotoId`. There is no migration. The server accepts only a photo of the same trip.
 - **One rule in one place.** A shared function returns the chosen photo if it is still on the trip, otherwise the first photo, otherwise none. The trip list and Today both use it.
 - **Removed photo.** If the chosen photo, its stay or its plan is removed, the field is cleared and the first photo is used again.
-- **Connection.** Like adding photos, it needs one. Without a connection the app says so and changes nothing.
+- **Connection.** Like adding photos, it needs one. Without a connection the app says so and changes nothing, also if the person has gone on to another photo or closed it.
 - **Older versions** ignore the field and show the first photo. The rollback test checks that they keep it when they save the trip.
 
 | English | German |
 |---|---|
 | Use as trip picture | Als Reisebild verwenden |
 | This is the trip's picture | Das ist das Reisebild |
+| Changing the trip picture… | Reisebild wird geändert… |
 | Trip picture changed. | Reisebild geändert. |
 | The trip picture could not be changed. | Das Reisebild konnte nicht geändert werden. |
 

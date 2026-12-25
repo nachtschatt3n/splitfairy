@@ -7,7 +7,7 @@ A receipt can be partly paid with a reward, a gift card or store credit. The rea
 ## Decision
 
 - **The total stays what was charged.** A credit is a negative line. If it belongs to the payer, it lowers only the payer's share, and the others pay their share of the full price.
-- **Nobody guesses who gets a credit.** The review asks, chooses nothing in advance, and cannot be confirmed before the answer. With one family on the trip there is no question.
+- **Nobody guesses who gets a credit.** The review asks, chooses nothing in advance, and cannot be confirmed before the answer. With one family on the trip there is no question, and a credit without an answer that counts is the payer's.
 - **An open difference leads to the same question**, because the reader will miss some credits.
 - **A family that bought nothing gets nothing**, unless a person chooses that.
 
@@ -37,6 +37,8 @@ The first two are stored in the review draft as two special targets. They become
 
 A payer's credit belongs to whoever paid. The edit form and `save_item` refuse a new payer while a receipt expense has a negative line that is a fixed amount for the old payer alone. The way out is to void the expense and review the receipt again. An older app or a direct API call is not stopped.
 
+Both answers are stored as fixed amounts for families, so they do not follow a plan whose people change later. If that happens while the expense waits offline, the conflict screen does not resubmit it. It says to discard the change and review the receipt again, or, for an expense already posted, to make the change again there. A posted expense keeps its shares.
+
 ## Reading and storing
 
 - The model returns `credits`, a list of label and amount, beside `items`. The server uses the absolute amount and drops zeros. The rule for the total does not change.
@@ -46,13 +48,15 @@ A payer's credit belongs to whoever paid. The edit form and `save_item` refuse a
 
 ## Old and new together
 
-What v1.0.0 is expected to do, to be shown by the rollback test:
+What v1.0.0 does, run from its tag in [`tests/receipt-credits-rollback.test.ts`](../../../tests/receipt-credits-rollback.test.ts):
 
 | Case | Result |
 | --- | --- |
 | A receipt with `credits` | It does not know the field, sees a difference and stops. |
-| A review draft with one of the two special targets | It says that nobody shares the line, and stops. |
-| An expense with a credit | An ordinary expense. It can be posted, voided and restored. |
+| A review draft with one of the two special targets | It says that nobody shares the line, and stops. The answer is still there when the new version returns. |
+| A review draft with an unanswered credit | It asks who shares the item, and stops. |
+| An expense with a credit | An ordinary expense. It can be posted, edited, voided and restored. |
+| Two receipts with `credits` that are combined | It leaves the field, which the new version then ignores, because the number of pages no longer fits. |
 
 ## Rejected
 

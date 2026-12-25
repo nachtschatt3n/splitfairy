@@ -16,7 +16,7 @@ A redeemed reward, voucher, gift card or store credit is not an item. The reader
 
 The review shows credits under "Paid by" and asks for each one who gets it: everyone, only the paying family, or somebody else. Nothing is chosen in advance, and the receipt cannot be confirmed before the answer. If the items are above the total, the button for the difference adds a line with the same question. The total is always the amount actually charged or paid.
 
-After posting, the payer of an expense with a credit for the payer alone cannot be changed in the app or through `save_item`. Void the expense and review the receipt again.
+After posting, the payer of an expense with a credit for the payer alone cannot be changed in the app or through `save_item`. Void the expense and review the receipt again. If the people of a plan change while such an expense waits offline, the conflict screen sends the person back to the review instead of resubmitting it.
 
 ## Review and retry
 
