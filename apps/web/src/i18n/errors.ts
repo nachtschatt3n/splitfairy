@@ -145,6 +145,7 @@ const DE:German<typeof ERRORS>={
  PAYER_UNKNOWN:'Die Familie, die bezahlt hat, gibt es nicht mehr.',
  RECEIPT_EXPENSE_DRAFT:'Bestätige die Ausgabe zum Beleg, statt einen Entwurf zu speichern.',
  PAYERS_MISMATCH:'Die bezahlten Beträge ergeben nicht die Summe.',
+ PAYER_HAS_CREDIT:({family})=>`Diese Ausgabe enthält eine Gutschrift nur für ${family}. Um zu ändern, wer bezahlt hat, storniere die Ausgabe und prüfe den Beleg erneut.`,
  HISTORY_UNVERIFIED:'Lass die früheren Anteile von einem Organisator prüfen, bevor du diese Ausgabe änderst.',
  STATUS_ONLY:'Beim Stornieren oder Wiederherstellen dürfen sich Betrag, Zahler und Aufteilung nicht ändern.',
  PARTICIPANTS_CHANGED:'Beim Programmpunkt sind inzwischen andere dabei. Prüfe die Aufteilung noch einmal.',
@@ -275,5 +276,7 @@ export const storedError=(error:unknown):{error:string;code?:string;params?:Erro
 };
 /** The refusal of a foreign amount, before it is sent. */
 export const foreignClosed=(currency:PaidCurrency)=>getLanguage()==='de'?DE.FOREIGN_ENTRY_CLOSED({currency}):errorMessage('FOREIGN_ENTRY_CLOSED',{currency});
+/** Why the payer stays, before an edit is sent. */
+export const payerHasCredit=(family:string)=>getLanguage()==='de'?DE.PAYER_HAS_CREDIT({family}):errorMessage('PAYER_HAS_CREDIT',{family});
 /** For tests: every German text, to check against the English ones. */
 export const GERMAN_ERRORS={...DE,...LOCAL_DE} as Record<ErrorCode|LocalErrorCode,string|((params:never)=>string)>;

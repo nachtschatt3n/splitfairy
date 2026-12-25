@@ -1,10 +1,11 @@
-import {errorText,foreignClosed} from './i18n/errors.js';
+import {errorText,foreignClosed,payerHasCredit} from './i18n/errors.js';
 import {t as common} from './i18n/common.js';
 import {t as spend} from './i18n/expenses.js';
 import {t} from './i18n/money.js';
 import {api,type ExpenseRevision} from './api.js';
 import {Fragment,useEffect,useRef,useState,type FormEvent} from 'react';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
+import {payerCredit} from '../../../packages/domain/src/credits.js';
 import {AmountRead,expenseCents} from './amount.js';
 import {deviceDateTime,number} from './format.js';
 import {formatCurrency} from './currency.js';
@@ -114,6 +115,8 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
    payersChanged=true;
    payers=[{familyId:payer,amount:total}];
   }
+  const credited=payersChanged&&payerCredit(expense,payers);
+  if(credited)return {error:payerHasCredit(familyName(trip,credited))};
   if((payersChanged||total!==expense.total)&&(!payers.length||payers.reduce((n,row)=>n+row.amount,0)!==total))return {error:t.contributionsMustBe(formatCurrency(Math.abs(total),currency))};
   if(!recalculate)return {total,entryTotal:typedTotal,payers,lines:expense.lines,allocations:expense.allocations,changed:payersChanged};
   const event=trip.events.find(item=>item.id===eventId);

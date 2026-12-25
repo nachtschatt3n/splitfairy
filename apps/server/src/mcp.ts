@@ -6,7 +6,8 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {z} from 'zod';
 import {ORDINARY} from './rooms.js';
 import {similarTo} from '../../../packages/domain/src/duplicates.js';
-import {ERRORS} from '../../../packages/domain/src/errors.js';
+import {ERRORS,errorMessage} from '../../../packages/domain/src/errors.js';
+import {payerCredit} from '../../../packages/domain/src/credits.js';
 import {CURRENCIES,EXTRA_CURRENCIES,PAID_CURRENCIES,convertCents,currenciesInUse,entryOf,foreignEntryClosed,isExtra,rate,tripRate,type Expense,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
@@ -63,6 +64,11 @@ function refuseRelabel(base:any,item:any){
  if([base,item].some(e=>isExtra(e.entryCurrency))&&(item.entryCurrency??base.entryCurrency)!==base.entryCurrency
   &&(item.entryTotal===undefined||item.entryRate===undefined||(item.entryTotal===base.entryTotal&&item.entryRate===base.entryRate)))
   throw new Error('A new entryCurrency needs its own entryTotal and entryRate');
+}
+/** A credit for the payer belongs to whoever paid, so that cannot change under it. */
+function refusePayer(trip:Trip,old:Expense|undefined,item:any){
+ const id=old&&Object.hasOwn(item,'payers')?payerCredit(old,item.payers):undefined;
+ if(id)throw new Error(errorMessage('PAYER_HAS_CREDIT',{family:trip.families.find(f=>f.id===id)?.name??id}));
 }
 
 function tripView(trip:Trip,requested:readonly Section[]){
@@ -213,11 +219,11 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
    const {allocations:_a,authorId:_b,...base}=(entity==='expense'&&old?named(old as Expense):old??{}) as any;
    let value={...base,...item,id:old?.id??randomUUID(),version:old?.version??0};
    if(entity==='expense'){
-    refusePaid(item);refuseRelabel(base,item);
+    refusePaid(item);refuseRelabel(base,item);refusePayer(view.trip,old as Expense|undefined,item);
     value=stored(value);
    }else if(entity==='stay'&&value.bookingExpense){
     const cost=view.trip.expenses.find(e=>e.id===value.bookingExpense.id);
-    refusePaid(value.bookingExpense);refuseRelabel(cost?named(cost):{},value.bookingExpense);
+    refusePaid(value.bookingExpense);refuseRelabel(cost?named(cost):{},value.bookingExpense);refusePayer(view.trip,cost,value.bookingExpense);
     value.bookingExpense=stored(value.bookingExpense);
    }
    const next=await command(trip_id,entity,'save',old?.version??0,value,separate(view.trip,not_duplicate_of));
