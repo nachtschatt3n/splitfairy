@@ -1,6 +1,6 @@
 # 018. Feedback, crash reports and usage statistics
 
-**Status** Accepted. Feedback is planned for [v1.2.0](../../releases/v1.2.0/plan.md) (P02, P04, P05), crash reports and screen sizes for [v1.3.0](../../releases/v1.3.0/plan.md) (P03, P06). The [release register](../../releases/README.md) says what is released.
+**Status** Accepted. Feedback is released in [v1.2.0](../../releases/v1.2.0/plan.md) (P02, P04, P05). Crash reports and screen sizes are planned for [v1.3.0](../../releases/v1.3.0/plan.md) (P03, P06). The [release register](../../releases/README.md) says what is released.
 
 Until now the browser told the server one thing: the class of an error, when the crash screen appeared. Nobody could say in the app that something is wrong or missing, an error outside the crash screen left no trace, and nobody knew which screens the app has to fit.
 

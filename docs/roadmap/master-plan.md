@@ -23,6 +23,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.24.2](../releases/v0.24.2/plan.md) | H22 | Windows and tabs opened in quick succession stay open. | `7ce11e09` · `sha256:f0203ef4…` |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | The first stable release, with the application of v0.24.2. Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. | `7d2ff46c` · `sha256:e9a08c0d…` |
 | [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. | `98b60a0c` · `sha256:5fcd8ba6…` |
+| [v1.2.0](../releases/v1.2.0/plan.md) | P02, P04, P05 | Feedback with a number and a picture, an overview for the administrator, and request IDs in the log ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). | `669510a8` · `sha256:420df942…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -36,8 +37,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.2.0](../releases/v1.2.0/plan.md) | P02, P04, P05 | **Next.** Feedback with a number and a picture, an overview for the administrator, and request IDs in the log ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
-| v1.3.0 | P03, P06 | Crash reports without an account, and screen sizes after a yes. No release plan yet. |
+| [v1.3.0](../releases/v1.3.0/plan.md) | P03, P06 | **Next.** Crash reports without an account, and screen sizes after a yes ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
