@@ -196,8 +196,11 @@ export type ReceiptStatus='queued'|'processing'|'review'|'failed'|'posted'|'dism
 /** `currency`: what the receipt is printed in, read off the paper rather than assumed from the
  *  trip. Absent on receipts scanned before this was recorded, which are read as the trip currency.
  *  `reading`: a scan in another currency than EUR or USD, or in one that could not be determined (then
- *  without `currency`). The older fields stay empty beside it. Read it with `receiptReading`. */
-export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;currency?:Currency;reading?:{printed:string;currency?:ExtraCurrency;total:number;items:{label:string;amount:number}[];pages:number};error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
+ *  without `currency`). The older fields stay empty beside it. Read it with `receiptReading`.
+ *  `credits`: rewards, gift cards and the like the receipt was partly paid with, in positive cents of the printed
+ *  currency, beside the items of either spelling. An older app does not know them, sees a difference and stops;
+ *  among the items it would share them silently. Read them with `receiptCredits`. */
+export type Receipt={id:string;status:ReceiptStatus;items:{label:string;amount:number}[];total:number|null;merchant:string;date:string;currency?:Currency;reading?:{printed:string;currency?:ExtraCurrency;total:number;items:{label:string;amount:number}[];pages:number};credits?:{lines:{label:string;amount:number}[];pages:number};error:string|null;version:number;authorId:string;expenseId?:string|null;pages?:number};
 /** A picture of a place (a stay); the image lives on the server, next to the receipts. */
 /** A document attached to a stay, such as a booking confirmation. */
 export type StayFile={id:string;stayId:string;name:string;mime:string;size:number;authorId:string;author:string;at:string};
@@ -242,6 +245,8 @@ export function withPaidKept<E extends Pick<ExpenseInput,'total'|'entryCurrency'
 }
 /** v0.19.0 combines photos without knowing `reading`, so one made from fewer photos no longer counts. */
 export const receiptReading=(receipt:Receipt)=>receipt.reading?.pages===(receipt.pages??1)?receipt.reading:undefined;
+/** The same for the credits: read from fewer photos than the receipt has now, they no longer count. */
+export const receiptCredits=(receipt:Receipt)=>receipt.credits?.pages===(receipt.pages??1)?receipt.credits.lines:[];
 /** The currencies an amount may be stated in. `stated` are those already in use on the form or the
  *  record: dropping one would relabel its amount as the trip's own money. */
 export function entryCurrencies(trip:Rates,...stated:(PaidCurrency|''|undefined)[]):PaidCurrency[]{
