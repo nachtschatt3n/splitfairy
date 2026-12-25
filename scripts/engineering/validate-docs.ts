@@ -21,6 +21,8 @@ for(const [dir, names] of Object.entries(required)) for(const name of names.spli
 }
 for(const file of entryPoints) if(!existsSync(file)||!read(file).includes('(AGENTS.md)'))errors.push('Missing canonical instructions in '+file);
 for(const term of ['guardrails.md','agent-workflow.md','current-state.md','master-plan.md','definition-of-done.md','engineering:preflight'])if(!read('AGENTS.md').includes(term))errors.push('AGENTS.md missing '+term);
+// Reports go through GitHub's private reporting, so the file names that way and no address.
+if(!read('SECURITY.md').includes('Report a vulnerability')||/[^\s@]+@[^\s@]+\.\w/.test(read('SECURITY.md')))errors.push('SECURITY.md must name private vulnerability reporting and no email address');
 const releases=readdirSync('docs/releases').filter(f=>/^v\d+\.\d+\.\d+$/.test(f));
 if(!releases.length)errors.push('No release records');
 for(const version of releases) {
@@ -46,7 +48,7 @@ for(const version of releases) {
     else if(name==='plan.md'&&(!/\b[A-Z]\d\d/.test(read(file))||!read(file).includes('acceptance.md')))errors.push('Need feature and acceptance in '+file);
   }
 }
-const files=['AGENTS.md',...entryPoints,...readdirSync('docs',{recursive:true,encoding:'utf8'}).filter(f=>f.endsWith('.md')).map(f=>'docs/'+f)];
+const files=['AGENTS.md','SECURITY.md',...entryPoints,...readdirSync('docs',{recursive:true,encoding:'utf8'}).filter(f=>f.endsWith('.md')).map(f=>'docs/'+f)];
 for(const file of files.filter(existsSync)) {
   for(const match of read(file).replace(/```[\s\S]*?```/g,'').matchAll(/\]\(([^\s)#]+)/g)){
     const target=match[1];

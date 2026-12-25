@@ -132,6 +132,10 @@ Trip access requires active membership. Receipt photos are stored on your server
 
 [MIT](LICENSE) © 2026 Mathias Uhl
 
+## Security
+
+Report a vulnerability privately, as described in the [security policy](SECURITY.md).
+
 ## Contributing
 
 Start with [engineering instructions](AGENTS.md) and the [documentation map](docs/README.md).
