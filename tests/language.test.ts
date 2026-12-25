@@ -182,7 +182,7 @@ it('explains every amount field, and only leaves out rates, shares and percentag
    fields++;expect(text.slice(index,next<0?undefined:next).includes(`<AmountRead value={${value}} `),`${file}: ${value} has no AmountRead of its own`).toBe(true);
   }
  }
- expect([fields,hints]).toEqual([10,10]);
+ expect([fields,hints]).toEqual([11,11]);
 });
 
 describe('errors',()=>{

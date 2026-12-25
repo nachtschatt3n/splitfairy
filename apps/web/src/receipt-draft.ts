@@ -1,4 +1,6 @@
-import {convertAmounts,convertCents,CURRENCIES,currenciesInUse,entryFields,isoDate,money as validCents,PAID_CURRENCIES,rate as rateSchema,receiptReading,tripRate,type Expense,type ExpenseInput,type PaidCurrency,type Receipt,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
+import {allocateExpense} from '../../../packages/domain/src/accounting.js';
+import {bearing,convertCredits,shareCredits} from '../../../packages/domain/src/credits.js';
+import {convertAmounts,convertCents,CURRENCIES,currenciesInUse,entryFields,isoDate,money as validCents,PAID_CURRENCIES,rate as rateSchema,receiptCredits,receiptReading,tripRate,type Expense,type ExpenseInput,type PaidCurrency,type Receipt,type Split,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {parseCents} from './amount.js';
 import {formatCurrency,list,money,number} from './format.js';
 import {rateField} from './paid-in.js';
@@ -7,14 +9,17 @@ import {t} from './i18n/receipts.js';
 export {parseCents};
 /** A split made with the split editor (equally, exact, percent, shares, adjust, by family), or why it is not complete. */
 export type CustomSplit={mode:SplitMode;weights:{id:string;weight:number}[];fixed:{familyId:string;amount:number}[];personFixed:{personId:string;amount:number}[];people:number}|{error:string};
-/** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split). */
-export type DraftItem={key:string;label:string;amount:string;target:string;needsTarget?:boolean;suggested?:boolean;custom?:CustomSplit};
+/** `target`: '' for everyone, an event (meal or activity) ID, 'family:<id>', 'person:<id>', or 'custom' (then `custom` holds the split).
+ *  `credit`: a reward, gift card or the like, with a negative amount. It can also have one of the two CREDIT targets, which
+ *  become amounts only when the expense is built. v1.0.0 knows neither: it says that nobody shares the line, and stops. */
+export type DraftItem={key:string;label:string;amount:string;target:string;needsTarget?:boolean;suggested?:boolean;custom?:CustomSplit;credit?:true};
 /** `currency` is what the receipt is PRINTED in, which need not be the trip's; '' while nobody has said which it is. Every amount in the
  *  draft — items and total alike — is in that currency, exactly as typed, and is converted once when
  *  the expense is built. `rate` is how many trip-currency units one of them buys, only once somebody typed it:
  *  until then the trip's rate counts, also when it is corrected while the review waits (`rateText`). */
 export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:PaidCurrency|'';rate?:string;items:DraftItem[]};
-export type TargetTotal={target:string;name:string;people:number;amount:number;items:number};
+/** `people` is null for a credit that goes by family. */
+export type TargetTotal={target:string;name:string;people:number|null;amount:number;items:number};
 export function parseRate(value:string):number|null{
  const normalized=value.trim().replace(',','.');
  // '.92' is accepted everywhere else a rate is typed; refusing it only here would be a trap.
@@ -44,6 +49,8 @@ export function currencyChoices(printed:string,trip:Trip,read:PaidCurrency|''=''
  const likely=meant.length?[...meant.filter(c=>used.includes(c)),...meant.filter(c=>!used.includes(c))]:read&&!used.includes(read)?[...used,read]:used;
  return {likely,others:PAID_CURRENCIES.filter(c=>!likely.includes(c))};
 }
+/** A credit nobody has answered for. */
+export const creditLine=(key:string,label:string,amount:string):DraftItem=>({key,label,amount,target:'',needsTarget:true,credit:true});
 export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,makeKey:()=>string):ReceiptDraft{
  const date=receiptDate(receipt.date);
  const {currency,total,items}=readingOf(receipt,trip);
@@ -51,12 +58,17 @@ export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,
  const target=sameDay.length===1?sameDay[0].id:'';
  return {title:receipt.merchant||t.receipt,date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(total),
   currency,
-  items:items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1}))};
+  items:[...items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target,suggested:!!target,needsTarget:!target&&trip.people.length>1})),
+   ...receiptCredits(receipt).map(line=>creditLine(makeKey(),line.label,extractedAmount(-Math.abs(line.amount))))]};
 }
 /** The rate of a draft for its field: as typed, else the trip's. Empty in the trip's own currency, without a rate and while the currency is open. */
 export const rateText=({rate,currency}:ReceiptDraft,trip:Trip)=>rate??(currency?rateField(tripRate(trip,currency)):'');
 const FAMILY='family:',PERSON='person:';
 export const CUSTOM='custom';
+/** Everyone pays less, in proportion to what each family bears of the items. */
+export const CREDIT_SHARED='credit:shared';
+/** Whoever is in "Paid by" pays less, also after that is corrected. */
+export const CREDIT_PAYER='credit:payer';
 export const familyTarget=(familyId:string)=>`${FAMILY}${familyId}`;
 export const personTarget=(personId:string)=>`${PERSON}${personId}`;
 const familyOf=(trip:Trip,target:string)=>target.startsWith(FAMILY)?trip.families.find(f=>f.id===target.slice(FAMILY.length)):undefined;
@@ -109,6 +121,27 @@ export function restoreReview(saved:ReceiptReviewState,fresh:ReceiptDraft,receip
 export function withCurrency({rate,...draft}:ReceiptDraft,currency:PaidCurrency):ReceiptDraft{
  return {...draft,currency,...(currency===draft.currency&&rate?{rate}:{})};
 }
+const customOf=(item:DraftItem)=>item.target===CUSTOM&&item.custom&&!('error' in item.custom)?item.custom:undefined;
+/** How one line is split, by any answer that does not depend on the other lines. */
+function lineSplit(item:DraftItem,amount:number,trip:Trip):Split{
+ const custom=customOf(item);
+ if(custom){const {mode,weights,fixed,personFixed}=custom;return {amount,eventId:null,mode,weights,fixed,personFixed};}
+ const event=item.target?trip.events.find(e=>e.id===item.target):undefined;
+ return {amount,eventId:event?.id??null,eventVersion:event?.version,weights:sharers(trip,item.target),fixed:[],personFixed:[]};
+}
+/** What each family bears of the goods, after discounts. */
+const borne=(splits:Split[],trip:Trip)=>{
+ const each=splits.flatMap(s=>allocateExpense({total:s.amount,payers:[{familyId:'-',amount:s.amount}],splits:[s]},trip.people));
+ return bearing(trip.families,each);
+};
+/** Whether some family bears a positive amount. As long as an item is unfinished, nobody knows yet, so it is taken as given. */
+function shareable(goods:DraftItem[],trip:Trip):boolean{
+ if(!goods.length||goods.some(i=>i.needsTarget||parseCents(i.amount)===null))return true;
+ try{return borne(goods.map(i=>lineSplit(i,parseCents(i.amount)!,trip)),trip).length>0;}catch{return true;}
+}
+/** With one family on the trip there is nobody to choose, so nothing is asked. It is not stored: a family that joins later brings the question back. */
+export const asksForCredits=(trip:Trip)=>trip.families.length!==1;
+const withOnlyFamily=(items:DraftItem[],trip:Trip)=>asksForCredits(trip)?items:items.map(i=>i.credit&&i.needsTarget?{...i,target:CREDIT_PAYER,needsTarget:false}:i);
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  // Everything here is checked in the currency the receipt was PRINTED in. Conversion happens once,
  // afterwards, in expenseFromDraft: converting first and checking second would make an inconsistent
@@ -116,31 +149,36 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  const tripCurrency=trip.currency??'EUR';
  const foreign=!!draft.currency&&draft.currency!==tripCurrency;
  const rate=foreign?parseRate(rateText(draft,trip)):null;
- const invalid=draft.items.filter(i=>i.label.trim()===''||parseCents(i.amount)===null).map(i=>i.key);
- const reviewed=draft.items.reduce((n,i)=>n+(parseCents(i.amount)??0),0);
+ const items=withOnlyFamily(draft.items,trip),goods=items.filter(i=>!i.credit),credits=items.filter(i=>i.credit);
+ const canShare=shareable(goods,trip),payer=trip.families.find(f=>f.id===draft.payer);
+ const unanswered=(i:DraftItem)=>!!i.credit&&(!i.target||!!i.needsTarget||i.target===CREDIT_SHARED&&!canShare);
+ const invalid=items.filter(i=>i.label.trim()===''||parseCents(i.amount)===null).map(i=>i.key);
+ const sum=(list:DraftItem[])=>list.reduce((n,i)=>n+(parseCents(i.amount)??0),0),reviewed=sum(items);
  const total=parseCents(draft.total);
  const groups=new Map<string,TargetTotal>();
- for(const item of draft.items){
+ for(const item of items){
   const amount=parseCents(item.amount)??0;
-  if(item.needsTarget)continue;
+  if(item.needsTarget||unanswered(item))continue;
   // Each custom split is its own row, named after its item.
   const custom=item.target===CUSTOM,id=custom?`${CUSTOM}:${item.key}`:item.target;
-  const people=custom?(item.custom&&!('error' in item.custom)?item.custom.people:0):sharers(trip,item.target).filter(share=>share.weight>0).length;
-  const group=groups.get(id)??{target:id,name:custom?t.customItem(item.label.trim()):targetName(trip,item.target),people,amount:0,items:0};
+  const answer=item.target===CREDIT_SHARED?t.everyoneLess:item.target===CREDIT_PAYER?payer?t.onlyLess(payer.name):t.discountOrCredit:undefined;
+  const people=answer?null:custom?customOf(item)?.people??0:sharers(trip,item.target).filter(share=>share.weight>0).length;
+  const group=groups.get(id)??{target:id,name:answer??(custom?t.customItem(item.label.trim()):targetName(trip,item.target)),people,amount:0,items:0};
   group.amount+=amount;group.items++;groups.set(id,group);
  }
- const unfinished=draft.items.filter(i=>i.target===CUSTOM&&(!i.custom||'error' in i.custom));
+ const unfinished=items.filter(i=>i.target===CUSTOM&&!customOf(i));
  const emptyTargets=[...groups.values()].filter(g=>g.people===0);
  const difference=total===null?null:total-reviewed;
  const problems:string[]=[];
  // Where the missing rate is in the list: a trip that takes no foreign amounts does not ask for one.
  let missingRate=-1;
  if(!draft.currency)problems.push(t.chooseCurrency);
- if(!draft.items.length)problems.push(t.addItemFirst);
- if(draft.items.some(i=>i.needsTarget))problems.push(t.assignAll);
+ if(!goods.length)problems.push(t.addItemFirst);
+ if(goods.some(i=>i.needsTarget))problems.push(t.assignAll);
+ for(const cents of new Set(credits.filter(unanswered).map(i=>parseCents(i.amount))))if(cents!==null)problems.push(t.chooseCredit(formatCurrency(Math.abs(cents),draft.currency)));
  if(invalid.length)problems.push(t.invalidItems(money(499)));
  if(total===null)problems.push(t.enterTotal);
- else if(draft.items.every(i=>(parseCents(i.amount)??0)===0))problems.push(t.nothingOnIt);
+ else if(items.every(i=>(parseCents(i.amount)??0)===0))problems.push(t.nothingOnIt);
  else if(difference!==0)problems.push((difference!>0?t.below:t.above)(formatCurrency(Math.abs(difference!),draft.currency)));
  for(const item of unfinished)problems.push(t.itemProblem(item.label.trim(),item.custom&&'error' in item.custom?item.custom.error:t.finishSplit));
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
@@ -154,7 +192,7 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // screen says what is wrong instead of the confirm failing after it is sent.
   else if(total!==null&&total!==0){
    const converted=convertCents(total,rate);
-   const lines=draft.items.map(i=>convertCents(parseCents(i.amount)??0,rate));
+   const lines=items.map(i=>convertCents(parseCents(i.amount)??0,rate));
    if(!validCents.safeParse(converted).success||lines.some(v=>!validCents.safeParse(v).success))
     problems.push(t.tooLarge(formatCurrency(total,draft.currency),number(rate)));
    else if(converted===0)problems.push(t.roundsToNothing(formatCurrency(total,draft.currency),number(rate),tripCurrency));
@@ -162,30 +200,46 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
   // An exact amount inside a custom split is typed in the receipt's currency and is only part of
   // its item, so it is not covered by the one conversion that makes the items add up. Rather than
   // convert it on its own and let the rounding land somewhere nobody can see, say so plainly.
-  if(draft.items.some(i=>i.target===CUSTOM&&i.custom&&!('error' in i.custom)&&(i.custom.fixed.length>0||i.custom.personFixed.length>0)))
+  if(items.some(i=>customOf(i)?.fixed.length||customOf(i)?.personFixed.length))
    problems.push(t.foreignCustom(draft.currency));
  }
- return {reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,missingRate,ready:problems.length===0};
+ // What to offer for a difference. A line that cancels a credit is never offered; the items alone matching the total
+ // means that either the full price was entered or the credit is none.
+ const gap:'none'|'credit'|'deposit'|'choose'=!difference?'none':difference<0?'credit':!credits.length?'deposit':sum(goods)===total?'choose':'none';
+ return {gap,canShare,unanswered:credits.filter(unanswered).map(i=>i.key),reviewed,total,difference,currency:draft.currency,foreign,rate,groups:[...groups.values()].sort((a,b)=>b.amount-a.amount),invalid,problems,missingRate,ready:problems.length===0};
 }
 /** Turns a reviewed draft into an expense with one line per item: split by its meal/activity, one family or person, everyone, or its custom split. */
 export function expenseFromDraft(draft:ReceiptDraft,trip:Trip,receiptId:string,makeId:()=>string):ExpenseInput{
  const summary=reviewSummary(draft,trip);
  if(!summary.ready)throw new Error(summary.problems[0]);
+ const items=withOnlyFamily(draft.items,trip),goods=items.filter(i=>!i.credit),credits=items.filter(i=>i.credit);
  // The ledger is kept in one currency. A receipt printed in another is checked above against its
- // OWN printed total, then converted here exactly once: the total on its own, and the items
- // together so that they still add up to it to the cent.
- const typed=draft.items.map(item=>parseCents(item.amount)!);
+ // OWN printed total, then converted here exactly once: the goods together, so that they add up to
+ // the cent as on a receipt without a credit, and the credits with what is left to the total.
+ const cents=(list:DraftItem[])=>list.map(item=>parseCents(item.amount)!),printed=cents(goods),printedGoods=printed.reduce((n,c)=>n+c,0);
  const total=summary.foreign?convertCents(summary.total!,summary.rate!):summary.total!;
- const amounts=summary.foreign?convertAmounts(typed,summary.rate!,total):typed;
- const lines=draft.items.map((item,index)=>{
-  const amount=amounts[index];
-  const event=item.target?trip.events.find(e=>e.id===item.target):undefined;
-  if(item.target===CUSTOM&&item.custom&&!('error' in item.custom)){const {mode,weights,fixed,personFixed}=item.custom;return {id:makeId(),label:item.label.trim(),amount,splits:[{amount,eventId:null,mode,weights,fixed,personFixed}]};}
-  return {id:makeId(),label:item.label.trim(),amount,splits:[{amount,eventId:event?.id??null,eventVersion:event?.version,weights:sharers(trip,item.target),fixed:[],personFixed:[]}]};
- });
+ const amounts=summary.foreign?convertAmounts(printed,summary.rate!,convertCents(printedGoods,summary.rate!)):printed;
+ const off=summary.foreign?convertCredits(printedGoods,cents(credits),summary.rate!):cents(credits);
+ const splits=new Map(goods.map((item,i)=>[item,lineSplit(item,amounts[i],trip)]));
+ const shared=credits.flatMap((item,i)=>item.target===CREDIT_SHARED?[{item,amount:off[i]}]:[]);
+ const shares=shared.length?shareCredits(shared.map(s=>s.amount),borne([...splits.values()],trip)):[];
+ const fixed=(amount:number,families:Split['fixed']):Split=>({amount,eventId:null,weights:[],fixed:families,personFixed:[]});
+ credits.forEach((item,i)=>splits.set(item,item.target===CREDIT_PAYER?fixed(off[i],[{familyId:draft.payer,amount:off[i]}])
+  :item.target===CREDIT_SHARED?fixed(off[i],shares[shared.findIndex(s=>s.item===item)]):lineSplit(item,off[i],trip)));
+ const lines=items.map(item=>{const split=splits.get(item)!;return {id:makeId(),label:item.label.trim(),amount:split.amount,splits:[split]};});
  const entry=summary.foreign&&draft.currency?{currency:draft.currency,total:summary.total!,rate:summary.rate!}:undefined;
  // A receipt that was not read in EUR or USD needs a statement either way, or the server takes the command for an old app's.
  const read=trip.receipts.some(r=>r.id===receiptId&&receiptReading(r));
  return {id:makeId(),title:draft.title.trim(),date:draft.date,category:draft.category,total,payers:[{familyId:draft.payer,amount:total}],lines,notes:'',receiptIds:[receiptId],status:'posted',version:0,
   ...entryFields(entry),...(read&&!entry?{paid:null}:{})};
+}
+/** What every family but the payer would pay if a credit got this answer, or nothing while something else is missing. */
+export function creditOutcome(draft:ReceiptDraft,trip:Trip,key:string,target:string):{name:string;amount:number}[]{
+ const next={...draft,items:draft.items.map(i=>i.key===key?{...i,target,needsTarget:false}:i)};
+ if(!reviewSummary(next,trip).ready)return [];
+ try{
+  const {total,payers,lines}=expenseFromDraft(next,trip,'',()=>'');
+  const rows=allocateExpense({total,payers,splits:lines.flatMap(l=>l.splits)},trip.people);
+  return trip.families.filter(f=>f.id!==draft.payer).map(f=>({name:f.name,amount:rows.reduce((n,r)=>n+(r.familyId===f.id?r.amount:0),0)})).filter(f=>f.amount);
+ }catch{return [];}
 }

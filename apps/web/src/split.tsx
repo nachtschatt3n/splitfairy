@@ -21,6 +21,8 @@ export function splitWho(trip:Trip,s:Split,start=false):string{
  if(s.eventId){const event=trip.events.find(x=>x.id===s.eventId);return event?say.event(event.title):say.removedEvent;}
  const families=s.fixed.map(f=>f.familyId);
  const ids=new Set([...s.weights.filter(w=>w.weight>0).map(w=>w.id),...(s.personFixed??[]).map(f=>f.personId),...trip.people.filter(p=>families.includes(p.familyId)).map(p=>p.id)]);
+ // A family can carry a fixed amount, such as a credit for whoever paid, without having people.
+ if(!ids.size&&families.length===1){const family=trip.families.find(f=>f.id===families[0]);if(family)return say.only(family.name);}
  if(trip.people.length&&trip.people.every(p=>ids.has(p.id)))return say.everyone;
  if(ids.size===1){const person=trip.people.find(p=>ids.has(p.id));return person?say.only(person.name):say.onlyOnePerson;}
  const family=trip.families.find(f=>{const members=trip.people.filter(p=>p.familyId===f.id);return members.length===ids.size&&members.every(p=>ids.has(p.id));});
