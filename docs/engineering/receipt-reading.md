@@ -178,7 +178,8 @@ required a list of credits after the items, and there were none to list. `dk-hot
 - `credits` is no longer required, so the answer can end after the items.
 - Rules on the server (`receipt-lines.ts`) leave out a credit whose label says only a way of paying or a total. They
   leave out a voucher for the next purchase, and a line that names only a tax, if the receipt adds up without it. A
-  printed full total adds up without any credit, so one word the rules do not know keeps the line.
+  printed full total adds up without any credit, so one word the rules do not know keeps a line that looks like a payment, a total or a tax.
+  A voucher for the next purchase stays only with a word for redeemed that the rule knows.
 - The self-check may drop a credit that the second reading proves to be such a voucher or tax. It is also told to leave
   out included tax. The first question is unchanged.
 

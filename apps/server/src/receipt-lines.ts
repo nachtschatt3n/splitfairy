@@ -1,7 +1,8 @@
 /** Lines the model lists although the prompt says to leave them out. A prompt is a request; these are rules. Each one
  *  needs a label that says so in full, and all but the first also the sums of the receipt. The sums alone prove little:
  *  if only the full total is printed, the items make it up without any credit, and nobody would be asked about one that
- *  was dropped. So one word that is not known keeps the line. Amounts are in cents, credits positive. */
+ *  was dropped. So one word that is not known keeps a line that looks like a payment, a total or a tax. A voucher for the
+ *  next purchase is the other way round: it stays only with a word for redeemed. Amounts are in cents, credits positive. */
 type Line={label:string;amount:number};
 const plain=(label:string)=>label.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
 const words=(label:string)=>plain(label).match(/\p{L}+/gu)??[];
@@ -29,7 +30,7 @@ const AROUND=list(`included inclusive incl including inkl inklusive enthalten en
 /** Only a tax: "GST included", "dont TVA 5,5%". Not "Gutschein (0% MwSt)" and not "Café (TVA 10%)". */
 const isTax=(label:string)=>{const all=words(label);return all.some(word=>TAX.has(word))&&all.every(word=>TAX.has(word)||AROUND.has(word));};
 /** A voucher with "next purchase" in its name that says it was redeemed on this receipt. A word too many only makes the review ask. */
-const REDEEMED=/\b(?:redeemed|applied|used|eingelost\w*|verrechnet\w*|angerechnet\w*|utilise\w*|deduite?s?|canjead\w*|aplicad\w*|utilizad\w*|usad[oa]s?|riscattat\w*|utilizzat\w*|usat[oaie]|ingewisseld\w*|gebruikte?|verzilverde?|indl[oø]st\w*|innl[oø]st\w*|inlost\w*)\b/;
+const REDEEMED=/\b(?:redeemed|applied|deducted|redemption|(?<!be )used|eingeloe?st\w*|einlosung|abgezogen\w*|verrechnet\w*|angerechnet\w*|utilisee?s?|appliqu\w*|deduite?s?|canjead\w*|aplicad\w*|descontad\w*|utilizad\w*|usad[oa]s?|riscattat\w*|utilizzat\w*|scontat\w*|usat[oaie]|ingewisseld\w*|gebruikte?|ingeleverd\w*|verzilverde?|indl[oø]st\w*|innl[oø]st\w*|inlost\w*|brugt|brukt|anvand\w*)\b/;
 
 /** `proven`: the credits left out because the receipt adds up without them, not for their label alone. A voucher that
  *  was redeemed, but named like one for the next purchase, is lost here if only the full total is printed. */

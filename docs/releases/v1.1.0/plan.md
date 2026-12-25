@@ -74,12 +74,12 @@ The model's answer may have `credits`, a list of label and amount beside `items`
 
 The list is read separately and leniently. If it is missing or malformed, or if items and credits exceed 500 lines together, the credits are ignored and the rest of the reading is kept.
 
-**Rules after the model.** `apps/server/src/receipt-lines.ts` leaves out what the model lists against the prompt. One word that the rule does not know keeps the line.
+**Rules after the model.** `apps/server/src/receipt-lines.ts` leaves out what the model lists against the prompt. In the first and the last row, one word that the rule does not know keeps the line.
 
 | Line | Left out |
 |---|---|
 | A credit named only after a way of paying or a total | Always |
-| A credit named after the next purchase, unless the label says it was redeemed | If the receipt adds up without it |
+| A credit named after the next purchase, unless the label has a word for redeemed that the rule knows | If the receipt adds up without it |
 | A credit or item that names only a tax the prices include, such as "GST included" | If the receipt adds up without it, and not with it |
 
 **The self-check** compares items minus credits with the total. Its text also names a redeemed credit as something that may be missing.

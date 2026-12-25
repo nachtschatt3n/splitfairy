@@ -21,7 +21,7 @@ describe('a way of paying, or a total,',()=>{
 describe('a voucher for the next purchase',()=>{
  const goods:Lines=[['Kite',1995],['Chalk',350]];
  it('is left out when the receipt adds up without it',()=>{
-  for(const label of ['Gutschein für den nächsten Kauf','Gutschein nächster Einkauf','Voucher for your next purchase','Bon pour votre prochain achat','Vale para su próxima compra','Buono per il prossimo acquisto','Gutschein einlösbar beim nächsten Einkauf'])expect(strip(goods,[[label,500]],2345).credits,label).toEqual([]);
+  for(const label of ['Gutschein für den nächsten Kauf','Gutschein nächster Einkauf','Voucher for your next purchase','Bon pour votre prochain achat','Vale para su próxima compra','Buono per il prossimo acquisto','Gutschein einlösbar beim nächsten Einkauf','Voucher to be used on your next purchase','Bon à utiliser lors de votre prochain achat'])expect(strip(goods,[[label,500]],2345).credits,label).toEqual([]);
   expect(strip(goods,[['Reward',345],['Voucher next visit',500]],2000).credits).toEqual(['Reward']);
  });
  it('stays when it was redeemed here, or when nobody can tell',()=>{
@@ -31,7 +31,7 @@ describe('a voucher for the next purchase',()=>{
   expect(strip(goods,[[label,500],['Card',1845]],2345).credits).toEqual([label]);
   expect(strip(goods,[[label,500]],2300).credits).toEqual([label]);
   expect(strip(goods,[['NEXT Gift Card',500]],2345).credits).toEqual(['NEXT Gift Card']);
-  for(const redeemed of ['Next Purchase Coupon redeemed','Voucher next purchase used','Gutschein nächster Einkauf eingelöst','Eingelöster Gutschein nächster Einkauf','Vale próxima compra aplicado','Bon prochain achat déduit','Waardebon volgende aankoop gebruikt','Buono prossimo acquisto utilizzato'])expect(strip(goods,[[redeemed,500]],2345).credits,redeemed).toEqual([redeemed]);
+  for(const redeemed of ['Next Purchase Coupon redeemed','Voucher next purchase used','Gutschein nächster Einkauf eingelöst','Eingelöster Gutschein nächster Einkauf','Vale próxima compra aplicado','Bon prochain achat déduit','Waardebon volgende aankoop gebruikt','Buono prossimo acquisto utilizzato','Bon prochain achat appliqué','Next purchase coupon deducted','NEXT PURCHASE VOUCHER REDEMPTION','Gutschein nächster Einkauf abgezogen','Gutschein nächster Einkauf eingeloest','Einlösung Gutschein nächster Einkauf','Vale próxima compra descontado','Buono prossima spesa scontato','Rabat næste køb brugt','Kupong neste kjøp brukt','Rabatt nästa köp använd','Bon volgende aankoop ingeleverd'])expect(strip(goods,[[redeemed,500]],2345).credits,redeemed).toEqual([redeemed]);
  });
  it('does not take a real credit with it when only the full total is printed',()=>{
   for(const label of ['Voucher next visit','Rabat næste køb','Kupong neste kjøp','Rabatt nästa köp'])expect(strip(goods,[['Reward',345],[label,500]],2345).credits,label).toEqual(['Reward']);

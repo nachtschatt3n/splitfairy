@@ -43,7 +43,7 @@ Both answers are stored as fixed amounts for families, so they do not follow a p
 
 - The model may return `credits`, a list of label and amount, beside `items`. The server uses the absolute amount and drops zeros. The rule for the total does not change.
 - If the list is missing or malformed, or items and credits exceed 500 lines together, the credits are ignored and the rest of the reading is kept.
-- Rules on the server leave out a credit that names only a way of paying or a total. If the receipt adds up without them, they also leave out a voucher for the next purchase and tax that the prices include. One word that a rule does not know keeps the line, because a credit that disappears on a receipt with only the full total is never asked about.
+- Rules on the server leave out a credit that names only a way of paying or a total. If the receipt adds up without them, they also leave out a voucher for the next purchase and tax that the prices include. One word that the rules for payments, totals and tax do not know keeps the line. A voucher for the next purchase stays only with a word for redeemed that the rule knows. The rules are this narrow because a credit that disappears on a receipt with only the full total is never asked about.
 - The self-check compares items minus credits with the total. It is skipped if the items alone equal the total and a credit was found. A second reading is never taken if its credits add up to less than those of the first, not counting what these rules left out, or if it raises the total and has no credit.
 - The receipt gets an optional field `credits`, with its lines and the number of pages they were read from. It is valid for every currency and ignored if the number of pages no longer fits. A new reading and a merge clear it. No stored trip is migrated.
 
@@ -71,6 +71,6 @@ What v1.0.0 does, run from its tag in [`tests/receipt-credits-rollback.test.ts`]
 - An ordinary discount that the reader missed costs one more tap.
 - A total misread too low on an ordinary receipt may need a person to correct it.
 - If the reader misses a credit and the printed total is the one before it, or if it reads a voucher as a discount, the totals match and nothing asks. A hint under the total says to enter what was actually charged or paid.
-- A redeemed voucher that is named after the next purchase, without a word for redeemed, is left out if only the full total is printed. The same happens to a difference that equals a line that names only a tax to the cent, for example because the subtotal was read as the total. Nothing asks then.
+- A redeemed voucher that is named after the next purchase, without a word for redeemed that the rule knows, is left out if only the full total is printed. The same happens to a difference that equals a line that names only a tax to the cent, for example because the subtotal was read as the total. Nothing asks then.
 - A person who moves to another family while an expense with a shared credit waits offline leaves the credit with the old family.
 - Double entries and Wise links compare the total, which is what was charged, so their rules do not change.
