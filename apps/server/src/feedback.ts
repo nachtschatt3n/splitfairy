@@ -21,14 +21,15 @@ function admitted(store:Store,user:User,submission:string){
  if(n>=REPORT_LIMITS.perHour)throw new LimitError('FEEDBACK_LIMIT');
  return null;
 }
-/** Stores a report. Sent again after a lost answer it stays one report, with the text and the picture of the last time. */
+/** Stores a report. Sent again after a lost answer it stays one report, with the text and the picture of the last time. With other words it is new to the administrator. */
 function save(store:Store,user:User,{submission,kind,text,technical}:FeedbackInput,picture:Buffer|null):{number:string;kept:boolean}{
  const {db}=store;db.exec('BEGIN IMMEDIATE');
  try{
   let number=admitted(store,user,submission);
   if(!number)do number=newReportNumber();while(db.prepare('SELECT 1 FROM feedback WHERE number=?').get(number));
   db.prepare(`INSERT INTO feedback(number,user_id,submission,kind,text,technical,created) VALUES(?,?,?,?,?,?,?)
-   ON CONFLICT(user_id,submission) DO UPDATE SET kind=excluded.kind,text=excluded.text,technical=excluded.technical`).run(number,user.id,submission,kind,text,JSON.stringify(technical),Date.now());
+   ON CONFLICT(user_id,submission) DO UPDATE SET kind=excluded.kind,text=excluded.text,technical=excluded.technical,
+    done=CASE WHEN text=excluded.text AND kind=excluded.kind THEN done END,announced=announced AND text=excluded.text AND kind=excluded.kind`).run(number,user.id,submission,kind,text,JSON.stringify(technical),Date.now());
   db.prepare('DELETE FROM feedback_pictures WHERE number=?').run(number);
   const {bytes,mine}=db.prepare('SELECT coalesce(sum(length(data)),0) bytes,coalesce(sum(user_id=?),0) mine FROM feedback_pictures JOIN feedback USING(number)').get(user.id) as {bytes:number;mine:number};
   const kept=!!picture&&mine<REPORT_LIMITS.picturesEach&&bytes+picture.length<=REPORT_LIMITS.picturesBytes;

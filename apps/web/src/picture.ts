@@ -10,7 +10,7 @@ import {getLanguage} from './language.js';
  */
 const HTML='http://www.w3.org/1999/xhtml',SVG='http://www.w3.org/2000/svg';
 /** Nobody may tell from a picture that somebody links to Wise (decision 014). The form is inside its card. */
-const REMOVED='script,style,link,noscript,template,.wise-card,.wise-sheet,.wise-mark';
+const WISE='.wise-card,.wise-sheet,.wise-mark',REMOVED=`script,style,link,noscript,template,${WISE}`;
 /** Photos, and shapes that show data: shares of the spending, packing progress, an airline's colours. */
 const BOXES='img,picture,video,canvas,iframe,object,embed,.spend-bar,.progress,.airline-badge';
 /** Classes that tell the sign of an amount. */
@@ -39,10 +39,28 @@ const px=(n:number)=>`${Math.round(n*10)/10}px`;
 const wide=(n:number)=>px(Math.max(1,Math.ceil(n/STEP))*STEP);
 
 /**
+ * Reads the page as if nothing about Wise were on it: how far a page is scrolled, and how high a form is, would tell of a link
+ * that was only left out of the copy. It is all put back before the browser paints.
+ */
+function withoutWise<T>(read:()=>T):T{
+ const hidden=[...document.querySelectorAll<HTMLElement>(WISE)].filter(element=>!element.querySelector('[role="dialog"]')),focused=document.activeElement;
+ const styles=hidden.map(element=>element.getAttribute('style')),scrolled=new Map<Element,[number,number]>();
+ for(const element of hidden)for(let at:Element|null=element;at;at=at.parentElement)if(at.scrollTop||at.scrollLeft)scrolled.set(at,[at.scrollTop,at.scrollLeft]);
+ for(const element of hidden)element.style.setProperty('display','none','important');
+ try{return read();}
+ finally{
+  hidden.forEach((element,i)=>{const style=styles[i];element.setAttribute('style',style??'');if(style===null)element.removeAttribute('style');});
+  for(const [element,[top,left]] of scrolled)element.scrollTo({top,left,behavior:'instant'});
+  if(document.activeElement!==focused&&focused instanceof HTMLElement)focused.focus({preventScroll:true});
+ }
+}
+
+/**
  * The page as a report may show it: the visible part, in an SVG that still needs its styles (see `takePicture`). Reads the
  * page at once, before a form can open above it. Exported for the tests.
  */
-export function maskedCopy():SVGSVGElement{
+export const maskedCopy=():SVGSVGElement=>withoutWise(readPage);
+function readPage():SVGSVGElement{
  const root=document.documentElement,width=root.clientWidth,height=window.innerHeight,classes=styledClasses(),language=getLanguage();
  const fixed=new Set([...fixedTexts(language),...fixedErrors(language)].filter(text=>!/\bwise\b/i.test(text)));
  /** The name of a trip is marked where it is written: "Coast" is a name for one trip and a label elsewhere. */
@@ -115,7 +133,7 @@ const dataAddress=(blob:Blob)=>new Promise<string>((resolve,reject)=>{const read
 /** Firefox measures `vh` in an image differently, so shares of the window become pixels. */
 const inPixels=(css:string)=>css.replace(/(\d*\.?\d+)[dsl]?v([hw])\b/g,(_,share,side)=>px(Number(share)*(side==='h'?window.innerHeight:window.innerWidth)/100));
 /** An image loads nothing from outside, so the styles and the fonts in use are written into it. */
-async function styles(){
+export async function styles(){
  const sheets=await Promise.all([...document.querySelectorAll<HTMLLinkElement|HTMLStyleElement>('link[rel=stylesheet],style')].map(async from=>
   from instanceof HTMLStyleElement?{css:from.textContent??'',base:location.href}:{css:await(await fetch(from.href)).text(),base:from.href}));
  const loaded=[...document.fonts],FACE=/@font-face\s*\{[^}]*\}/g,count=sheets.reduce((n,{css})=>n+(css.match(FACE)?.length??0),0);let at=0;
@@ -135,7 +153,7 @@ async function styles(){
  const dark=matchMedia('(prefers-color-scheme:dark)').matches;
  return `${parts.join('\n').replace(/(@media\s*)\(\s*prefers-color-scheme:\s*dark\s*\)/g,`$1${dark?'':'not '}all`)}
 svg{color-scheme:${dark?'dark':'light'}}*{animation:none!important;transition:none!important;scrollbar-width:none}
-x-bar{display:inline-block;max-width:100%;border-radius:3px;background:currentColor;opacity:.35;vertical-align:middle}`;
+:where(*){min-width:0}x-bar{display:inline-block;max-width:100%;border-radius:3px;background:currentColor;opacity:.35;vertical-align:middle}`;
 }
 async function draw(svg:SVGSVGElement):Promise<Blob|null>{
  const style=document.createElementNS(SVG,'style');style.textContent=await styles();svg.prepend(style);

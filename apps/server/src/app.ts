@@ -67,8 +67,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  app.server.prependListener('request',(request,response)=>identify(request.url,response,randomUUID()));
  app.addHook('onRequest',async(request,reply)=>identify(request.url,reply.raw,request.id));
  /** One line for each answer of 500 or more, also when nobody waits for it any more: the pattern of the route, never the address. */
+ const chosen=new WeakSet<FastifyRequest>();/* answers that say a feature is switched off: no failure */
  app.addHook('onSend',async(request,reply)=>{
-  if(reply.statusCode>=500)app.log.error({event:'request_failed',id:request.id,...loggedRoute(request.method,request.routeOptions.url),status:reply.statusCode,ms:Math.round(reply.elapsedTime)},'request answered with a server error');
+  if(reply.statusCode>=500&&!chosen.has(request))app.log.error({event:'request_failed',id:request.id,...loggedRoute(request.method,request.routeOptions.url),status:reply.statusCode,ms:Math.round(reply.elapsedTime)},'request answered with a server error');
  });
  const parseJson=app.getDefaultJsonParser('error','error');
  app.addContentTypeParser('application/json',{parseAs:'buffer'},(request,body:Buffer,done)=>{
@@ -99,7 +100,11 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const {tripId}=request.params as {tripId?:string};
   if(tripId)config.store.writeRole(auth(request),tripId);
   const source=request.headers.origin;
-  if(source){try{if(secure?source!==origin:new URL(source).host!==request.headers.host){reply.status(403).send(failed('CROSS_ORIGIN_WRITE'));}}catch{reply.status(403).send(failed('ORIGIN_INVALID'));}}
+  if(source){
+   let ours;try{ours=secure?source===origin:new URL(source).host===request.headers.host;}catch{return reply.status(403).send(failed('ORIGIN_INVALID'));}
+   // Returned, so that the framework does not go on to read the body of a refused request.
+   if(!ours)return reply.status(403).send(failed('CROSS_ORIGIN_WRITE'));
+  }
  });
  const person=(request:FastifyRequest)=>auth(request).id;
  // Most answers about a trip carry the whole of it, and stay in memory until they have been read.
@@ -141,7 +146,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  // Address lookup for restaurants, via OpenStreetMap Nominatim (one request per search, as its usage policy asks).
  app.get('/api/v1/places',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async(request,reply)=>{
   auth(request);const q=z.string().trim().min(3).max(200).parse((request.query as {q?:string}).q);
-  if(!config.placesUrl){reply.status(503);return failed('ADDRESS_LOOKUP_OFF');}
+  if(!config.placesUrl){chosen.add(request);reply.status(503);return failed('ADDRESS_LOOKUP_OFF');}
   const url=new URL(config.placesUrl);url.searchParams.set('q',q);url.searchParams.set('format','jsonv2');url.searchParams.set('limit','5');url.searchParams.set('addressdetails','0');
   try{
    const response=await fetch(url,{headers:{'User-Agent':'Splitfairy (self-hosted trip planner)','Accept-Language':'en'},signal:AbortSignal.timeout(8000)});

@@ -76,7 +76,8 @@ export async function normalizeReportPicture(data:string){
  if(source.toString('latin1',0,3)!=='\xff\xd8\xff')throw new InputError('PHOTO_INVALID');
  return heavy(async()=>{
   try{
-   const limitInputPixels=40_000_000;await checkPhoto(source,limitInputPixels);
+   // Not much larger than the app makes it: a small file can hold thousands of passes over a large picture.
+   const limitInputPixels=(2*pictureSide)**2;await checkPhoto(source,limitInputPixels);
    const upright=sharp(source,{limitInputPixels}).rotate().resize({width:pictureSide,height:pictureSide,fit:'inside',withoutEnlargement:true});
    // A second encoding can come out larger than the first.
    for(const quality of [82,65,45]){const image=await upright.clone().jpeg({quality,mozjpeg:true}).toBuffer();if(image.length<=pictureBytes)return image;}

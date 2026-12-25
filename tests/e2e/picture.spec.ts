@@ -194,6 +194,42 @@ for(const {language,locale} of languages)test.describe(`in ${language}`,()=>{
    expect(textsOf(await copyOf(page,bundle)).filter(x=>x===name),screen).toHaveLength(screen==='tripSettings'?1:0);
   }
  });
+ test('a scrolled expense does not tell by its position that it is linked to Wise',async({page,world,bundle})=>{
+  const seen={} as Record<Variant,string[]>;
+  for(const variant of ['one','two'] as const){
+   world.use(variant);seen[variant]=[];await show(page,world,'expense',false);
+   await expect(dialog(page).locator('.wise-mark')).toHaveCount(VARIANTS[variant].wise?1:0);
+   // Something to scroll on every window. Added to both, so it makes no difference between them.
+   await dialog(page).locator('.modal-head').evaluate(head=>{const space=document.createElement('div');space.style.gridTemplateColumns='1fr';space.innerHTML='<p>·</p>'.repeat(60);head.parentElement!.append(space);});
+   for(const share of [.3,1]){
+    const before=await dialog(page).evaluate((form,share)=>{const box=[form,...form.querySelectorAll('*')].find(x=>x.scrollHeight>x.clientHeight+50&&/auto|scroll/.test(getComputedStyle(x).overflowY))!;
+     box.setAttribute('data-box','');box.scrollTop=share===1?1e6:300;(form.querySelector('button') as HTMLElement).focus({preventScroll:true});return box.scrollTop;},share);
+    expect(before).toBeGreaterThan(200);
+    const copy=await copyOf(page,bundle);
+    // The form alone: how far the page behind it is scrolled depends on the names in it.
+    seen[variant].push(copy.slice(copy.lastIndexOf('class="modal-backdrop')).replace(/<x-mask.*?<\/x-mask>/g,'<x-mask/>').replace(/(<select[^>]*style="width: )\d+px/g,'$1_'));
+    // The page itself is as it was.
+    expect(await page.locator('[data-box]').evaluate(box=>box.scrollTop)).toBe(before);
+    expect(await dialog(page).locator('button').first().evaluate(button=>button===document.activeElement)).toBe(true);
+    if(VARIANTS[variant].wise)await expect(dialog(page).locator('.wise-mark')).toHaveCSS('display','block');
+   }
+  }
+  expect(seen.one).toEqual(seen.two);expect(seen.one[0]).not.toBe(seen.one[1]);
+ });
+ test('the name of a trip in an invitation is covered too',async({page,world,bundle})=>{
+  const name=language==='de'?'Stadt':'City';
+  await page.route('**/api/v1/invites',route=>route.fulfill({json:[{id:'i1',tripId:'t9',tripName:name,role:'viewer',expiresAt:new Date(Date.now()+86_400_000).toISOString(),invitedBy:'Zyxmark'}]}));
+  await show(page,world,'trips',false);await expect(page.locator('[data-private]').filter({hasText:name})).toBeVisible();
+  expect(textsOf(await copyOf(page,bundle))).not.toContain(name);
+ });
+ test('nothing sticks out of the picture of a receipt with rewards',async({page,world,bundle})=>{
+  await show(page,world,'receipt',false);await load(page,bundle);
+  // Drawn with the styles of the picture, because the copy alone has other ones than the page.
+  const wide=await page.evaluate(async()=>{const s=(window as any).sfPicture,svg:SVGSVGElement=s.maskedCopy(),style=document.createElementNS('http://www.w3.org/2000/svg','style');
+   style.textContent=await s.styles();svg.prepend(style);svg.style.position='fixed';svg.style.top='0';document.body.append(svg);
+   const form=[...svg.querySelectorAll('.modal')].at(-1)!,edge=form.getBoundingClientRect().right,out=[...form.querySelectorAll('button,input,select,p,x-bar')].filter(x=>{const box=x.getBoundingClientRect();return box.width>0&&box.right>edge+1;}).map(x=>`${x.localName}.${x.className}`);svg.remove();return out;});
+  expect(wide).toEqual([]);
+ });
  test('a fixed error message stays readable',async({page,world,bundle})=>{
   await show(page,world,'invite',false);world.state.refuse=true;
   await dialog(page).locator('input[type=email]').fill('zyxmark@example.invalid');await dialog(page).locator('[type=submit]').click();

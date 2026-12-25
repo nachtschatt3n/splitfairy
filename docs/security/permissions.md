@@ -12,6 +12,6 @@
 
 Any current member, including a viewer and on an archived trip, can keep private links between expenses and their own Wise transactions. Only the person who made a link can see or remove it. Organizers and administrators have no access through the app.
 
-Anyone with an account can send feedback in the browser and take back their own report. They cannot read reports, also not their own. Everyone but the installation administrator gets the same `403` for a report that exists and one that does not. A picture of a report hides names and amounts, because the administrator has no access to a trip without being a member. See [privacy](privacy.md#feedback).
+Anyone with an account can send feedback in the browser and take back their own report. They cannot read reports, also not their own. Everyone signed in but the installation administrator gets the same `403` for a report that exists and one that does not. A picture of a report hides names and amounts, because the administrator has no access to a trip without being a member. See [privacy](privacy.md#feedback).
 
 New channels must use the same permission checks as their source data. See [authorization](../architecture/authorization.md) for open-stream revocation and invitation behavior.

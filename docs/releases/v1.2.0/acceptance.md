@@ -21,7 +21,7 @@ The criteria are in the [plan](plan.md#acceptance-criteria), and this page recor
 | v1.1.0 runs on the new database | Passed locally with the tag `v1.1.0`, `tests/feedback-server.test.ts` |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Not run. Locally everything but Firefox passed |
 | Independent code and security reviews approve the shipped tree | Not started. [Code](review-summary.md), [security](security-summary.md) |
-| The operator reads the German texts | Open |
+| The operator reads the German texts | They approved the form, the page after sending and the overview on 25 December 2026, from pictures |
 | The README names v1.2.0 in the install command | Open |
 | The tested image is the one that runs | Open. The digest in [metrics](metrics.json), compared after the rollout |
 

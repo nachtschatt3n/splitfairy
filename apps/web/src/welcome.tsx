@@ -114,7 +114,7 @@ const GROUPS=['overdue','now','upcoming','past','archived'] as const;
 function TripCard({trip,label,unsent,urgent=false,onOpen}:{trip:TripSummary;label:string;unsent?:Unsent;urgent?:boolean;onOpen:()=>void}){
  return <button className={urgent?'trip-card urgent':'trip-card'} onClick={onOpen} data-trip-theme={trip.theme??'classic'}>
   <span className={trip.cover?'date-block with-photo':'date-block'} aria-hidden="true" style={trip.cover?{backgroundImage:`url(${photoUrl(trip.id,trip.cover,true)})`}:undefined}><small>{month(trip.start)}</small><strong>{Number(trip.start.slice(-2))}</strong></span>
-  <span className="trip-card-text"><strong><bdi data-private="">{trip.name}</bdi></strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span>
+  <span className="trip-card-text"><strong data-private="">{trip.name}</strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span>
    {!!unsent?.waiting&&<span className="trip-status unsent"><CloudUpload size={13} aria-hidden="true"/> {t.unsent.waiting(unsent.waiting)}</span>}
    {!!unsent&&unsent.refused+unsent.photos>0&&<span className="trip-status unsent"><AlertTriangle size={13} aria-hidden="true"/> {t.unsent.refused(unsent.refused+unsent.photos)}</span>}</span>
   <ArrowRight size={18} aria-hidden="true"/>

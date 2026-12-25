@@ -24,6 +24,20 @@ test('an app left open on an old version updates when it comes back to the front
  await reloaded;
 });
 
+test('feedback that could not be sent is not lost to an update',async({page})=>{
+ test.setTimeout(90_000);
+ await signInAsAdmin(page);
+ await page.route('**/api/v1/feedback',route=>route.abort('internetdisconnected'));
+ await page.getByRole('button',{name:'Send feedback'}).filter({visible:true}).first().click();
+ const form=page.getByRole('dialog',{name:'Send feedback'});await form.getByRole('textbox').fill('The list is empty.');
+ await form.getByRole('button',{name:'Send',exact:true}).click();await expect(form.getByRole('alert')).toContainText('Your text stays here.');
+ await form.getByRole('button',{name:'Close'}).click();await expect(form).toHaveCount(0);await page.locator('body').click({position:{x:5,y:5}});
+ await page.route(/\/\?version-check=/,route=>route.fulfill({contentType:'text/html',body:'<script type="module" src="/assets/index-NEWER.js"></script>'}));
+ await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+ await expect(page.getByText('A new version of Splitfairy is ready.')).toBeVisible();
+ await page.getByRole('button',{name:'Send feedback'}).filter({visible:true}).first().click();await expect(form.getByRole('textbox')).toHaveValue('The list is empty.');
+});
+
 /** Counted at the request: a page can reload before its own load event, which would hide that start. */
 const onStart=(page:Page,count:()=>void)=>page.on('request',request=>{if(request.isNavigationRequest()&&request.frame()===page.mainFrame())count();});
 /** Counts every page start, against a server that always reports a newer bundle than the one this page runs. */

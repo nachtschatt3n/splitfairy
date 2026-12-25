@@ -68,6 +68,17 @@ describe('the trace in the browser',()=>{
   bindAccount('');bindAccount('alice');expect(feedbackDraft()?.text).toBe(MARK);expect(technical().screens).toEqual(['today']);
   bindAccount('');bindAccount('beatrice');expect(feedbackDraft()).toBeNull();expect(technical()).toMatchObject({screens:[],requests:[],errors:[]});
  });
+ it('closes the open form, and opens none prepared for somebody else, when the account changes',async()=>{
+  const picture=vi.fn<()=>Promise<Blob|null>>().mockResolvedValue(null);vi.doMock('../apps/web/src/picture.js',()=>({takePicture:picture}));
+  const {askedFeedback,openFeedback,api:{bindAccount}}=await load();
+  try{
+   bindAccount('alice');await openFeedback();expect(askedFeedback()?.owner).toBe('alice');
+   bindAccount('');bindAccount('beatrice');expect(askedFeedback()).toBeNull();
+   let ready=(_:null)=>{};picture.mockReturnValueOnce(new Promise(done=>{ready=done;}));
+   const opening=openFeedback();await vi.waitFor(()=>expect(picture).toHaveBeenCalledTimes(2));
+   bindAccount('');bindAccount('alice');ready(null);await opening;expect(askedFeedback()).toBeNull();
+  }finally{vi.doUnmock('../apps/web/src/picture.js');}
+ });
  it.each<[string,string,string,string,number?]>([
   ['an iPhone','Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1','safari','ios'],
   ['an app on its home screen','Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148','safari','ios'],

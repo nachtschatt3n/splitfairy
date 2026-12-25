@@ -58,16 +58,21 @@ it('writes one line for a request that failed: the ID of the answer and the patt
 });
 
 it('writes it for the failures with words of their own too, and names the address of a person by its pattern',async()=>{
- const {app,lines}=await logged({sendMail:async()=>{throw Object.assign(new Error(MARK),{statusCode:502});},freeSpace:async()=>0});
+ const {app,lines}=await logged({sendMail:async()=>{throw Object.assign(new Error(MARK),{statusCode:502});},placesUrl:'http://127.0.0.1:1/',freeSpace:async()=>0});
  const invited=await app.inject({method:'POST',url:`/api/v1/trips/${trip}/invites`,headers:mine,payload:{email:'zoe@example.invalid'}});
  const places=await app.inject({url:'/api/v1/places?q=Zebrafish',headers:mine});
  const full=await app.inject({method:'POST',url:`/api/v1/trips/${trip}/photos`,headers:mine,payload:{image:'x',stayId:'s'}});
  vi.spyOn(store,'members').mockImplementation(()=>{throw new Error(MARK);});
  const member=await app.inject({method:'DELETE',url:`/api/v1/trips/${trip}/members/zoe%40example.invalid`,headers:mine});
- expect([invited,places,full,member].map(r=>r.statusCode)).toEqual([502,503,507,500]);
- expect(lines.filter(l=>l.event!=='storage_low')).toEqual([line(invited.headers['x-request-id'],'POST','/api/v1/trips/:tripId/invites',502),line(places.headers['x-request-id'],'GET','/api/v1/places',503),
+ expect([invited,places,full,member].map(r=>r.statusCode)).toEqual([502,502,507,500]);
+ expect(lines.filter(l=>l.event!=='storage_low')).toEqual([line(invited.headers['x-request-id'],'POST','/api/v1/trips/:tripId/invites',502),line(places.headers['x-request-id'],'GET','/api/v1/places',502),
   line(full.headers['x-request-id'],'POST','/api/v1/trips/:tripId/photos',507),line(member.headers['x-request-id'],'DELETE','/api/v1/trips/:tripId/members/:email',500)]);
  expect(JSON.stringify(lines)).not.toMatch(/Zebrafish|zoe|example\.invalid/);
+});
+
+it('writes nothing when the address lookup is switched off, which is a choice',async()=>{
+ const {app,lines}=await logged(),answer=await app.inject({url:'/api/v1/places?q=Zebrafish',headers:mine});
+ expect(answer.statusCode).toBe(503);expect(answer.json().code).toBe('ADDRESS_LOOKUP_OFF');expect(lines).toEqual([]);
 });
 
 it('says nothing of Wise in the log when a request to its links fails',async()=>{
@@ -99,4 +104,14 @@ it('gives an ID to the refusals of a server that is stopping',async()=>{
  socket.write('GET /api/v1/config HTTP/1.1\r\nHost: x\r\n\r\n');
  try{await vi.waitFor(()=>expect(text).toContain('Service Unavailable'));expect(text).toMatch(/^HTTP\/1\.1 503/);expect(text).toMatch(/x-request-id: [0-9a-f-]{36}\r\n/i);}
  finally{release();socket.destroy();await closed;}
+});
+
+it('writes nothing about a refused request from elsewhere, also when its body is broken',async()=>{
+ const {app,lines}=await logged(),base=`http://127.0.0.1:${await listen(app)}`;
+ for(const path of [`/trips/${trip}/members/alice%40example.invalid`,'/me/wise-links/w1'])for(const origin of ['https://elsewhere.invalid','no address']){
+  const response=await fetch(`${base}/api/v1${path}`,{method:'DELETE',headers:{...mine,origin,'content-type':'application/json'}});
+  expect(response.status,path+origin).toBe(403);expect((await response.json()).code).toBe(origin==='no address'?'ORIGIN_INVALID':'CROSS_ORIGIN_WRITE');
+ }
+ await new Promise(done=>setTimeout(done,50));
+ expect(lines.filter(l=>!/^Server listening/.test(l.msg))).toEqual([]);
 });

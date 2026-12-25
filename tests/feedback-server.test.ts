@@ -57,6 +57,16 @@ describe('sending',()=>{
   const twice=await Promise.all([1,2,3].map(async()=>send(app,other,report({submission:'00000000-0000-4000-8000-000000000001',picture:await jpeg()}))));
   expect(new Set(twice.map(r=>r.json().number)).size).toBe(1);expect(rows()[0]).toBe(3);
  });
+ it('is new again when it was done and is sent with other words, and stays done when nothing changed',async()=>{
+  const app=await start(),body=report(),tell=()=>announceFeedback(store,async()=>{},'https://x.invalid',owner.email),{number}=(await send(app,other,body)).json();
+  expect(await tell()).toBe(1);await admin(app,'PATCH',number,owner,{done:true});
+  await send(app,other,body);expect((await list(app)).open).toBe(0);expect(await tell()).toBe(0);
+  await send(app,other,{...body,text:'Now with more words'});expect((await list(app)).reports).toMatchObject([{number,doneAt:null}]);expect(await tell()).toBe(1);
+ });
+ it('stores nothing when the session ends while the picture is being made',async()=>{
+  const app=await start({freeSpace:async()=>{store.db.prepare('DELETE FROM sessions WHERE user_id=?').run(other.id);return 1e12;}});
+  expect((await send(app,other,report({picture:await jpeg()}))).statusCode).toBe(401);expect(rows()).toEqual([0,0]);
+ });
  it('takes ten an hour from each account; one sent again does not count',async()=>{
   const app=await start(),bodies=Array.from({length:REPORT_LIMITS.perHour},()=>report());
   for(const body of bodies)expect((await send(app,other,body)).statusCode).toBe(201);
@@ -155,6 +165,7 @@ describe('the picture',()=>{
   expect(noisy.length).toBeGreaterThan(REPORT_LIMITS.pictureBytes);
   const bad:[string,string][]=[['png',(await flat().png().toBuffer()).toString('base64')],['webp',(await flat().webp().toBuffer()).toString('base64')],['svg',Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'+' '.repeat(100)+'</svg>').toString('base64')],
    ['words','not a picture'],['cut off',good.subarray(0,good.length/2).toString('base64')],['only a start',Buffer.concat([Buffer.from([0xff,0xd8,0xff]),Buffer.alloc(500)]).toString('base64')],['too many bytes',noisy.subarray(0,REPORT_LIMITS.pictureBytes+1).toString('base64')],
+   ['more pixels than the app sends',(await flat(3000,2300).jpeg({quality:20}).toBuffer()).toString('base64')],
    ['too many pixels',(await flat(8000,6000).jpeg({quality:20}).toBuffer()).toString('base64')]];
   for(const [name,picture] of bad){
    const answer=await send(app,other,report({picture}));expect(answer.statusCode,name).toBe(201);expect(answer.json().picture,name).toBe('refused');
