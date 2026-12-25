@@ -14,6 +14,7 @@ The operator decided the first three points on 25 December 2026.
 - **Feedback carries the account. Crash reports and statistics carry none**, and no key joins them with feedback. On a small installation the administrator may still guess who it was, from the time and the device. The texts say so.
 - **A picture shows only fixed texts of the app.** Every other text becomes a bar, fields are empty and photos are left out, because the administrator has no access to a trip without being a member. Shapes that show data, such as the spending bar, become plain boxes.
 - **Links to Wise stay invisible**, as [decision 014](014-bank-links.md) promises: not in a picture, a trace, a crash or a log line. The code for Wise is part of the main file of the app, so the server looks up each position in the source and drops those that lie in it.
+- **One general question, not one for each number.** The operator decided this on 25 December 2026. It names every kind of information, and a new kind needs a new question.
 - **The yes to statistics belongs to the account**, so nobody is asked twice. The server checks it and stores the size without the account.
 - **Everything stays in the database of the installation.** No other service is added, and nothing goes to GitHub by itself.
 - **A crash leads to the line in the source.** The build makes source maps, and they stay on the server. None is public, and none contains the text of the source.
