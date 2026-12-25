@@ -123,6 +123,12 @@ export const ERRORS={
  LINK_EXPENSE:'This expense cannot be linked. It may have been voided, or not been sent yet.',
  LINKS_LIMIT:({max}:{max:number})=>`You can have up to ${max} links in one trip. Remove one first`,
  LINKS_TOTAL:({max}:{max:number})=>`You can have up to ${max} links in all your trips. Remove one first`,
+ // Feedback
+ FEEDBACK_EMPTY:'Write a few words first',
+ FEEDBACK_TOO_LONG:'Feedback can have up to 2,000 characters',
+ FEEDBACK_LIMIT:'That was a lot of feedback in a short time. Try again in an hour.',
+ /** The same for a report that never existed and for one of somebody else. */
+ REPORT_NOT_FOUND:'Report not found',
  // Repayments and balances
  BALANCES_REVIEW:'Invalid balances. Review the ledger before settling.',
  BALANCES_BEFORE_ARCHIVE:'Invalid balances must be resolved before archiving',

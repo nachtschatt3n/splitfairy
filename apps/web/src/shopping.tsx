@@ -19,7 +19,7 @@ export function ShoppingSheet({trip,item:latest,save,remove,busy,onClose}:{trip:
  const [text,setText]=useState(item.text),[eventId,setEventId]=useState(item.eventId??''),[buyerId,setBuyerId]=useState(item.buyerId??''),[done,setDone]=useState(item.done);
  // Restaurants have no shopping list.
  const events=shoppable(trip);
- return <Sheet title={t.itemTitle} eyebrow={t.sharedList} onClose={onClose}>
+ return <Sheet title={t.itemTitle} eyebrow={t.sharedList} screen="shoppingItem" onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;if(!await save('shopping',{...item,text:text.trim(),eventId:eventId||null,buyerId:buyerId||null,done},item))return;onClose();}}>
    <label>{t.item}<input value={text} onChange={e=>setText(e.target.value)} autoFocus required/></label>
    <label>{t.for}<select value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">{t.generalShopping}</option>{events.map(e=><option key={e.id} value={e.id}>{mealLabel(e)}</option>)}</select></label>

@@ -162,7 +162,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
   const answer=(how:Parameters<typeof persist>[1])=>{const now=value();if(now)void persist(now,how);};
   return <Question trip={trip} question={question} kind={kind} busy={busy} onTwo={shown=>answer({notDuplicateOf:beside(shown)})} onOne={first=>answer({then:()=>onCompare([first.id,expense.id])})} onShow={first=>{onClose();onOpen(first.id);}}/>;
  };
- return <Sheet title={expense.title} eyebrow={expense.status==='void'?t.voidedExpense:t.expense} onClose={onClose}>
+ return <Sheet title={expense.title} eyebrow={expense.status==='void'?t.voidedExpense:t.expense} screen="expense" onClose={onClose}>
   {failure&&<p role="alert">{failure}</p>}
   {expense.status==='posted'&&!expense.allocations?.length&&<p role="alert">{t.missingShares}</p>}
   {!editing||!editable?<div className="detail">
@@ -281,7 +281,7 @@ export function RepaymentSheet({trip,payment,preset,save,remove,busy,onClose}:{t
    setError(errorText(error,t.couldNotSaveRepayment));
   }
  };
- return <Sheet title={payment?t.editRepayment:t.recordRepayment} eyebrow={t.settleUp} onClose={()=>{if(!saving.current)onClose();}}>
+ return <Sheet title={payment?t.editRepayment:t.recordRepayment} eyebrow={t.settleUp} screen="repayment" onClose={()=>{if(!saving.current)onClose();}}>
   <form className="form-stack" onSubmit={submit}>
    <div className="form-row"><label>{t.from}<select value={from} onChange={e=>setFrom(e.target.value)} required><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
     <label>{t.to}<select value={to} onChange={e=>setTo(e.target.value)} required><option value="">{spend.chooseFamily}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>

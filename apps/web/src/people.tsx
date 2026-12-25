@@ -72,7 +72,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
   }catch(error){setError(errorText(error,t.person.couldNotUpdatePlans));return;}
   if(!await remove('person',editing))return;if(oldFamily?.solo)await remove('family',oldFamily);onClose();
  };
- return <Sheet title={editing?t.editName(editing.name):t.person.add} eyebrow={t.section} onClose={onClose}>
+ return <Sheet title={editing?t.editName(editing.name):t.person.add} eyebrow={t.section} screen="person" onClose={onClose}>
   <form className="form-stack" onSubmit={submit}>
    <label>{common.name}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t.person.firstName} autoFocus required/></label>
    <label>{t.person.share}<select value={weight} onChange={e=>setWeight(e.target.value)}>{weightOptions(weight).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
@@ -95,7 +95,7 @@ function PersonSheet({trip,draft,save,remove,busy,onClose}:{trip:Trip;draft:Pers
 function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save:Save;remove:Remove;busy:boolean;onClose:()=>void;trip:Trip}){
  const [name,setName]=useState(family?.name??''),added=useNewItem('family');
  const empty=!!family&&!trip.people.some(p=>p.familyId===family.id);
- return <Sheet title={family?t.editName(family.name):t.family.add} eyebrow={t.section} onClose={onClose}>
+ return <Sheet title={family?t.editName(family.name):t.family.add} eyebrow={t.section} screen="family" onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;if(!await (family?save('family',{...family,name:name.trim()},family):added.save(save,{name:name.trim(),solo:false})))return;onClose();}}>
    <label>{t.family.name}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t.family.example} autoFocus required/></label>
    <p className="helper">{t.family.hint}</p>
@@ -189,7 +189,7 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
  };
  const outside=trip.events.filter(e=>e.date<start||e.date>end).length;
  const hasMoney=trip.expenses.length>0||trip.payments.length>0;
- return <Sheet title={t.trip.title} eyebrow={trip.name} onClose={onClose}>
+ return <Sheet title={t.trip.title} eyebrow={<bdi data-private="">{trip.name}</bdi>} screen="tripSettings" onClose={onClose}>
   <form className="form-stack" onSubmit={submit}>
    <label>{t.trip.name}<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>{t.trip.firstDay}<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>{t.trip.lastDay}<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
@@ -295,7 +295,7 @@ export function People({onSignupChange,trip,view,user,onAccount,onLogout,save,re
      </div>}
     </div>;})}
     {organizer&&<Button kind="ghost" onClick={onInvite}><Mail size={17}/> {t.invite}</Button>}
-    {organizer&&<div className="settings-block"><span className="eyebrow">{t.trip.title}</span><h3>{trip.name}{trip.archived?` · ${t.archivedTrip}`:''}</h3><p>{fmt(trip.start)} – {fmt(trip.end)}</p><Button kind="secondary" onClick={()=>setTripSheet(true)}><Settings2 size={16}/> {t.editTrip}</Button></div>}
+    {organizer&&<div className="settings-block"><span className="eyebrow">{t.trip.title}</span><h3><bdi data-private="">{trip.name}</bdi>{trip.archived?` · ${t.archivedTrip}`:''}</h3><p>{fmt(trip.start)} – {fmt(trip.end)}</p><Button kind="secondary" onClick={()=>setTripSheet(true)}><Settings2 size={16}/> {t.editTrip}</Button></div>}
     {user?.admin&&<UsagePanel key={user.id} accountId={user.id}/>}
     {user?.admin&&<SignupSetting onChange={onSignupChange}/>}
     {user?.admin&&<MagicLinkTool trip={trip}/>}

@@ -1,4 +1,5 @@
 import {ERRORS,errorMessage,inputCode,isErrorCode,type ErrorCode,type ErrorParams} from '../../../../packages/domain/src/errors.js';
+import type {Language} from '../../../../packages/domain/src/language.js';
 import type {PaidCurrency} from '../../../../packages/domain/src/model.js';
 import {getLanguage} from '../language.js';
 import {plural} from './messages.js';
@@ -165,6 +166,10 @@ const DE:German<typeof ERRORS>={
  LINK_EXPENSE:'Diese Ausgabe kann nicht verknüpft werden. Vielleicht wurde sie storniert oder noch nicht gesendet.',
  LINKS_LIMIT:({max})=>`Du kannst höchstens ${max} Verknüpfungen in einer Reise haben. Löse zuerst eine.`,
  LINKS_TOTAL:({max})=>`Du kannst höchstens ${max} Verknüpfungen in allen deinen Reisen haben. Löse zuerst eine.`,
+ FEEDBACK_EMPTY:'Schreib zuerst ein paar Worte.',
+ FEEDBACK_TOO_LONG:'Feedback darf höchstens 2.000 Zeichen haben.',
+ FEEDBACK_LIMIT:'Das war viel Feedback in kurzer Zeit. Versuch es in einer Stunde noch einmal.',
+ REPORT_NOT_FOUND:'Diese Meldung gibt es nicht.',
  BALANCES_REVIEW:'Die Salden stimmen nicht. Prüfe die Ausgaben, bevor ihr abrechnet.',
  BALANCES_BEFORE_ARCHIVE:'Die Salden stimmen nicht. Klärt das, bevor ihr die Reise archiviert.',
  BALANCES_BEFORE_REPAYMENT:'Die Salden stimmen nicht. Klärt das, bevor ihr eine Rückzahlung eintragt.',
@@ -280,3 +285,5 @@ export const foreignClosed=(currency:PaidCurrency)=>getLanguage()==='de'?DE.FORE
 export const payerHasCredit=(family:string)=>getLanguage()==='de'?DE.PAYER_HAS_CREDIT({family}):errorMessage('PAYER_HAS_CREDIT',{family});
 /** For tests: every German text, to check against the English ones. */
 export const GERMAN_ERRORS={...DE,...LOCAL_DE} as Record<ErrorCode|LocalErrorCode,string|((params:never)=>string)>;
+/** The error texts without a value in them, as `errorText` shows them. A picture of the page may show these too. */
+export const fixedErrors=(language:Language)=>Object.values<unknown>(language==='de'?GERMAN_ERRORS:{...ERRORS,...LOCAL_ERRORS}).filter((text):text is string=>typeof text==='string');

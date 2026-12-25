@@ -51,7 +51,7 @@ export function PhotoViewer({trip,place,start,actions,onClose}:{trip:Trip;place:
   }
   finally{setBusy(false);}
  };
- return <Sheet title={place.name} eyebrow={t.position(i+1,photos.length)} onClose={onClose}>
+ return <Sheet title={place.name} eyebrow={t.position(i+1,photos.length)} screen="photo" onClose={onClose}>
   <div className="photo-viewer" onKeyDown={e=>{if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1);}}>
    <img src={photoUrl(trip.id,photo.id)} alt={t.alt(place.name,i+1)}/>
    {photos.length>1&&<div className="photo-nav"><button type="button" className="icon-button" aria-label={t.previous} onClick={()=>step(-1)}><ChevronLeft size={20}/></button><button type="button" className="icon-button" aria-label={t.next} onClick={()=>step(1)}><ChevronRight size={20}/></button></div>}

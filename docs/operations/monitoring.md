@@ -19,7 +19,8 @@ Each line is one JSON object. Match the `event` field exactly. The names are sta
 | `backup_state_failed` | 50 | `reason` | A backup marker in `DATA_DIR` could not be written. |
 | `receipt_failed` | 40 | `count` | Reading failed for `count` more receipts since the last check, one minute earlier. |
 | `mail_failed` | 40 | `reason` | One email was not accepted by the SMTP server. Count the lines. |
-| `storage_low` | 50 | none | A photo, receipt or document was refused for lack of space. One line for each refusal. |
+| `request_failed` | 50 | `id`, `method`, `route`, `status`, `ms` | The API answered with 500 or more. See [below](#from-a-report-to-its-log-line). |
+| `storage_low` | 50 | none | A photo, receipt, document or the picture of a report was refused for lack of space. One line for each refusal. |
 | `monitoring_failed` | 50 | `reason` | The check behind `backup_overdue` and `receipt_failed` failed. Written once until it works again. |
 
 `reason` is an error code such as `ENOSPC` or `ESOCKET`, the exit status of the backup worker such as `Backup terminated with 1`, or `Other`. The worker prints the cause of its failure to stderr outside these events. That text can contain file paths with trip identifiers.
@@ -28,4 +29,18 @@ Alert on any `backup_overdue`. The server checks at startup and every minute. It
 
 A stopped server or a broken log pipeline writes nothing. Pair the rule with one for no `backup_succeeded` in 26 hours. Backup problems never change `/readyz`, because restarting or removing the server would not repair them.
 
-`receipt_failed` excludes receipts that had failed before the server started. A failure in the last minute before a shutdown is not reported. Three lines without an `event` are matched by `msg`: `receipt processing failed`, `settle reminders failed`, and `sign-in email failed`, which follows the `mail_failed` of a sign-in code. The person who asked for that code gets no error, because it would tell a stranger that the address has access. Alert on `mail_failed`, or nobody notices an outage. The backup worker writes `Backup published, but retention failed` as plain text to stderr.
+`receipt_failed` excludes receipts that had failed before the server started. A failure in the last minute before a shutdown is not reported. Five lines without an `event` are matched by `msg`: `receipt processing failed`, `settle reminders failed`, `feedback mail failed`, `feedback cleanup failed`, and `sign-in email failed`, which follows the `mail_failed` of a sign-in code. The person who asked for that code gets no error, because it would tell a stranger that the address has access. Alert on `mail_failed`, or nobody notices an outage. The backup worker writes `Backup published, but retention failed` as plain text to stderr.
+
+## From a report to its log line
+
+Every answer under `/api/` carries a random `X-Request-Id`. An ID the client sends is ignored. If the answer is 500 or more, the server writes one `request_failed` line:
+
+- `id` is the ID of the answer.
+- `method` and `route` say what was asked for. `route` is the pattern, such as `/api/v1/trips/:tripId`, never the address. Requests to the links to Wise and to unknown addresses have the route `other` and no method.
+- `status` is the status of the answer and `ms` the duration.
+
+[Feedback](../security/privacy.md#feedback) lists the last requests of the sender with the ID of each one that failed. To find the line, open the report at `/account/reports`, unfold "Technical details" and search the log for the ID.
+
+The line replaces `request failed` of v1.1.0 and earlier, so change alert rules that match that `msg`. It also covers failures with a text of their own, such as `502` when an invitation could not be mailed, `503` when the places service does not answer and `507` when space runs out. While the server shuts down, it can answer `503` with an ID that no line has.
+
+When there are new reports, the hourly check sends the administrator one mail and writes `feedback mail sent` with their `count`. `feedback mail failed` means the next hour tries again. The first check runs one minute after a start.

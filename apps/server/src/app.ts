@@ -24,7 +24,9 @@ import {tripPicture} from '../../../packages/domain/src/trip-picture.js';
 import {localDay} from './day.js';
 import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
+import {loggedRoute} from '../../../packages/domain/src/reports.js';
 import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
+import {announceFeedback,pruneFeedback,registerFeedback} from './feedback.js';
 
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
@@ -54,9 +56,20 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  const origin=site.origin;
  const adminEmail=emailSchema.parse(config.adminEmail);
  const app=Fastify({logger:config.logLevel?{level:config.logLevel}:false,logController:new LogController({disableRequestLogging:true}),bodyLimit:BODY_LIMIT,
+  // Made here for each request. One that the client sends is ignored.
+  genReqId:()=>randomUUID(),
   // Longer than the app waits for any answer. An open live update is an answer, not a request, and may last.
   requestTimeout:300_000,trustProxy:config.trustedProxies?.length?config.trustedProxies:false});
  app.server.maxConnections=1000;
+ // On the raw answer, so that the live updates carry it too. The framework answers a broken address, and everything while
+ // it stops, before any hook runs: those get an ID that no line has.
+ const identify=(url:string|undefined,response:ServerResponse,id:string)=>{if(url?.startsWith('/api/'))response.setHeader('X-Request-Id',id);};
+ app.server.prependListener('request',(request,response)=>identify(request.url,response,randomUUID()));
+ app.addHook('onRequest',async(request,reply)=>identify(request.url,reply.raw,request.id));
+ /** One line for each answer of 500 or more, also when nobody waits for it any more: the pattern of the route, never the address. */
+ app.addHook('onSend',async(request,reply)=>{
+  if(reply.statusCode>=500)app.log.error({event:'request_failed',id:request.id,...loggedRoute(request.method,request.routeOptions.url),status:reply.statusCode,ms:Math.round(reply.elapsedTime)},'request answered with a server error');
+ });
  const parseJson=app.getDefaultJsonParser('error','error');
  app.addContentTypeParser('application/json',{parseAs:'buffer'},(request,body:Buffer,done)=>{
   try{checkShape(body,request.routeOptions.config.parts??PARTS);}catch(error){return done(error as Error);}
@@ -66,7 +79,6 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  await app.register(rateLimit,{global:false,keyGenerator:request=>request.ip});
  app.setErrorHandler((error,request,reply)=>{
   const status=error instanceof ZodError||error instanceof InputError?400:error instanceof ConflictError?409:error instanceof AccessError?403:(error as any).statusCode??500;
-  if(status>=500)request.log.error({status},'request failed');
   if(error instanceof AccessError&&request.method==='GET'&&request.routeOptions.url==='/api/v1/trips/:tripId')return reply.status(403).send(failed('TRIP_ACCESS_DENIED'));
   // Server errors stay vague unless written for people (`expose`), like a sign-in email that could not be sent.
   if(status>=500&&!(error as any).expose)return reply.status(status).send(failed('INTERNAL'));
@@ -284,6 +296,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   throw Object.assign(new CodedError('STORAGE_FULL'),{statusCode:507,expose:true});
  };
  const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:[room.enter,checkSpace],config:{parts:UPLOAD_PARTS,small:true}};
+ registerFeedback(app,{store:config.store,sessionUser,room,hasSpace});
  // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);
@@ -461,12 +474,15 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   catch{app.log.warn('usage counter cleanup failed');}
  };
  expireUsage();
+ const expireFeedback=()=>{try{pruneFeedback(config.store);}catch{app.log.warn('feedback cleanup failed');}};
+ expireFeedback();
  if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl,config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
  registerMcp(app,origin,openRoom(person,{each:2_000_000,total:16_000_000,queue:16,least:500_000}).enter);
- // Weekly settle-up reminders after a trip ended: checked every hour (sent in the daytime, once a week per family).
+ // Every hour: weekly settle-up reminders after a trip ended (sent in the daytime, once a week per family), and a mail about new feedback.
  if(config.startWorker!==false){
   const remind=()=>sendSettleReminders(config.store,config.sendMail,origin,{timeZone:config.timeZone}).then(sent=>{for(const s of sent)app.log.info({recipients:s.to.length},'settle reminder sent');}).catch(error=>app.log.error('settle reminders failed'));
-  const first=setTimeout(remind,60_000),hourly=setInterval(()=>{expireUsage();void remind();},3_600_000);first.unref();hourly.unref();
+  const announce=()=>announceFeedback(config.store,config.sendMail,origin,adminEmail).then(count=>{if(count)app.log.info({count},'feedback mail sent');}).catch(()=>app.log.error('feedback mail failed'));
+  const first=setTimeout(()=>{void remind();void announce();},60_000),hourly=setInterval(()=>{expireUsage();expireFeedback();void remind();void announce();},3_600_000);first.unref();hourly.unref();
   app.addHook('onClose',async()=>{clearTimeout(first);clearInterval(hourly);});
  }
  return app;

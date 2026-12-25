@@ -6,7 +6,7 @@ import {currencyName,formatCurrency} from './currency.js';
 import {convertCents,entryCurrencies,receiptReading,tripRate,PAID_CURRENCIES,type PaidCurrency} from '../../../packages/domain/src/model.js';
 import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {useExpenseSave} from './use-expense-save.js';
-import {AmountRead,fmt,money,number,useBackToClose,type Save} from './common.js';
+import {AmountRead,FeedbackButton,fmt,money,number,useBackToClose,useScreen,type Save} from './common.js';
 import {CUSTOM,creditLine,targetName,currencyChoices,draftFromReceipt,expenseFromDraft,familyTarget,parseCents,personTarget,printedSign,rateText,readingOf,restoreReview,reviewSummary,storedReview,withCurrency,type CustomSplit,type ReceiptDraft} from './receipt-draft.js';
 import {ReceiptCredits} from './receipt-credits.js';
 import {receiptDraftStorage} from './offline.js';
@@ -22,7 +22,7 @@ export function ReceiptReview(props:ReviewProps){
  return <ReceiptEditor key={`${trip.id}:${receipt.id}:${receipt.version}`} {...props}/>;
 }
 function ReceiptEditor({trip,user,receipt,today,busy,onClose,save,onDismiss,onCompare,onOpen}:ReviewProps){
- useBackToClose(onClose);
+ useBackToClose(onClose);useScreen('receipt');
  const {id,stored,submit,saving,failure}=useExpenseSave(save,onClose,trip.expenses);
  const [draft,setDraft]=useState<ReceiptDraft>(()=>draftFromReceipt(receipt,trip,today,()=>crypto.randomUUID()));
  const [bulk,setBulk]=useState('');
@@ -92,7 +92,7 @@ function ReceiptEditor({trip,user,receipt,today,busy,onClose,save,onDismiss,onCo
  const customOption=<optgroup label={t.somethingElse}><option value={CUSTOM}>{t.customChoice}</option></optgroup>,targetOptions=<>{targetChoices}{customOption}</>;
  const splitOf=(item:ReceiptDraft['items'][number],legend:string)=>item.target===CUSTOM&&splits[item.key]&&<div className="receipt-item-split"><SplitEditor trip={trip} people={trip.people} total={parseCents(item.amount)??0} currency={draft.currency} value={splits[item.key]} onChange={next=>setSplits(s=>({...s,[item.key]:next}))} legend={legend}/></div>;
  return <div className="modal-backdrop"><div className="modal receipt-modal" role="dialog" aria-modal="true" aria-labelledby="receipt-review-title">
-  <div className="modal-head"><div><span className="eyebrow">{t.eyebrow}</span><h2 id="receipt-review-title">{t.title(receipt.merchant)}</h2></div><button className="icon-button" onClick={onClose} aria-label={common.close}><X/></button></div>
+  <div className="modal-head"><div><span className="eyebrow">{t.eyebrow}</span><h2 id="receipt-review-title">{t.title(receipt.merchant)}</h2></div><div className="modal-actions"><button className="icon-button" onClick={onClose} aria-label={common.close}><X/></button><FeedbackButton/></div></div>
   {loading?<p role="status">{t.loading}</p>:<div className="receipt-layout">
    <div className="receipt-photos">{Array.from({length:receipt.pages??1},(_,i)=>{const url=`/api/v1/trips/${trip.id}/receipts/${receipt.id}/image${i?`?page=${i+1}`:''}`;return <a key={i} className="receipt-photo" href={url} target="_blank" rel="noreferrer"><img src={url} alt={t.photoAlt(i+1,receipt.pages??1)}/><small>{t.openPhoto(i+1,receipt.pages??1)}</small></a>;})}</div>
    <div className="receipt-fields" ref={fields}>

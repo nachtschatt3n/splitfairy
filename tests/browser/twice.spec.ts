@@ -216,7 +216,7 @@ test('three equal expenses are asked about one by one, and the keyboard is enoug
  await card(page).getByRole('button',{name:/Dinner · Pizzeria/}).press('Enter');
  await sheet(page).getByRole('button',{name:'One payment: keep only the right one'}).press('Enter');
  await expect(sheet(page).getByRole('heading',{name:'Please check'})).toBeFocused();
- await sheet(page).getByRole('button',{name:'Back'}).press('Enter');
+ await sheet(page).getByRole('button',{name:'Back',exact:true}).press('Enter');
  await expect(sheet(page).getByRole('heading',{name:'What is right?'})).toBeFocused();
  await page.keyboard.press('Tab');await page.keyboard.press('Tab');
  await expect(sheet(page).getByRole('button',{name:'One payment: keep only the left one'})).toBeFocused();

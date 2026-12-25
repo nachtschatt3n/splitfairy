@@ -58,7 +58,7 @@ function EventSheet({trip,event,day,save,remove,busy,photos,onPhoto,onClose}:{tr
  const del=async()=>{if(!event)return;if(linked){const why=document.getElementById('plan-delete-why');why?.scrollIntoView({block:'center',behavior:'smooth'});why?.classList.add('flash');return;}
   if(!window.confirm(t.confirmDelete(event.title)))return;if(!await remove('event',event))return;onClose();};
  const toggle=(id:string)=>setJoining(j=>j.includes(id)?j.filter(x=>x!==id):[...j,id]);
- return <Sheet title={event?t.edit(event.title):t.add} eyebrow={t.thePlan} onClose={onClose} onDelete={event?()=>void del():undefined} deleteLabel={event?t.delete(event.title):undefined}>
+ return <Sheet title={event?t.edit(event.title):t.add} eyebrow={t.thePlan} screen="event" onClose={onClose} onDelete={event?()=>void del():undefined} deleteLabel={event?t.delete(event.title):undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>{kind==='restaurant'?t.whichRestaurant:t.what}<input value={title} onChange={e=>setTitle(e.target.value)} placeholder={kind==='restaurant'?t.restaurantExample:t.whatExample} autoFocus required/></label>
    <div className="form-row"><label>{t.type}<select value={kind} onChange={e=>setKind(e.target.value as Event['kind'])}>{ORDER.map(k=><option key={k} value={k}>{t.kinds[k]}</option>)}</select></label>

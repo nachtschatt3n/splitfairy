@@ -123,7 +123,7 @@ export function StaySheet({trip,stay,day,save,remove,busy,who,photos,onPhoto,onC
   finally{submitting.current=false;}
  };
  const del=async()=>{if(!stay||!window.confirm(linked?t.confirmRemovePaidStay(stay.name):t.confirmRemoveStay(stay.name)))return;if(!await remove('stay',stay))return;onClose();};
- return <Sheet title={stay?t.edit(stay.name):t.addAStay} eyebrow={t.whereYouSleep} onClose={onClose} onDelete={stay?()=>void del():undefined} deleteLabel={stay?t.removeNamed(stay.name):undefined}>
+ return <Sheet title={stay?t.edit(stay.name):t.addAStay} eyebrow={t.whereYouSleep} screen="stay" onClose={onClose} onDelete={stay?()=>void del():undefined} deleteLabel={stay?t.removeNamed(stay.name):undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>{common.name}<input value={name} onChange={e=>setName(e.target.value)} placeholder={t.stayExample} autoFocus required/></label>
    <label>{t.address}<input value={address} onChange={e=>setAddress(e.target.value)} placeholder={t.addressExample}/></label>
@@ -183,7 +183,7 @@ export function LegSheet({trip,leg,day,save,remove,busy,onClose}:{trip:Trip;leg?
   onClose();
  };
  const del=async()=>{if(!leg||!window.confirm(t.confirmRemoveLeg(leg.from,leg.to)))return;if(!await remove('leg',leg))return;onClose();};
- return <Sheet title={leg?t.editTravel:t.addTravel} eyebrow={t.onTheWay} onClose={onClose} onDelete={leg?()=>void del():undefined} deleteLabel={leg?t.removeThisTravel:undefined}>
+ return <Sheet title={leg?t.editTravel:t.addTravel} eyebrow={t.onTheWay} screen="leg" onClose={onClose} onDelete={leg?()=>void del():undefined} deleteLabel={leg?t.removeThisTravel:undefined}>
   <form className="form-stack" onSubmit={submit}>
    <label>{t.carOrFlight}<select value={transportId} onChange={e=>setTransportId(e.target.value)}>{transport.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}<option value="__new">{t.newVehicle}</option></select></label>
    {transportId==='__new'&&<div className="form-row"><label>{common.name}<input value={newName} onChange={e=>setNewName(e.target.value)} placeholder={t.vehicleExample}/></label><label>{t.type}<select value={newKind} onChange={e=>setNewKind(e.target.value as Transport['kind'])}>{TRANSPORT_KINDS.map(k=><option key={k} value={k}>{packing.kinds[k]}</option>)}</select></label></div>}

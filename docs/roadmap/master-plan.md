@@ -36,6 +36,8 @@ Work that can be finished without the operator comes first. The recovery drill a
 | Version | Features | Scope |
 |---|---|---|
 | [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | **Next.** Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. |
+| [v1.2.0](../releases/v1.2.0/plan.md) | P02, P04, P05 | Feedback with a number and a picture, an overview for the administrator, and request IDs in the log ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
+| v1.3.0 | P03, P06 | Crash reports without an account, and screen sizes after a yes. No release plan yet. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
@@ -56,7 +58,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 | L | Localisation and formatting |
 | M | The account surface and the picture of a trip |
 | N, Q, R | Bank links, reconciliation, the Wise connection |
-| P | What the browser reports |
+| P | What the browser reports, and feedback |
 
 ## Original baseline
 

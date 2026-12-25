@@ -1,6 +1,6 @@
 import {crashClass} from '../../../packages/domain/src/crash.js';
 let reported=false;
-const nameOf=(error:unknown):unknown=>{try{return (error as {name?:unknown}|null|undefined)?.name;}catch{return undefined;}};
+export const nameOf=(error:unknown):unknown=>{try{return (error as {name?:unknown}|null|undefined)?.name;}catch{return undefined;}};
 /**
  * Tells the server that the crash screen was shown: the error class only (docs/security/privacy.md).
  * Once per page load, never retried or awaited, and any failure is ignored. No cookie and no referrer,

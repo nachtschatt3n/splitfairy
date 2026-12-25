@@ -23,7 +23,7 @@ function TransportSheet({trip,transport,save,remove,busy,onClose}:{trip:Trip;tra
  const update=(k:Transport['kind'],f:string)=>{setKind(k);setFamilyId(f);if(!typed)setName(suggest(k,f));};
  const added=useNewItem('transport');
  const loads=transport?(trip.gear??[]).filter(i=>i.transportId===transport.id).length:0;
- return <Sheet title={transport?t.edit(transport.name):t.addTransport} eyebrow={t.howThingsTravel} onClose={onClose}>
+ return <Sheet title={transport?t.edit(transport.name):t.addTransport} eyebrow={t.howThingsTravel} screen="transport" onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;const value={name:name.trim(),kind,familyId:familyId||null,note:note.trim()};if(!await (transport?save('transport',{...value,id:transport.id,version:transport.version},transport):added.save(save,value)))return;onClose();}}>
    <div className="form-row"><label>{t.type}<select value={kind} onChange={e=>update(e.target.value as Transport['kind'],familyId)}>{TRANSPORT_KINDS.map(k=><option key={k} value={k}>{t.kinds[k]}</option>)}</select></label>
     <label>{t.whose}<select value={familyId} onChange={e=>update(kind,e.target.value)}><option value="">{t.shared}</option>{trip.families.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label></div>
@@ -40,7 +40,7 @@ function GearSheet({trip,item:latest,myFamily,save,remove,busy,onClose}:{trip:Tr
  const [item]=useState(latest);
  const [text,setText]=useState(item.text),[quantity,setQuantity]=useState(String(item.quantity)),[familyId,setFamilyId]=useState(item.familyId??''),[route,setRoute]=useState<string[]>(routeOf(item)),[note,setNote]=useState(item.note),[packed,setPacked]=useState(item.packed);
  const [privateItem,setPrivateItem]=useState(item.visibility==='family');
- return <Sheet title={t.itemTitle} eyebrow={t.whoBringsWhat} onClose={onClose}>
+ return <Sheet title={t.itemTitle} eyebrow={t.whoBringsWhat} screen="packingItem" onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!text.trim())return;if(!await save('gear',{...item,text:text.trim(),quantity:Math.min(99,Math.max(1,Math.round(Number(quantity))||1)),familyId:familyId||null,route,transportId:route[0]??null,note:note.trim(),packed,visibility:privateItem&&familyId&&familyId===myFamily?'family':'everyone'},item))return;onClose();}}>
    <label>{t.item}<input value={text} onChange={e=>setText(e.target.value)} autoFocus required/></label>
    <div className="form-row"><label>{t.howMany}<input type="number" min={1} max={99} inputMode="numeric" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>

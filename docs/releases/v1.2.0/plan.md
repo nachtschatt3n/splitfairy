@@ -44,6 +44,8 @@ Two new tables, `feedback` and `feedback_pictures`. No existing table changes. v
 
 ## Acceptance criteria
 
+Their status is in [acceptance](acceptance.md).
+
 | Step | Gate |
 |---|---|
 | 1 | Every answer has a new ID, the live updates too. A failed request writes one line with the pattern. No line contains a trip, a name or an address. |

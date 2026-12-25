@@ -93,7 +93,9 @@ export class Store{
   CREATE TABLE IF NOT EXISTS invite_throttle(kind TEXT NOT NULL,key TEXT NOT NULL,window_start INTEGER NOT NULL,sent INTEGER NOT NULL,PRIMARY KEY(kind,key));
   CREATE TABLE IF NOT EXISTS expense_revisions(trip_id TEXT NOT NULL,expense_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,changed_at TEXT NOT NULL,changed_by TEXT NOT NULL,PRIMARY KEY(trip_id,expense_id,version));
   CREATE TABLE IF NOT EXISTS wise_links(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,email TEXT NOT NULL,expense_id TEXT NOT NULL,reference TEXT NOT NULL,date TEXT NOT NULL,amount INTEGER NOT NULL,currency TEXT NOT NULL,
-   UNIQUE(email,trip_id,expense_id,reference,date,amount,currency),FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);`);
+   UNIQUE(email,trip_id,expense_id,reference,date,amount,currency),FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);
+  CREATE TABLE IF NOT EXISTS feedback(number TEXT PRIMARY KEY,user_id TEXT NOT NULL,submission TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,technical TEXT NOT NULL,created INTEGER NOT NULL,done INTEGER,announced INTEGER NOT NULL DEFAULT 0,UNIQUE(user_id,submission));
+  CREATE TABLE IF NOT EXISTS feedback_pictures(number TEXT PRIMARY KEY REFERENCES feedback(number) ON DELETE CASCADE,data BLOB NOT NULL);`);
   this.migrateMemberships();
  }
  private migrateMemberships(){
@@ -127,7 +129,7 @@ export class Store{
    if(changes.length)this.forgetCodes(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM browser_codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM feedback_pictures;DELETE FROM feedback;DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM browser_codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);

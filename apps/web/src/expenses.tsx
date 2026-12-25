@@ -71,7 +71,7 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
  const create=(e:FormEvent)=>{e.preventDefault();const expense=read();if(expense&&(stored||!question.ask(expense)))void submit(expense);};
  // These buttons do not submit the form, so they check it as submitting does.
  const answer=(how:Parameters<typeof submit>[1])=>{const expense=form.current?.reportValidity()?read():undefined;if(expense)void submit(expense,how);};
- return <Sheet title={t.addTitle} eyebrow={t.spend} onClose={onClose}>
+ return <Sheet title={t.addTitle} eyebrow={t.spend} screen="newExpense" onClose={onClose}>
   <form className="form-stack expense-form" id="quick-expense" ref={form} onSubmit={create}>
    <label className="amount-field">{t.amountIn(entryCurrency)}<span className="amount-input"><i aria-hidden="true">{currencySymbol[entryCurrency]}</i><input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder={money(0)} autoFocus required/></span></label>
    <AmountRead value={amount} currency={entryCurrency}/>

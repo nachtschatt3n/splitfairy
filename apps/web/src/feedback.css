@@ -1,0 +1,34 @@
+/* The feedback form, its thank-you page and the overview of the administrator. */
+.feedback-form>.helper,.feedback-sent>.helper,.feedback-picture .helper{margin:0}
+.feedback-form .segmented{align-self:flex-start;max-width:100%}
+.feedback-form label textarea{min-height:120px;font-weight:400;line-height:1.45}
+.feedback-picture{display:grid;gap:8px;justify-items:start}
+.feedback-picture>button{border:1px solid var(--line);border-radius:12px;padding:0;overflow:hidden;background:var(--surface-2);line-height:0;max-width:100%}
+.feedback-picture img{max-width:100%;max-height:190px;width:auto;height:auto}
+.feedback-picture>button.large img{max-height:none}
+.feedback-form .advanced summary{min-height:44px}
+.feedback-actions,.report-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.feedback-sent p{margin:0}.feedback-sent>p:focus{outline:none}
+.feedback-number{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 14px;padding:10px 16px;border-radius:12px;background:var(--soft)}
+.feedback-number strong{font:600 22px 'Outfit',sans-serif;letter-spacing:.03em;user-select:all}
+.report-technical{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:7px 14px;margin:0;font-size:13px;line-height:1.45}
+.report-technical dt{color:var(--muted);font-weight:700}
+.report-technical dd{margin:0;overflow-wrap:anywhere}
+.report-technical ul{margin:0;padding:0;list-style:none;display:grid;gap:5px}
+.report-technical code{font-size:12px}
+.report-card{max-width:860px}
+.report-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.report-head h2{margin:0;letter-spacing:.02em}
+.report-sender span{color:var(--muted)}
+.report-card>.report-text{white-space:pre-wrap;margin:14px 0;font-size:16px;line-height:1.5}
+.report-picture{display:inline-block;border:1px solid var(--line);border-radius:12px;overflow:hidden;line-height:0;margin-bottom:14px;max-width:100%}
+.report-picture img{max-width:100%;max-height:320px;width:auto;height:auto}
+.report-card .advanced summary,.reports-done>summary{min-height:44px}
+.report-actions{margin-top:14px}.report-actions a.btn{text-decoration:none}
+.report-card>.helper:empty{display:none}
+.reports-done{margin-top:21px}
+.reports-page>.helper{margin:14px 0 0}
+@media(max-width:740px){
+ .feedback-form .segmented{align-self:stretch}.feedback-form .segmented button{flex:1;padding:0 8px}
+ .report-technical{grid-template-columns:1fr;gap:2px}.report-technical dd{margin-bottom:9px}
+ .report-actions .btn{flex:1 1 40%}
+}

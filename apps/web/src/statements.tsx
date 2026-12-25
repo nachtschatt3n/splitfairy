@@ -90,7 +90,7 @@ function PrintableStatement({trip,statement}:{trip:Trip;statement:FamilyStatemen
    }
   `}</style>
   <h1>{t.title(statement.name)}</h1>
-  <p>{trip.name} · {fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</p>
+  <p><bdi data-private="">{trip.name}</bdi> · {fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</p>
   <p><strong>{balance>0?t.isOwed(open):balance<0?t.owes(open):t.settled(open)}</strong></p>
   {statement.rows.length?<table>
    <thead><tr><th scope="col">{common.date}</th>{Object.entries(t.columns).map(([key,label])=><th scope="col" key={key}>{label}</th>)}</tr></thead>
