@@ -1,4 +1,4 @@
-# v1.1.0 candidate: rewards on receipts, and the picture of a trip
+# v1.1.0: rewards on receipts, and the picture of a trip
 
 Builds on v1.0.0. The operator asked for it after a receipt was partly paid with a reward. The reader left the reward out, and the review offered the difference as a discount for everyone. The design is [decision 017](../../architecture/decisions/017-rewards-and-credits.md), "Rewards and credits on receipts". Gates are in [acceptance](acceptance.md). All amounts and shops here are invented.
 

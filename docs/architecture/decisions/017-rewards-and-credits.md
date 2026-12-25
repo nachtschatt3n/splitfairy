@@ -1,6 +1,6 @@
 # 017. Rewards and credits on receipts
 
-**Status** Accepted for v1.1.0 (D16). Not released, see its [progress](../../releases/v1.1.0/progress.md). Extends [002](002-integer-cents.md), [006](006-receipt-review.md), [015](015-more-currencies.md) and [016](016-expenses-entered-twice.md), whose rules all still apply. The texts, worked cases and criteria are in the [plan](../../releases/v1.1.0/plan.md).
+**Status** Accepted and released in [v1.1.0](../../releases/v1.1.0/progress.md) (D16). Extends [002](002-integer-cents.md), [006](006-receipt-review.md), [015](015-more-currencies.md) and [016](016-expenses-entered-twice.md), whose rules all still apply. The texts, worked cases and criteria are in the [plan](../../releases/v1.1.0/plan.md).
 
 A receipt can be partly paid with a reward, a gift card or store credit. The reader listed such a line as an item with a minus, or left it out, and the review shared it or the difference among everyone. But a reward often belongs to the family that paid. Only the people on the trip know that.
 

@@ -1,6 +1,6 @@
-# Open acceptance criteria
+# Acceptance criteria
 
-The code is built, and the tests named here pass on the release branch. It is reviewed and measured, and not released yet. The criteria are in the [plan](plan.md#acceptance-criteria), and this page records their status. "New" and "Guard" are explained there.
+The code is built, and the tests named here pass on the release branch. It is reviewed, measured and released. The criteria are in the [plan](plan.md#acceptance-criteria), and this page records their status. "New" and "Guard" are explained there.
 
 "Tests pass" means on the developer's machine. CI on the tagged commit is a gate of its own below.
 
@@ -20,10 +20,10 @@ The code is built, and the tests named here pass on the release branch. It is re
 | **M06.** The five points under [the picture of a trip](plan.md#the-picture-of-a-trip-m06), and a choice that fails late is reported | `tests/trip-picture.test.ts` with the rollback to v1.0.0, and `tests/browser/trip-picture.spec.ts` | Tests pass |
 | **H20.** Without `OLLAMA_URL` the server starts, contacts no address, and a scan fails with the existing message. The two scripts require the variable | `tests/ollama-url.test.ts` | Tests pass |
 | **H21.** `SECURITY.md` names the private way to report a vulnerability | [The file](../../../SECURITY.md), required by `npm run docs:check` and `tests/engineering-review.test.ts` | Met |
-| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | CI | Open |
+| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | CI of commit `98b60a0` | Met |
 | Independent code and security reviews approve the shipped tree | [Code](review-summary.md), [security](security-summary.md) | Met |
 | The operator reads the open question in both languages | They approved the German question, both answers and the sentence about a changed plan on 25 December 2026. The English texts were shown to them in the full table, without a separate answer | Met for German |
 | The README names v1.1.0 in the install command | The README | Met |
-| The tested image is the one that runs | The digest in [metrics](metrics.json), compared after the rollout | Open |
+| The tested image is the one that runs | The digest in [metrics](metrics.json), compared with the running image on 25 December 2026 | Met |
 
 Use the [test gates](../../testing/strategy.md) and [shared evidence](../integration.md).

@@ -18,7 +18,7 @@ The criteria are in the [plan](plan.md#acceptance-criteria), and this page recor
 | **P05.** With the switch off the picture is neither sent nor kept | Passed locally. `tests/e2e/feedback.spec.ts`, "a lost answer" |
 | The fields of the code, the privacy text and the list in the form are the same | Passed locally. `tests/feedback-web.test.ts`, "the privacy text" |
 | English and German, 375 px and desktop, by keyboard, no axe finding | Passed locally. `tests/e2e/feedback.spec.ts`. Only the new parts and the existing screens of `ux.spec.ts` are judged |
-| v1.1.0 runs on the new database | Passed locally with commit `b4bc7d1`, `tests/feedback-server.test.ts`. The tag does not exist yet; the test uses it as soon as it does |
+| v1.1.0 runs on the new database | Passed locally with the tag `v1.1.0`, `tests/feedback-server.test.ts` |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Not run. Locally everything but Firefox passed |
 | Independent code and security reviews approve the shipped tree | Not started. [Code](review-summary.md), [security](security-summary.md) |
 | The operator reads the German texts | Open |

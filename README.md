@@ -75,7 +75,7 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
   -e OLLAMA_URL=http://your-ollama:11434 -e OLLAMA_MODEL=gemma4:26b-mlx \
-  ghcr.io/nachtschatt3n/splitfairy:v1.1.0
+  ghcr.io/nachtschatt3n/splitfairy:v1.2.0
 ```
 
 Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.

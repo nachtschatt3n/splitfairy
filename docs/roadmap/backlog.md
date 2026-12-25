@@ -2,11 +2,7 @@
 
 Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized disclosures, silent financial changes, lost acknowledged saves, false settlement, missing reviews or an unverified restore. Retain unresolved work through migration.
 
-## Next: v1.1.0
-
-Who gets a reward or credit on a receipt (D16), the picture of a trip (M06), a required `OLLAMA_URL` (H20) and a `SECURITY.md` (H21). See the [plan](../releases/v1.1.0/plan.md).
-
-## After it: v1.2.0
+## Next: v1.2.0
 
 Request IDs (P02), feedback with a number and an overview (P04), and the picture in a report (P05). See the [plan](../releases/v1.2.0/plan.md) and its [progress](../releases/v1.2.0/progress.md). Crash reports and screen sizes follow in v1.3.0.
 
@@ -23,8 +19,6 @@ Request IDs (P02), feedback with a number and an overview (P04), and the picture
 |---|---|---|
 | B22 | Offer a fetched EUR/USD rate beside the typed one. **Needs operator approval for the outside rate service.** Round to the six decimal places a rate may have. If no rate is available, say so; never fall back to 1:1 or to another day's rate silently. Store which service a rate came from. | Unscheduled |
 | L02–06 | [German](../releases/v0.21.0/plan.md) shipped in v0.21.0. Open: the pictures of the sign-in tour still show the English app, and no native speaker outside the project has read the texts. The operator [waived that](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for v1.0.0. | Unscheduled |
-| H20 | Require `OLLAMA_URL`. Without it the server uses a built-in private address, and receipt photos would go to whatever answers there. Two scripts for testing the model contain the same address. Built, not released. | v1.1.0 |
-| H21 | A `SECURITY.md` that names the private way to report a vulnerability. The operator chose GitHub's private reporting, which is switched on. Built, not released. | v1.1.0 |
 | L07 | Describe a refused expense in words in English too. German does; English still shows the stored record as JSON, with amounts in cents. The words are already in the catalogue. | Unscheduled |
 | L08 | Say in English that the device is full and the change was not kept. German does; English shows the browser's own words, such as `QuotaExceededError`. The English text is already in `i18n/errors.ts`. | Unscheduled |
 | N01–05, Q01–04, R01–03 | [Links to Wise transactions](../releases/v0.23.0/plan.md) shipped in v0.23.0 without comparing a real statement, by decision of the operator. Open: compare the first import with the [accepted columns](../releases/v0.23.0/acceptance.md#what-the-parser-accepts). | First import |
@@ -40,7 +34,7 @@ Request IDs (P02), feedback with a number and an overview (P04), and the picture
 
 ## Closed since the original plan
 
-B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. L02–06 shipped in v0.21.0. B24 and M02–03 shipped in v0.22.0. N01–05, Q01–04 and R01–03 shipped in v0.23.0. B25 shipped in v0.24.0. H19 shipped in v0.24.1. H22 shipped in v0.24.2. G01–02 were accepted with v1.0.0. F11 was configured with the deployment on 23 December 2026. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
+B21, B23 and H17 shipped in v0.18.0. C09–14, D12 and P01 shipped in v0.19.0. D13–15, E10, F10 and F12 shipped in v0.20.0. L02–06 shipped in v0.21.0. B24 and M02–03 shipped in v0.22.0. N01–05, Q01–04 and R01–03 shipped in v0.23.0. B25 shipped in v0.24.0. H19 shipped in v0.24.1. H22 shipped in v0.24.2. D16, M06, H20 and H21 shipped in v1.1.0. G01–02 were accepted with v1.0.0. F11 was configured with the deployment on 23 December 2026. A09–12, B06–12, C01–08, D01–06, statements with CSV, and backup with restore were found already built.
 
 C15 and C16 name two things each: app-shell items in v0.17.4, and earlier offline items in the review TODO. Do not reuse them.
 

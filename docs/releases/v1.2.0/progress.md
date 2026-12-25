@@ -1,6 +1,6 @@
 # Progress
 
-Planned on 25 December 2026. The base is the v1.1.0 candidate, commit `b4bc7d1`, which is not released yet.
+Planned on 25 December 2026. The base is the released v1.1.0, commit `98b60a0`.
 
 | Part | Scope | Status |
 |---|---|---|
