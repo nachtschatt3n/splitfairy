@@ -21,6 +21,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.24.0](../releases/v0.24.0/plan.md) | B25 | Notice when one payment was entered twice, and ask what to keep or merge ([decision 016](../architecture/decisions/016-expenses-entered-twice.md)). | `9ea2b598` · `sha256:2d954e65…` |
 | [v0.24.1](../releases/v0.24.1/plan.md) | H19 | Fixes from the review of the whole app: a stalled connection, unsent changes, attachments, sign-in and invitations. | `213beeba` · `sha256:7edb2126…` |
 | [v0.24.2](../releases/v0.24.2/plan.md) | H22 | Windows and tabs opened in quick succession stay open. | `7ce11e09` · `sha256:f0203ef4…` |
+| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | The first stable release, with the application of v0.24.2. Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. | `7d2ff46c` · `sha256:e9a08c0d…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -34,7 +35,6 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | **Next.** Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
