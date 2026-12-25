@@ -283,7 +283,7 @@ export class Store{
    if(trip.archived)throw new InputError('TRIP_ARCHIVED');
    const receipt=trip.receipts.find(r=>r.id===receiptId);if(!receipt)throw new InputError('RECEIPT_NOT_FOUND');
    if(receipt.authorId!==actor.id&&role!=='organizer')throw new AccessError();
-   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('RECEIPT_RETRY_FAILED_ONLY');receipt.status='queued';receipt.error=null;delete receipt.reading;}
+   if(action==='retry'){if(receipt.status!=='failed')throw new InputError('RECEIPT_RETRY_FAILED_ONLY');receipt.status='queued';receipt.error=null;delete receipt.reading;delete receipt.credits;}
    else if(action==='manual'){if(receipt.status!=='failed')throw new InputError('RECEIPT_MANUAL_FAILED_ONLY');receipt.status='review';receipt.error=null;}
    else{if(!['failed','review'].includes(receipt.status))throw new InputError('RECEIPT_NOT_DISMISSIBLE');receipt.status='dismissed';}
    receipt.version++;trip.version++;
@@ -318,7 +318,7 @@ export class Store{
    }
    // The combined photos are read from scratch, so the currency read from the old scan goes with
    // everything else: left behind, it would follow a failed re-read into manual entry.
-   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,reading:undefined,error:null,pages,version:target.version+1});
+   Object.assign(target,{status:'queued',items:[],total:null,merchant:'',date:'',currency:undefined,reading:undefined,credits:undefined,error:null,pages,version:target.version+1});
    trip.receipts=trip.receipts.filter(r=>r===target||!plan.some(p=>p.id===r.id));trip.version++;
    trip.activity.unshift({id:randomUUID(),at:new Date().toISOString(),actor:actor.name,description:`combined ${plan.length} receipt photos into one receipt`});trip.activity=trip.activity.slice(0,300);
    this.saveTrip(trip,Infinity);this.changed(tripId);this.db.exec('COMMIT');return trip;

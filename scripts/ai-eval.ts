@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import sharp from 'sharp';
 import {Store} from '../apps/server/src/store.js';
-import type {Currency,Receipt} from '../packages/domain/src/model.js';
+import {receiptCredits,type Currency,type Receipt} from '../packages/domain/src/model.js';
 import {draftFromReceipt,reviewSummary} from '../apps/web/src/receipt-draft.js';
 import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 
@@ -136,7 +136,8 @@ for(const [index,c] of cases.entries()){
   const started=Date.now();
   await processReceipt(store,folder,url!,model!,claimReceipt(store)!);
   const updated=store.getTrip(user,trip.id),r=updated.receipts[0],seconds=(Date.now()-started)/1000;
-  const got=r.items.map(i=>i.amount),matched=matchedAmounts(c.items,got),review=summary(r);
+  // A Gutschein is a line of its own on the reference, wherever the reader puts it.
+  const got=[...r.items.map(i=>i.amount),...receiptCredits(r).map(c=>-c.amount)],matched=matchedAmounts(c.items,got),review=summary(r);
   results.push({case:c.name,currency:c.currency??'EUR',seconds,status:r.status,readable:!c.unreadable,totalCorrect:r.total===(c.printedTotal??c.total),
    merchantCorrect:r.merchant.toLowerCase().includes(c.merchant.toLowerCase().split(' ')[0]),dateCorrect:r.date===c.date,
    matched,expectedItems:c.items.length,actualItems:got.length,unreconciled:review.difference!==0,

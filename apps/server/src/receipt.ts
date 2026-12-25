@@ -13,6 +13,8 @@ const price=z.number().finite().refine(n=>{
 // `currency` is optional on purpose: a model that answers without it should still give a usable
 // reading, falling back to the trip's currency exactly as every receipt did before.
 const extracted=z.object({merchant:z.string().max(160),date:z.string().max(20),currency:z.string().max(40).optional(),total:price,items:z.array(z.object({label:z.string().min(1).max(300),amount:price})).max(500)});
+/** Read apart from the rest: a list that is missing or malformed must not cost the reading. */
+const credited=z.array(z.object({label:z.string().max(300).refine(label=>label.trim()!==''),amount:price}));
 /** The EUR/USD reading of releases before `receiptCurrency`, kept as the reference for what those two print.
  *  What the receipt itself is printed in, which is not always what the trip is kept in: a US diner
  *  prints dollars whether or not the trip's ledger is in euros. Receipts print a symbol, a code or
@@ -98,7 +100,8 @@ function transition(store:Store,reset:boolean):Job|null{
 }
 export function resetInterruptedReceipts(store:Store){transition(store,true);}
 export function claimReceipt(store:Store){return transition(store,false);}
-const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},currency:{type:'string'},total:{type:'number'},items:{type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}}},required:['merchant','date','currency','total','items']};
+const LINES={type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}};
+const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},currency:{type:'string'},total:{type:'number'},items:LINES,credits:LINES},required:['merchant','date','currency','total','items','credits']};
 /** One set of rules for every receipt. This used to branch on the TRIP's currency, which quietly
  *  made a dollar receipt on a euro trip unreadable: the euro branch told the model to leave tax
  *  summaries out, so a US restaurant's sales tax and automatic gratuity — often a fifth of the
@@ -112,13 +115,26 @@ const prompt=()=>[
  'Include printed sales tax, service charges, automatic gratuity (for example "Large Party 20%") and an actual written tip as items whenever they are added to the final total. Omit suggested tip tables, duplicate summaries and taxes already included in item prices.',
  'Include a printed cash rounding line (for example Rundung, Avrundning or Zaokrouhlení) as an item with its printed sign whenever it changes the final total.',
  'A deposit charge (Pfand, deposito) is a positive item; only a deposit return (Leergut, Pfandrückgabe) or a discount is negative.',
+ 'List every reward, cashback, store credit, gift card or voucher (Gutschein) redeemed on this receipt in credits instead of items, with its label and amount, whether it is printed before or after the total.',
+ 'Product coupons, loyalty prices, multibuy savings, deposit returns and advance payments for a room stay items, and card payments, cash, change, points earned, balances, "you saved" and a new voucher for the next purchase are left out of both.',
  'Report the currency printed on the receipt exactly as it appears, for example $ or USD or € or EUR, together with any letters printed next to the sign, as in CA$ or A$. Read it from the printed symbol or code, never from the language or the country.',
  'Return prices and the final total exactly as printed, as numbers. Never convert amounts between currencies.',
  'Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.',
  'Do not invent unreadable items, and never change a price so that the items add up. Return JSON only.'].join(' ');
-type Reading=z.infer<typeof extracted>;
+type Reading=z.infer<typeof extracted>&{credits:z.infer<typeof credited>};
+/** The answer of the model. Credits count by their absolute amount: some receipts print them with a minus, some without. */
+function readingFrom(answer:unknown):Reading{
+ const reading=extracted.parse(answer),{data:credits=[]}=credited.safeParse((answer as {credits?:unknown}).credits);
+ return {...reading,credits:reading.items.length+credits.length>500?[]:credits.filter(c=>c.amount).map(c=>({...c,amount:Math.abs(c.amount)}))};
+}
 const cents=(n:number)=>Math.round(n*100);
-const gap=(r:Reading)=>Math.abs(r.items.reduce((sum,i)=>sum+cents(i.amount),0)-cents(r.total));
+const sum=(rows:{amount:number}[])=>rows.reduce((n,row)=>n+cents(row.amount),0);
+const gap=(r:Reading)=>Math.abs(sum(r.items)-sum(r.credits)-cents(r.total));
+/** With a credit, items that alone make the total mean that the receipt prints the full price. The review asks about it. */
+const explained=(r:Reading)=>!!r.credits.length&&sum(r.items)===cents(r.total);
+/** Whether to take the second reading. A credit that disappears, or a total that rises without one, closes the gap by
+ *  hiding what was redeemed, and then nobody is asked. */
+const better=(second:Reading,first:Reading)=>gap(second)<gap(first)&&sum(second.credits)>=sum(first.credits)&&(second.credits.length>0||cents(second.total)<=cents(first.total));
 
 /** The request body, made while it is being sent. Written out whole, eight pages would be in memory as base64
  *  and again in each copy `fetch` keeps until the model answers, which can take minutes. */
@@ -146,11 +162,11 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
  const parts=images.length>1?`This receipt was photographed in ${images.length} parts, given in order from top to bottom. Read them as one receipt; where the photos overlap, a line that appears in two photos is listed only once. `:'';
  const messages:any[]=[{role:'user',content:parts+prompt(),images:[]}];
  if(previous){
-  const sum=previous.items.reduce((n,i)=>n+cents(i.amount),0)/100;
+  const {credits}=previous,reached=(sum(previous.items)-sum(credits))/100;
   // Naming the shortfall without naming what may be missing invites the model to close it by
   // nudging a price, which is how a printed 0.00 came back as 1.00. Say what is usually absent,
   // and say plainly that inventing a number is worse than leaving the gap.
-  messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items add up to ${sum.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
+  messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items ${credits.length?'less your credits ':''}add up to ${reached.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. A redeemed reward, gift card or voucher may be missing from credits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
  }
  const body=()=>streamed({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages},images);
  const signal=AbortSignal.timeout(300_000);
@@ -165,7 +181,7 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
   await response.body?.cancel();to=new URL(response.headers.get('location')??'',to).href;response=await send(to);
  }
  if(!response.ok)throw new Error(`Vision service returned ${response.status}`);
- const envelope=await response.json() as any;return extracted.parse(JSON.parse(envelope.message?.content??'{}'));
+ const envelope=await response.json() as any;return readingFrom(JSON.parse(envelope.message?.content??'{}'));
 }
 
 /** Where page `n` (from 1) of a receipt's photos is stored. */
@@ -223,16 +239,17 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
    left-=ready.length;image.push(ready);
   }
   let parsed=await ask(url,model,image,fetcher);
-  // Items that do not add up to the total usually mean a misread line: one self-check, kept only if it is closer.
-  if(gap(parsed)>0){try{const second=await ask(url,model,image,fetcher,parsed);if(gap(second)<gap(parsed))parsed=second;}catch{/* keep the first reading */}}
+  // Items less credits that differ from the total usually mean a misread line: one self-check, kept only if it is better.
+  if(gap(parsed)>0&&!explained(parsed)){try{const second=await ask(url,model,image,fetcher,parsed);if(better(second,parsed))parsed=second;}catch{/* keep the first reading */}}
   // The date order follows the RECEIPT, not the trip: 12/20/26 on a US receipt is 20 December,
   // while the same digits on a German one would be an impossible twentieth month and read as
   // no date at all. That is exactly how a scanned US receipt came back without one.
   const currency=receiptCurrency(parsed.currency,start.trip),total=cents(parsed.total);
-  const items=parsed.items.map(i=>({label:i.label,amount:cents(i.amount)}));
+  const inCents=(rows:Reading['items'])=>rows.map(i=>({label:i.label,amount:cents(i.amount)})),items=inCents(parsed.items);
   finish({merchant:parsed.merchant,date:normalizeReceiptDate(parsed.date,currency??null),status:'review',error:null,
+   credits:parsed.credits.length?{lines:inCents(parsed.credits),pages}:undefined,
    // v0.19.0 would offer any other amount as the trip currency, so it is kept where only this version looks.
    ...(currency&&!isExtra(currency)?{currency,total,items,reading:undefined}
     :{currency:undefined,total:null,items:[],reading:{printed:parsed.currency?.trim()??'',...(currency?{currency}:{}),total,items,pages}})});
- }catch{finish({status:'failed',reading:undefined,error:ERRORS.RECEIPT_READ_FAILED});}
+ }catch{finish({status:'failed',reading:undefined,credits:undefined,error:ERRORS.RECEIPT_READ_FAILED});}
 }
