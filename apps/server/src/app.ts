@@ -27,6 +27,8 @@ import {LANGUAGES} from '../../../packages/domain/src/language.js';
 import {loggedRoute} from '../../../packages/domain/src/reports.js';
 import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 import {announceFeedback,pruneFeedback,registerFeedback} from './feedback.js';
+import {registerMonitoring} from './monitoring.js';
+import {shippedApp} from './source-lines.js';
 
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
@@ -46,7 +48,7 @@ const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v
 /** A refusal as the app and API read it: the English text, and the code the app translates it by. */
 const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
-export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
+export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** The folder of the build, with the app and its source maps. */dist?:string;/** The backup that is running, if any: nothing is written then that can wait. */backup?:()=>Promise<unknown>|undefined;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
 export async function createApp(config:Config):Promise<FastifyInstance>{
  const secure=process.env.NODE_ENV==='production'||!!config.secureCookies;
@@ -301,7 +303,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   throw Object.assign(new CodedError('STORAGE_FULL'),{statusCode:507,expose:true});
  };
  const room=uploadRoom(person),upload={bodyLimit:LARGEST,onRequest:[room.enter,checkSpace],config:{parts:UPLOAD_PARTS,small:true}};
- registerFeedback(app,{store:config.store,sessionUser,room,hasSpace});
+ const shipped=shippedApp(config.dist,()=>app.log.warn('source map not usable'));
+ registerFeedback(app,{store:config.store,sessionUser,room,hasSpace,shipped});
+ registerMonitoring(app,{store:config.store,sessionUser,shipped,backup:config.backup,timer:config.startWorker!==false});
  // A receipt of 500 items, each with its own split between 100 people, takes about 7 MB.
  app.post('/api/v1/trips/:tripId/commands',{bodyLimit:LARGEST,onRequest:room.enterLarge,config:{parts:COMMAND_PARTS}},room.hold(async(request)=>{
   const user=auth(request),id=(request.params as any).tripId,command=commandSchema.parse(request.body);

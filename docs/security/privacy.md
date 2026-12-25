@@ -4,7 +4,7 @@ A trip can contain names, email addresses, locations, receipts, stay documents a
 
 The configured Ollama service receives receipt images. SMTP receives mail content and recipient addresses. Restaurant lookup forwards the search string to the configured places service. Keep these transfers in mind when configuring services and reviewing new integrations.
 
-When the crash screen appears, the browser sends one report to this server: the class of the error, such as `TypeError`. Only [standard class names](../../packages/domain/src/crash.ts) are sent and everything else becomes `Other`. The report contains no error message, stack, page address, browser details, account or trip, and it goes without cookies or a referrer. It works signed out, is sent at most once per page load and is never retried or kept on the device. The server checks the class again, refuses any other field, and writes one log line with the time and the class. Like every request, the report reaches the server with an IP address and a user agent header. The server uses the address in memory to limit reports to 10 in 15 minutes and logs neither. A reverse proxy in front of the server may keep its own access logs. Nothing of it is stored in the database or sent to a third party. How long the line is kept depends on the log retention of the installation. "Report this problem" on that screen is something else: it sends [feedback](#feedback), and only when the person presses Send.
+When the app fails, the browser tells this server, without asking and without saying who it was. See [crash reports](#crash-reports). The size of a screen is counted only after a yes. See [screen sizes](#screen-sizes). [Feedback](#feedback) is something else: a person sends it, and it carries their account.
 
 Asking for a sign-in code sets a cookie with a random value for one hour, which ties the code to that browser. The server keeps its hash until the code is used or expires. To limit abuse, it also counts sign-in attempts for each address and, for a day, invitations by sender and recipient.
 
@@ -39,8 +39,45 @@ Until a report is sent, these fields exist only in the memory of the open page. 
 
 **The picture** is on by default, is shown before it is sent and can be left out. It is made in the browser from a copy of the page in which every text that is not a fixed text of the app is a bar. Fields are empty, photos are left out, and everything about Wise is removed. Some things stay visible: ticks, the kind of page and form, categories, whether a family owes or gets money back, roughly how many entries there are, how many days the trip has and which of them have a stay or plans, the roles and invitation states of members, and that a trip is archived or has refused changes. A name that is also a label of the app stays readable, for example a family called "Food". The name of a trip is always covered. No picture is made on the account page or the crash screen. The server draws the picture again and keeps nothing else the file carried.
 
-**Links to Wise** are not named. Requests about them appear as "Another request" without a method. The app makes such a request whenever anyone opens an expense, linked or not. More of them than usual can hint that somebody opened the Wise form, but not whether a link exists.
+**Links to Wise** are not named. Requests about them appear as "Another request" without a method. Positions in the code for Wise are dropped by the server, for reports of the version it runs. The app makes such a request whenever anyone opens an expense, linked or not. More of them than usual can hint that somebody opened the Wise form, but not whether a link exists.
 
 Reports are deleted after 180 days, with their picture. The sender can take a report back right after sending it, and the administrator can delete it at any time. Traces can remain in unused space of the database file until SQLite overwrites them, and backups keep a deleted report until they expire. When there are new reports, the administrator gets a mail with their number and a link, at most once an hour. It says nothing of what is in them. "Copy for GitHub" contains the number and kind of the report and the fields above without the account, never the text or the picture.
 
 Every answer of the API carries a random request ID. The server logs it only for a request that failed on the server side, with the method, the route pattern, the status and the duration. The line names no account, trip or address. A report with that ID leads the administrator to the line, and so links the line to the sender. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).
+
+## Crash reports
+
+Three kinds of failure are reported at once, signed in or not: the crash screen, an error that nobody handled, and a refused promise that nobody handled. The same one is sent once and at most 5 for each page load. A report that does not get through is dropped. Nothing about it is kept on the device. A refusal that the app explains in words is no crash.
+
+| Field | What it is |
+| --- | --- |
+| `kind` | Which of the three it was. |
+| `class` | The class of the error, such as `TypeError`. Only [standard names](../../packages/domain/src/crash.ts) are sent, and everything else becomes `Other`. |
+| `at` | Up to 5 positions in the files of the app. |
+| `screen` | A name from a [fixed list](../../packages/domain/src/reports.ts), such as "New expense". Never a title or an address. |
+| `build` | The name of the running build. |
+| `browser` | The family only, such as Safari. |
+| `system` | The family only, such as Android. |
+
+The report has no message of the error, account, trip, page address or request, and it goes without a cookie or a referrer. The server refuses any other field. Like every request, it reaches the server with an IP address and a user agent header. The server keeps the address in memory to take at most 30 reports in 15 minutes from it, and logs neither. A reverse proxy in front of the server may keep its own access logs.
+
+The server finds the line in the source and stores equal crashes together: how often, the first and the last time, the first and the last build, and the other fields of the last report. Nothing links a crash to an account. **With few people, the time and the device can still show who it was**, and feedback about the same failure names the same class and positions beside its sender. The log gets one line with the time, the kind, the class, the screen and the build. How long it is kept depends on the installation.
+
+A crash is deleted 90 days after it last happened, and the administrator can delete it at any time. Positions in the code for Wise are dropped. This works for reports of the version the server runs. A tab that still runs an older app may send the older report, which has only the class and is only logged.
+
+## Screen sizes
+
+The app asks once for each account whether it may count the size of the screen. Without a yes it sends nothing, and the server refuses a size. The answer is stored with the account, so that no other device asks again. It can be changed on the account page. What was counted before stays, because nobody can tell whose it was.
+
+After a yes, each device sends this once a day:
+
+| Field | What it is |
+| --- | --- |
+| `width` | Width of the app window, rounded to 10 pixels. |
+| `height` | Height of the app window, rounded to 10 pixels. |
+| `ratio` | How fine the screen is, as the nearest of 9 usual values. |
+| `device` | Phone, tablet or computer. |
+
+It is sent signed in, because the server checks the yes. The server then adds 1 to the count of this combination in this week. It stores no account, address, day or time with it. In memory it counts how many sizes an account sent within a day, at most 30. Counts are deleted after 90 days. **With few people, a rare size can still show whose it is.** The device keeps the day of its last count under `splitfairy-screens-day`, whoever was signed in, and also after signing out.
+
+Only the installation administrator can read crashes and screen sizes in the app, and assistants have no access. Whoever runs the server or holds a backup can read them too. Nothing goes to a third party. Backups keep deleted entries until they expire. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).

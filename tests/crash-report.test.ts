@@ -2,9 +2,11 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {Store} from '../apps/server/src/store.js';
 import {createApp} from '../apps/server/src/app.js';
+import {CRASH_FIELDS,CRASH_LIMITS} from '../packages/domain/src/monitoring.js';
 
 const url='/api/v1/crash';
 const PRIVATE='Sample trip alice@example.invalid /trips/synthetic-id';
@@ -58,36 +60,81 @@ describe('crash endpoint',()=>{
 });
 
 describe('crash reporting in the browser',()=>{
- let fetcher:ReturnType<typeof vi.fn>;
- // A new page load each time: one report per load is module state.
- const load=async()=>{vi.resetModules();return {...await import('../apps/web/src/crash.js'),...await import('../apps/web/src/recovery.js')};};
- beforeEach(()=>{fetcher=vi.fn(async()=>new Response(null,{status:204}));vi.stubGlobal('fetch',fetcher);vi.spyOn(console,'error').mockImplementation(()=>{});});
+ const ORIGIN='https://trips.example',address='/api/v1/crashes';
+ const about={screen:'other',build:null,browser:'other',system:'other'};
+ let fetcher:ReturnType<typeof vi.fn>,heard:Record<string,(event:unknown)=>void>;
+ // A new page load each time: what was sent already is module state.
+ const load=async()=>{vi.resetModules();return {...await import('../apps/web/src/trace.js'),...await import('../apps/web/src/crash.js'),...await import('../apps/web/src/recovery.js')};};
+ /** An error with a stack as a browser writes it, and private text wherever there is room for it. */
+ const at=(error:object,...places:string[])=>Object.assign(error,{stack:[`Error: ${PRIVATE}`,...places.map(place=>`    at save (${ORIGIN}/assets/${place})`),`    at other (https://elsewhere.example/x.js:1:2)`].join('\n')});
+ beforeEach(()=>{
+  heard={};fetcher=vi.fn(async()=>new Response(null,{status:204}));vi.stubGlobal('fetch',fetcher);vi.stubGlobal('location',{origin:ORIGIN});vi.stubGlobal('navigator',{userAgent:'',maxTouchPoints:0,language:'en'});
+  vi.stubGlobal('window',{addEventListener:(name:string,listener:(event:unknown)=>void)=>{heard[name]=listener;}});vi.spyOn(console,'error').mockImplementation(()=>{});
+ });
  afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
- const body=()=>JSON.parse(fetcher.mock.calls[0][1].body);
+ const sent=()=>fetcher.mock.calls.map(([,init])=>JSON.parse(init.body));
+ const flush=()=>new Promise(r=>setTimeout(r));
 
- it('sends the class alone, without cookies or the page address',async()=>{
+ it('sends exactly the fields of the plan, without cookies or the page address',async()=>{
   const {reportCrash}=await load();
-  reportCrash(new TypeError(PRIVATE));
-  expect(fetcher.mock.calls).toEqual([[url,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"error":"TypeError"}',credentials:'omit',referrerPolicy:'no-referrer',keepalive:true}]]);
+  reportCrash('error',at(new TypeError(PRIVATE),'index-Ab.js:14:2033','feedback-Cd.js:3:4'));
+  const body={kind:'error',class:'TypeError',at:['index-Ab.js:14:2033','feedback-Cd.js:3:4'],...about};
+  expect(fetcher.mock.calls).toEqual([[address,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,signal:expect.any(AbortSignal)}]]);
+  expect(Object.keys(body)).toEqual(CRASH_FIELDS);
  });
  it.each([
   ['a custom name',Object.assign(new Error(PRIVATE),{name:PRIVATE})],['a string',PRIVATE],['null',null],['undefined',undefined],['a non-string name',{name:{toString:():string=>'TypeError'}}],
-  ['a name that throws',{get name(){throw new Error(PRIVATE);}}],
- ])('reports %s as Other',async(_label,thrown)=>{
+  ['a name that throws',{get name(){throw new Error(PRIVATE);}}],['a stack that throws',{get stack(){throw new Error(PRIVATE);}}],
+ ])('reports %s on the crash screen as Other',async(_label,thrown)=>{
   const {reportCrash}=await load();
-  expect(()=>reportCrash(thrown)).not.toThrow();
-  expect(body()).toEqual({error:'Other'});
+  expect(()=>reportCrash('screen',thrown)).not.toThrow();
+  expect(sent()).toEqual([{kind:'screen',class:'Other',at:[],...about}]);
  });
  it('keeps the class of a browser exception',async()=>{
   const {reportCrash}=await load();
-  reportCrash(new DOMException(PRIVATE,'QuotaExceededError'));
-  expect(body()).toEqual({error:'QuotaExceededError'});
+  reportCrash('screen',new DOMException(PRIVATE,'QuotaExceededError'));
+  expect(sent()).toMatchObject([{class:'QuotaExceededError'}]);
  });
- it('sends once per page load, also when the first report failed',async()=>{
+ it('leaves out an error without a place in our files, and everything about Wise',async()=>{
+  const {reportCrash}=await load();
+  for(const kind of ['error','promise'] as const){reportCrash(kind,new Error(PRIVATE));reportCrash(kind,PRIVATE);reportCrash(kind,at(new Error(PRIVATE),'wise-Ab.js:1:2'));}
+  expect(fetcher).not.toHaveBeenCalled();
+  reportCrash('error',at(new Error(PRIVATE),'wise-Ab.js:1:2','index-Ab.js:1:2'));expect(sent()).toMatchObject([{at:['index-Ab.js:1:2']}]);
+ });
+ it('sends the same crash once per page load, also when the first report failed, and five at most',async()=>{
   fetcher.mockRejectedValue(new TypeError('offline'));
   const {reportCrash}=await load();
-  reportCrash(new Error('a'));await new Promise(r=>setTimeout(r));reportCrash(new RangeError('b'));
+  const crash=(line:number,from=9)=>at(new Error(PRIVATE),`index-Ab.js:${line}:2`,`index-Ab.js:${from}:9`);
+  reportCrash('error',crash(1));await flush();reportCrash('error',crash(1));reportCrash('error',crash(1,8));
   expect(fetcher).toHaveBeenCalledTimes(1);
+  // Another kind, class or place is another crash.
+  reportCrash('promise',crash(1));reportCrash('error',at(new RangeError(PRIVATE),'index-Ab.js:1:2'));reportCrash('error',crash(2));
+  for(let line=3;line<20;line++)reportCrash('error',crash(line));
+  expect(fetcher).toHaveBeenCalledTimes(CRASH_LIMITS.perLoad);
+ });
+ it('hears errors and refused promises that nobody handled, but no refusal with words for people',async()=>{
+  vi.stubGlobal('document',{querySelector:()=>({src:`${ORIGIN}/assets/index-Ab_1.js`}),documentElement:{}});vi.resetModules();
+  const {refusals}=await import('../apps/web/src/crash-watch.js'),{technical}=await import('../apps/web/src/trace.js'),{ApiError}=await import('../apps/web/src/api.js');
+  // Before the rest is loaded, too.
+  heard.error({error:at(new RangeError(PRIVATE),'index-Ab.js:1:2')});
+  refusals(error=>error instanceof ApiError);
+  heard.unhandledrejection({reason:at(new TypeError(PRIVATE),'index-Ab.js:3:4')});
+  for(const error of [at(new ApiError(PRIVATE,409),'index-Ab.js:5:6'),undefined,null,PRIVATE]){heard.error({error});heard.unhandledrejection({reason:error});}
+  expect(sent()).toEqual([{kind:'error',class:'RangeError',at:['index-Ab.js:1:2'],...about,build:'Ab_1'},{kind:'promise',class:'TypeError',at:['index-Ab.js:3:4'],...about,build:'Ab_1'}]);
+  // Feedback has the account beside it, so it must not say that a crash was sent.
+  vi.stubGlobal('innerWidth',375);vi.stubGlobal('innerHeight',667);vi.stubGlobal('devicePixelRatio',2);vi.stubGlobal('matchMedia',()=>({matches:false}));
+  expect(technical().requests).toEqual([]);expect(JSON.stringify(fetcher.mock.calls)).not.toContain('Sample trip');
+ });
+ it('is the first thing the app loads, and brings nothing with it that could fail',()=>{
+  const imports=(file:string)=>[...readFileSync(`apps/web/src/${file}`,'utf8').matchAll(/^import (?!type).*?from '(.+)';$/gm)].map(([,from])=>from);
+  expect(imports('main.tsx')[0]).toBe('./crash-watch.js');
+  expect(imports('crash-watch.ts')).toEqual(['./build.js','./crash.js','./trace.js']);expect(imports('build.ts')).toEqual([]);
+  for(const file of ['crash.ts','trace.ts'])for(const from of imports(file))expect(from).toMatch(/^(\.\/trace\.js|.*\/packages\/domain\/src\/(reports|monitoring)\.js)$/);
+ });
+ it('names the screen that crashed',async()=>{
+  const {ErrorBoundary,drawing,showPage}=await load();
+  showPage('today');await flush();drawing('plan');new ErrorBoundary({children:null}).componentDidCatch(new Error(PRIVATE));
+  expect(sent()).toMatchObject([{kind:'screen',screen:'plan'}]);
  });
  it.each<[string,()=>unknown]>([
   ['answers',async()=>new Response(null,{status:204})],['is refused',async()=>new Response('no',{status:429})],

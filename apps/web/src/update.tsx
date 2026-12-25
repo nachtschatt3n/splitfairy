@@ -1,13 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {t} from './i18n/common.js';
+import {running} from './build.js';
 import {feedbackDraft} from './trace.js';
-
-/** The app bundle this page runs, e.g. "/assets/index-AbC123.js". */
-const running=()=>{const src=document.querySelector<HTMLScriptElement>('script[type=module][src*="/assets/index-"]')?.src;return src?new URL(src).pathname:null;};
-
-/** The same as a short name to read out, or null in development. */
-export const runningBuild=()=>running()?.match(/index-([\w-]+)\.js$/)?.[1]??null;
 
 /** Asks the server which bundle is current; a query string keeps the offline cache out of it. */
 async function latest(){

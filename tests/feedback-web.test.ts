@@ -9,6 +9,7 @@ import {parseRoute,routePath} from '../apps/web/src/routes.js';
 import {issueText,TechnicalList} from '../apps/web/src/reports-admin.js';
 import {bothOf} from '../apps/web/src/i18n/messages.js';
 import {t} from '../apps/web/src/i18n/feedback.js';
+import {CRASH_FIELDS,CRASH_LIMITS,RATIOS,SIZE_FIELDS,SIZE_LIMITS} from '../packages/domain/src/monitoring.js';
 import {ERROR_FIELDS,FEEDBACK_KINDS,feedbackSchema,readTechnical,REPORT_LIMITS,REPORTS_PATH,REQUEST_FIELDS,SCREENS,SENT_ALONG,type Report,type Technical} from '../packages/domain/src/reports.js';
 
 const MARK='Zebrafish Lagoon 1234.56 alice@example.invalid',ORIGIN='https://trips.example';
@@ -142,6 +143,16 @@ describe('the privacy text',()=>{
  it('gives the numbers of the code',()=>{
   const {days,screens,requests,errors,positions}=REPORT_LIMITS;
   for(const part of [`after ${days} days`,`The last ${screens} of these names`,`The last ${requests} requests`,`The last ${errors} errors`,`up to ${positions} positions`])expect(text).toContain(part);
+ });
+ const part=(title:string)=>readFileSync('docs/security/privacy.md','utf8').split(`\n## ${title}\n`)[1].split('\n## ')[0];
+ const fieldsIn=(text:string)=>[...text.matchAll(/^\| `(\w+)` \| \S/gm)].map(([,name])=>name);
+ it('names exactly the fields of a crash and of a screen size, and the numbers of the code',()=>{
+  const crashes=part('Crash reports'),sizes=part('Screen sizes');
+  expect(fieldsIn(crashes)).toEqual(CRASH_FIELDS);expect(fieldsIn(sizes)).toEqual(SIZE_FIELDS);
+  for(const words of [`at most ${CRASH_LIMITS.perLoad} for each page load`,`Up to ${REPORT_LIMITS.positions} positions`,`at most ${CRASH_LIMITS.perWindow} reports in ${CRASH_LIMITS.windowMinutes} minutes`,`deleted ${CRASH_LIMITS.days} days after it last happened`])expect(crashes).toContain(words);
+  for(const words of [`rounded to ${SIZE_LIMITS.step} pixels`,`the nearest of ${RATIOS.length} usual values`,`at most ${SIZE_LIMITS.perDay}. Counts are deleted after ${SIZE_LIMITS.days} days`])expect(sizes).toContain(words);
+  // What the device keeps, by the name in the code.
+  expect(sizes).toContain(`\`${/^const DAY='([\w-]+)';$/m.exec(readFileSync('apps/web/src/screens.tsx','utf8'))![1]}\``);
  });
  it('says what the server stores',()=>{
   const db=new DatabaseSync(':memory:');new Store(db);

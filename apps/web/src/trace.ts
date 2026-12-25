@@ -1,9 +1,10 @@
 import {errorTrace,readTechnical,REPORT_LIMITS,requestTrace,type ErrorTrace,type FeedbackKind,type RequestTrace,type Screen,type Technical} from '../../../packages/domain/src/reports.js';
-import {nameOf} from './crash.js';
+import type {CrashKind,DeviceKind} from '../../../packages/domain/src/monitoring.js';
 
 /** What a report says about the way to it: the last requests, screens and error classes. Only in memory, and only sent with
  *  feedback (docs/architecture/decisions/018-feedback-and-monitoring.md). */
 let build:string|null=null,requests:RequestTrace[]=[],screens:Screen[]=[],errors:ErrorTrace[]=[];
+export const nameOf=(error:unknown):unknown=>{try{return (error as {name?:unknown}|null|undefined)?.name;}catch{return undefined;}};
 const keep=<T,>(list:T[],max:number,entry:T)=>{list.push(entry);if(list.length>max)list.shift();};
 
 /** `status` is null when no answer came. `path` is without `/api/v1`. */
@@ -13,16 +14,19 @@ export function positions(stack:unknown,origin:string):string[]{
  if(typeof stack!=='string')return [];
  return stack.split('\n').flatMap(line=>{const at=line.lastIndexOf(`${origin}/assets/`);return at<0||!/^\s*at |@$/.test(line.slice(0,at))?[]:line.slice(at+origin.length+8).match(/^[\w-]+\.js:\d+:\d+(?=\)?\s*$)/)??[];});
 }
-export function noteError(error:unknown){
+export function placesOf(error:unknown):string[]{
  let stack:unknown;try{stack=(error as {stack?:unknown}|null|undefined)?.stack;}catch{/* a stack that throws has no positions */}
- keep(errors,REPORT_LIMITS.errors,errorTrace(nameOf(error),positions(stack,globalThis.location?.origin??'')));
+ return positions(stack,globalThis.location?.origin??'');
 }
+export function noteError(error:unknown){keep(errors,REPORT_LIMITS.errors,errorTrace(nameOf(error),placesOf(error)));}
 /** Called once at the start, with the name of the running bundle: this file stays free of React, as the offline queue loads it.
- *  It keeps the errors that no crash screen shows. A refusal that nobody waited for is `expected`: its request says so already. */
-export function watchErrors(expected:(error:unknown)=>boolean,running:string|null){
+ *  It keeps the errors that no crash screen shows, and passes them on to be reported. A refusal that nobody waited for is
+ *  `expected`: its request says so already. */
+export function watchErrors(expected:(error:unknown)=>boolean,running:string|null,report:(kind:CrashKind,error:unknown)=>void=()=>{}){
  build=running;
- window.addEventListener('error',event=>{if(event.error)noteError(event.error);});
- window.addEventListener('unhandledrejection',event=>{if(!expected(event.reason))noteError(event.reason);});
+ const caught=(kind:CrashKind,error:unknown)=>{if(expected(error))return;noteError(error);report(kind,error);};
+ window.addEventListener('error',event=>{if(event.error)caught('error',event.error);});
+ window.addEventListener('unhandledrejection',event=>caught('promise',event.reason));
 }
 
 /** The page, and the open forms with a name above it. `drawn` is what is being drawn now: a crash in it never gets as far as being shown. */
@@ -46,7 +50,14 @@ export function deviceOf(agent:string,touchPoints=0):Device{
  return {browser:is(/OPR\/|Opera/)?'other':is(/Edg(e|A|iOS)?\//)?'edge':is(/SamsungBrowser\//)?'samsung':is(/Firefox\/|FxiOS\//)?'firefox':is(/Chrom(e|ium)\/|CriOS\/|HeadlessChrome\//)?'chrome':is(/AppleWebKit\//)?'safari':'other',
   system:is(/Android/)?'android':is(/iPhone|iPad|iPod/)||is(/Macintosh/)&&touchPoints>1?'ios':is(/Windows/)?'windows':is(/Macintosh/)?'macos':is(/Linux|CrOS/)?'linux':'other'};
 }
-export const technical=():Technical=>readTechnical({screen:crashedAt??shown(),screens,requests,errors,build,...deviceOf(navigator.userAgent,navigator.maxTouchPoints),
+/** For a screen size. A tablet with Android leaves out "Mobile", and an iPad says it is a Mac. */
+export function deviceKind(agent:string,touchPoints=0):DeviceKind{
+ if(/iPad/.test(agent)||/Macintosh/.test(agent)&&touchPoints>1||/Android/.test(agent)&&!/Mobile/.test(agent))return 'tablet';
+ return /iPhone|iPod|Mobile/.test(agent)?'phone':'computer';
+}
+/** Where an error was: the screen in front of the person or the one that crashed, and what runs there. Feedback and a crash report say the same. */
+export const where=()=>({screen:crashedAt??shown(),build,...deviceOf(navigator.userAgent,navigator.maxTouchPoints)});
+export const technical=():Technical=>readTechnical({screens,requests,errors,...where(),
  width:innerWidth,height:innerHeight,ratio:devicePixelRatio,installed:matchMedia('(display-mode: standalone)').matches||(navigator as {standalone?:boolean}).standalone===true});
 
 /** What was typed and not sent yet. Its ID stays with it, so sending again never makes a second report. */

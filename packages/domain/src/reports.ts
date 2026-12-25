@@ -36,9 +36,11 @@ export type Screen=typeof SCREENS[number];
 export const isScreen=(value:unknown):value is Screen=>SCREENS.includes(value as Screen);
 
 /** Every request of the app, by the pattern the server knows it by. The links to Wise are missing on purpose: nobody may tell
- *  from a report or a log line that somebody has them (decision 014). */
+ *  from a report or a log line that somebody has them (decision 014). Crash reports and screen sizes are missing too: beside
+ *  an account they would tell whose they are (monitoring.ts). The app sends those without `request` in api.ts. */
 export const ROUTES=[
  'GET /api/v1/me','PUT /api/v1/me','GET /api/v1/config',
+ 'PUT /api/v1/me/screens',
  'GET /api/v1/me/tokens','POST /api/v1/me/tokens','DELETE /api/v1/me/tokens/:id',
  'POST /api/v1/auth/request','POST /api/v1/auth/verify','POST /api/v1/auth/magic/peek','POST /api/v1/auth/magic','POST /api/v1/auth/logout',
  'POST /api/v1/admin/magic-links','GET /api/v1/admin/usage','GET /api/v1/admin/settings','PUT /api/v1/admin/settings',
@@ -52,6 +54,7 @@ export const ROUTES=[
  'GET /api/v1/places',
  'POST /api/v1/feedback','DELETE /api/v1/feedback/:submission',
  'GET /api/v1/admin/feedback','GET /api/v1/admin/feedback/:id/picture','PATCH /api/v1/admin/feedback/:id','DELETE /api/v1/admin/feedback/:id',
+ 'GET /api/v1/admin/crashes','DELETE /api/v1/admin/crashes/:id','GET /api/v1/admin/screens',
 ] as const;
 export type RoutePattern={method:string|null;route:string};
 const OTHER:RoutePattern={method:null,route:'other'};
@@ -68,17 +71,18 @@ export const loggedRoute=(method:string,url:string|undefined):RoutePattern=>!url
 
 type Read<T>=(value:unknown)=>T;
 /** Reads exactly these fields. Whatever is missing or broken gets the empty value of its field, and everything else is left out. */
-const record=<F extends Record<string,Read<unknown>>>(fields:F)=>(value:unknown):{[K in keyof F]:ReturnType<F[K]>}=>{
+export const record=<F extends Record<string,Read<unknown>>>(fields:F)=>(value:unknown):{[K in keyof F]:ReturnType<F[K]>}=>{
  const from=value&&typeof value==='object'?value as Record<string,unknown>:{};
  return Object.fromEntries(Object.entries(fields).map(([name,read])=>[name,read(Object.hasOwn(from,name)?from[name]:undefined)])) as {[K in keyof F]:ReturnType<F[K]>};
 };
 /** The newest `max` entries; one that `read` cannot use is left out. */
 const newest=<T>(max:number,read:Read<T|null>):Read<T[]>=>value=>Array.isArray(value)?value.slice(-max).map(read).filter((x):x is Awaited<T>&T=>x!==null):[];
-const matching=(pattern:RegExp):Read<string|null>=>value=>typeof value==='string'&&pattern.test(value)?value:null;
-const oneOf=<T extends string>(values:readonly T[]):Read<T|'other'>=>value=>values.includes(value as T)?value as T:'other';
+export const matching=(pattern:RegExp):Read<string|null>=>value=>typeof value==='string'&&pattern.test(value)?value:null;
+export const oneOf=<T extends string>(values:readonly T[]):Read<T|'other'>=>value=>values.includes(value as T)?value as T:'other';
 const within=(min:number,max:number,places=0):Read<number|null>=>value=>typeof value==='number'&&value>=min&&value<=max?Number(value.toFixed(places)):null;
 const isObject=(value:unknown)=>!!value&&typeof value==='object'&&!Array.isArray(value);
 
+export const buildName=matching(/^[\w-]{1,40}$/);
 export const BROWSERS=['chrome','edge','firefox','safari','samsung','other'] as const;
 export const SYSTEMS=['android','ios','linux','macos','windows','other'] as const;
 const text:Read<string|null>=value=>typeof value==='string'?value:null;
@@ -89,10 +93,11 @@ const requestFields={
  /** `X-Request-Id`, only for an answer of 500 or more: no other request has a line in the log. */
  id:matching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
 };
+/** `file:line:column` in the app's own bundle, the place of the error first. */
+export function places(value:unknown):string[]{return Array.isArray(value)?newest(REPORT_LIMITS.positions,position)(value.slice(0,REPORT_LIMITS.positions)):[];}
 const errorFields={
  class:crashClass,
- /** `file:line:column` in the app's own bundle, the place of the error first. */
- at:(value:unknown)=>Array.isArray(value)?newest(REPORT_LIMITS.positions,position)(value.slice(0,REPORT_LIMITS.positions)):[],
+ at:places,
 };
 const file=matching(/^[\w-]{1,60}\.js:\d{1,7}:\d{1,7}$/);
 function position(value:unknown){const at=file(value);return at&&!/^wise/i.test(at)?at:null;}
@@ -119,7 +124,7 @@ const technicalFields={
  requests:newest(REPORT_LIMITS.requests,readRequest),
  errors:newest<ErrorTrace>(REPORT_LIMITS.errors,value=>isObject(value)?record(errorFields)(value):null),
  /** As `runningBuild` names it; null in development. */
- build:matching(/^[\w-]{1,40}$/),
+ build:buildName,
  browser:oneOf(BROWSERS),system:oneOf(SYSTEMS),
  /** The window in CSS pixels, and its pixel ratio. */
  width:within(1,20_000),height:within(1,20_000),ratio:within(.1,20,2),

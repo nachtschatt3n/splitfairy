@@ -266,7 +266,8 @@ export const commandSchema=z.object({mutationId:id,entity:z.enum(['family','pers
  .refine(c=>c.action==='save'||!c.notDuplicateOf,{path:['notDuplicateOf']});
 export type Command=z.infer<typeof commandSchema>;
 /** `language` is what this person chose for the app and their emails; without one the app follows the device and emails are English. */
-export type User={id:string;email:string;name:string;admin:boolean;language?:Language};
+/** `screens` is the answer to the question about counting screen sizes, and missing until there is one. */
+export type User={id:string;email:string;name:string;admin:boolean;language?:Language;screens?:boolean};
 export const ROLES=['organizer','member','viewer'] as const;
 export type Role=typeof ROLES[number];
 export type Invitation={id:string;tripId:string;tripName:string;role:Role;expiresAt:string};

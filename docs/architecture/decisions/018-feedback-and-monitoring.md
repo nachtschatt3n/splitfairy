@@ -1,6 +1,6 @@
 # 018. Feedback, crash reports and usage statistics
 
-**Status** Accepted. Feedback is planned for [v1.2.0](../../releases/v1.2.0/plan.md) (P02, P04, P05), crash reports and screen sizes for v1.3.0 (P03, P06). Nothing of it is released.
+**Status** Accepted. Feedback is planned for [v1.2.0](../../releases/v1.2.0/plan.md) (P02, P04, P05), crash reports and screen sizes for [v1.3.0](../../releases/v1.3.0/plan.md) (P03, P06). The [release register](../../releases/README.md) says what is released.
 
 Until now the browser told the server one thing: the class of an error, when the crash screen appeared. Nobody could say in the app that something is wrong or missing, an error outside the crash screen left no trace, and nobody knew which screens the app has to fit.
 
@@ -13,9 +13,11 @@ The operator decided the first three points on 25 December 2026.
 - **Everyone with an account may send feedback**, viewers too.
 - **Feedback carries the account. Crash reports and statistics carry none**, and no key joins them with feedback. On a small installation the administrator may still guess who it was, from the time and the device. The texts say so.
 - **A picture shows only fixed texts of the app.** Every other text becomes a bar, fields are empty and photos are left out, because the administrator has no access to a trip without being a member. Shapes that show data, such as the spending bar, become plain boxes.
-- **Links to Wise stay invisible**, as [decision 014](014-bank-links.md) promises: not in a picture, a trace or a log line.
+- **Links to Wise stay invisible**, as [decision 014](014-bank-links.md) promises: not in a picture, a trace, a crash or a log line. The code for Wise is part of the main file of the app, so the server looks up each position in the source and drops those that lie in it.
 - **The yes to statistics belongs to the account**, so nobody is asked twice. The server checks it and stores the size without the account.
 - **Everything stays in the database of the installation.** No other service is added, and nothing goes to GitHub by itself.
+- **A crash leads to the line in the source.** The build makes source maps, and they stay on the server. None is public, and none contains the text of the source.
+- **An invented crash costs little.** The route has to be open. So the table is small, crashes of the running build stay in it before others, and nothing is written during the daily backup.
 - **A report leads to the log line.** Every answer of the API carries a random request ID, and the log names it for each request that failed.
 
 ## Rejected
@@ -35,3 +37,5 @@ The operator decided the first three points on 25 December 2026.
 - About half of the texts on a screen stay readable in a picture. Counts, dates and sentences with a value are bars, also when they are harmless. A name that equals a label of the app, such as "Food", stays readable. Ticks stay visible.
 - Backups keep deleted reports until they expire.
 - An older version ignores the new tables.
+- A failure in the code for Wise is not seen in the overview, unless the crash screen appeared.
+- Positions are dropped only for the version that the server runs. A position from an older version stays as it is.

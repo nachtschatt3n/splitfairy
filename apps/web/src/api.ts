@@ -4,6 +4,7 @@ import type {Language} from '../../../packages/domain/src/language.js';
 import {LOCAL_ERRORS,LocalError,unreachable} from './i18n/errors.js';
 import type {WiseLink,WiseLinkInput} from '../../../packages/domain/src/wise.js';
 import {feedbackPaths,type FeedbackAnswer,type FeedbackInput,type Report,type ReportList} from '../../../packages/domain/src/reports.js';
+import {monitoringPaths,type CrashList,type SizeList} from '../../../packages/domain/src/monitoring.js';
 import {noteRequest,traceOwner} from './trace.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
@@ -77,6 +78,11 @@ export const api={
  reports:()=>request<ReportList>(feedbackPaths.list,{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
  finishReport:(number:string,done:boolean)=>request<Report>(feedbackPaths.report(number),{method:'PATCH',headers:{'X-Splitfairy-Account':account},body:JSON.stringify({done})}),
  deleteReport:(number:string)=>request<{ok:boolean}>(feedbackPaths.report(number),{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
+ /** Whether screen sizes may be counted, for the account and so for all its devices. */
+ answerScreens:(screens:boolean)=>request<User>(monitoringPaths.answer,{method:'PUT',headers:{'X-Splitfairy-Account':account},body:JSON.stringify({screens})}),
+ crashes:()=>request<CrashList>(monitoringPaths.crashes,{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
+ deleteCrash:(id:string)=>request<{ok:boolean}>(monitoringPaths.crash(id),{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
+ screenSizes:()=>request<SizeList>(monitoringPaths.sizes,{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
  file:async(id:string,stayId:string,file:File,uploadId:string)=>request<StayFile>(`/trips/${id}/files`,{method:'POST',body:JSON.stringify({stayId,name:file.name,data:await base64(file),uploadId})},90_000),
  deleteFile:(id:string,fileId:string)=>request<TripView>(`/trips/${id}/files/${fileId}`,{method:'DELETE'}),
  photo:async(id:string,target:{stayId?:string;eventId?:string},file:File,uploadId:string)=>request<Photo>(`/trips/${id}/photos`,{method:'POST',body:JSON.stringify({image:await base64(file),...target,uploadId})},90_000),

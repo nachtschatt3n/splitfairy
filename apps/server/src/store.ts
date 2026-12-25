@@ -95,7 +95,10 @@ export class Store{
   CREATE TABLE IF NOT EXISTS wise_links(id TEXT PRIMARY KEY,trip_id TEXT NOT NULL,email TEXT NOT NULL,expense_id TEXT NOT NULL,reference TEXT NOT NULL,date TEXT NOT NULL,amount INTEGER NOT NULL,currency TEXT NOT NULL,
    UNIQUE(email,trip_id,expense_id,reference,date,amount,currency),FOREIGN KEY(trip_id,email) REFERENCES memberships(trip_id,email) ON UPDATE CASCADE ON DELETE CASCADE);
   CREATE TABLE IF NOT EXISTS feedback(number TEXT PRIMARY KEY,user_id TEXT NOT NULL,submission TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,technical TEXT NOT NULL,created INTEGER NOT NULL,done INTEGER,announced INTEGER NOT NULL DEFAULT 0,UNIQUE(user_id,submission));
-  CREATE TABLE IF NOT EXISTS feedback_pictures(number TEXT PRIMARY KEY REFERENCES feedback(number) ON DELETE CASCADE,data BLOB NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS feedback_pictures(number TEXT PRIMARY KEY REFERENCES feedback(number) ON DELETE CASCADE,data BLOB NOT NULL);
+  CREATE TABLE IF NOT EXISTS client_crashes(id TEXT PRIMARY KEY,kind TEXT NOT NULL,class TEXT NOT NULL,place TEXT NOT NULL,positions TEXT NOT NULL,known INTEGER NOT NULL,count INTEGER NOT NULL,first INTEGER NOT NULL,last INTEGER NOT NULL,first_build TEXT,last_build TEXT,screen TEXT NOT NULL,browser TEXT NOT NULL,system TEXT NOT NULL,UNIQUE(kind,class,place));
+  CREATE TABLE IF NOT EXISTS screen_counts(week TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,ratio REAL NOT NULL,device TEXT NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(week,width,height,ratio,device));
+  CREATE TABLE IF NOT EXISTS screen_answers(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,yes INTEGER NOT NULL);`);
   this.migrateMemberships();
  }
  private migrateMemberships(){
@@ -129,7 +132,7 @@ export class Store{
    if(changes.length)this.forgetCodes(email);
   });
  }
- resetForTests(){this.db.exec('DELETE FROM feedback_pictures;DELETE FROM feedback;DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM browser_codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
+ resetForTests(){this.db.exec('DELETE FROM client_crashes;DELETE FROM screen_counts;DELETE FROM screen_answers;DELETE FROM feedback_pictures;DELETE FROM feedback;DELETE FROM user_language;DELETE FROM daily_usage;DELETE FROM admin_audit;DELETE FROM receipt_sources;DELETE FROM access_audit;DELETE FROM trip_invitations;DELETE FROM auth_throttle;DELETE FROM invite_throttle;DELETE FROM expense_revisions;DELETE FROM mutations;DELETE FROM sessions;DELETE FROM codes;DELETE FROM browser_codes;DELETE FROM invites;DELETE FROM memberships;DELETE FROM trips;DELETE FROM users;');}
  registerUser(user:User){
   this.accessChange(()=>{
    this.addUser(user);
@@ -143,10 +146,12 @@ export class Store{
   if(language)this.db.prepare('INSERT INTO user_language(user_id,language) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET language=excluded.language').run(id,language);
   else this.db.prepare('DELETE FROM user_language WHERE user_id=?').run(id);
  }
+ /** May the window size be counted? The answer goes with the account, and the counts name nobody. */
+ setScreens(id:string,yes:boolean){this.db.prepare('INSERT INTO screen_answers(user_id,yes) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET yes=excluded.yes').run(id,Number(yes));}
  /** A language this version does not have, e.g. after a rollback, counts as none. */
  private user(where:'id'|'email',value:string):User|null{
-  const row=this.db.prepare(`SELECT u.*,l.language FROM users u LEFT JOIN user_language l ON l.user_id=u.id WHERE u.${where}=?`).get(value) as any;
-  return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin,...(isLanguage(row.language)?{language:row.language}:{})}:null;
+  const row=this.db.prepare(`SELECT u.*,l.language,s.yes FROM users u LEFT JOIN user_language l ON l.user_id=u.id LEFT JOIN screen_answers s ON s.user_id=u.id WHERE u.${where}=?`).get(value) as any;
+  return row?{id:row.id,email:row.email,name:row.name,admin:!!row.admin,...(isLanguage(row.language)?{language:row.language}:{}),...(row.yes===null?{}:{screens:!!row.yes})}:null;
  }
  userByEmail(email:string):User|null{return this.user('email',email.toLowerCase());}
  userById(id:string):User|null{return this.user('id',id);}

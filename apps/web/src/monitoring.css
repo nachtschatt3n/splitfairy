@@ -1,0 +1,27 @@
+/* The question about the screen size, its setting, and the crashes and sizes in the overview of the administrator. */
+.screens-card{margin-top:28px;padding:18px 0 4px;border-top:1px solid var(--line);max-width:680px}
+.screens-card h2{font-size:17px;margin:0 0 6px}
+.screens-card p,.screens-kept{margin:0 0 8px;color:var(--muted);font-size:14px;line-height:1.5}
+.screens-kept{margin-top:28px;padding-top:18px;border-top:1px solid var(--line)}.screens-kept:focus{outline:none}
+.screens-answers{display:flex;gap:10px;margin:14px 0 8px}
+.screens-answers .btn{flex:0 1 130px}
+.screens-setting .screens-answers button{flex:0 1 130px;min-height:44px;border:1px solid var(--line);border-radius:11px;background:var(--surface-2);color:var(--ink);font-weight:700}
+.screens-setting .screens-answers button.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.reports-part{margin-top:36px;max-width:860px}
+.reports-part>h2{margin:0;font-size:22px}.reports-part>h2:focus{outline:none}
+.reports-part>.helper{margin:6px 0 0}.reports-part>.helper:empty{display:none}
+.reports-part>.card{margin-top:14px}
+.reports-part .card>.text-button{min-height:44px}
+.crash-list{list-style:none;margin:0;padding:0}
+.crash-list>li+li{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.crash-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.crash-head h3{margin:0;font-size:17px}
+.crash-list .check-tag{text-transform:none;letter-spacing:0}
+.crash-list p{margin:5px 0 0}.crash-place code{font-size:13px;overflow-wrap:anywhere}
+.crash-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:4px}
+.crash-foot .advanced{flex:1;min-width:0;margin:0;padding:0;border:0}.crash-foot .advanced summary{min-height:44px;padding:0}
+.size-table{width:100%;border-collapse:collapse;font-size:15px}
+.size-table th,.size-table td{padding:10px 8px;text-align:left;vertical-align:top;border-top:1px solid var(--line);font-weight:400}
+.size-table :is(th,td):first-child{padding-left:0}.size-table :is(th,td):last-child{padding-right:0}
+.size-table thead th{border-top:0;padding-top:0;color:var(--muted);font-size:13px;font-weight:700;vertical-align:bottom}
+.size-table tbody th span{font-weight:700;white-space:nowrap}.size-table small{display:block;color:var(--muted);font-size:13px}
+.size-table td{font-variant-numeric:tabular-nums}
