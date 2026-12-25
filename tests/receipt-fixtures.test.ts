@@ -4,21 +4,22 @@ import {FIXTURES,receiptSvg,type Fixture} from './receipts/fixtures.js';
 
 // The scorer itself runs by hand, against a model. What it counts is checked here, without one.
 const sum=(rows:{amount:number}[]=[])=>rows.reduce((n,row)=>n+row.amount,0);
-const added=FIXTURES.filter(f=>f.expect.credits),find=(id:string)=>FIXTURES.find(f=>f.id===id)!;
+const held=FIXTURES.filter(f=>f.holdOut),added=FIXTURES.filter(f=>f.expect.credits&&!f.holdOut),find=(id:string)=>FIXTURES.find(f=>f.id===id)!;
 const perfect=({expect:e}:Fixture)=>({total:e.total,items:e.items,credits:e.credits??[]});
 
 describe('the receipts for measuring the reader',()=>{
- it('are the 22 from before and 14 for credits, seven with one',()=>{
-  expect([FIXTURES.length-added.length,added.length,added.filter(f=>f.expect.credits!.length).length]).toEqual([22,14,7]);
-  expect(new Set(FIXTURES.map(f=>f.id)).size).toBe(36);
+ it('are the 22 from before, 14 for credits, seven with one, and eight hold-outs, four with one',()=>{
+  const withCredit=(list:Fixture[])=>list.filter(f=>f.expect.credits!.length).length;
+  expect([FIXTURES.length-added.length-held.length,added.length,withCredit(added),held.length,withCredit(held)]).toEqual([22,14,7,8,4]);
+  expect(new Set(FIXTURES.map(f=>f.id)).size).toBe(44);
  });
- it('add up, but for the two that must not',()=>{
-  const open=added.filter(f=>sum(f.expect.items)-sum(f.expect.credits)!==f.expect.total).map(f=>f.id);
-  expect(open).toEqual(['credit-gift-card-full-total','no-credit-mismatch']);
+ it('add up, but for the three that must not',()=>{
+  const open=[...added,...held].filter(f=>sum(f.expect.items)-sum(f.expect.credits)!==f.expect.total).map(f=>f.id);
+  expect(open).toEqual(['credit-gift-card-full-total','no-credit-mismatch','hold-credit-gift-and-card']);
  });
  it('print every line of the expected reading, on one photo or two',()=>{
   const escaped=(text:string)=>text.replace(/&/g,'&amp;');
-  for(const f of added){
+  for(const f of [...added,...held]){
    const printed=receiptSvg(f)+(f.second?receiptSvg(f,2):'');
    for(const {label} of [...f.expect.items,...f.expect.credits!])expect(printed,f.id).toContain(`>${escaped(label)}<`);
   }

@@ -23,6 +23,8 @@ export type Fixture={
  /** What a second photo of the same receipt shows, below the first. */
  second?:Line[];
  header:string[];
+ /** Kept back: run only for a finished reader, never to work on the prompt or the rules. */
+ holdOut?:true;
  /** Rates of the euro trip it is scanned on: they decide what a bare `$` or `kr` is. */
  rates?:Trip['rates'];
  /** The reading a careful person would produce. No currency: the paper does not say which one. */
@@ -207,6 +209,33 @@ export const FIXTURES:Fixture[]=[
  till('no-credit-mismatch','Items above the total and no credit: the gap must not be filled with one.',
   {currency:'USD',date:'2026-10-27',shown:'10/27/26',header:['Lakeside Snacks'],price:c=>`$${dot(c)}`,items:[['Club Sandwich',1125],['Iced Tea',450]],
    below:[['Total',1375]],total:1375}),
+ // Hold-outs: other languages and wording, written before the reader was changed after its first measurement.
+ ...[
+  till('hold-credit-french','A voucher in French, then what is left to pay.',
+   {currency:'EUR',date:'2026-11-03',shown:'03/11/2026',header:['Librairie du Tilleul','Annecy'],price:c=>`${comma(c)} €`,items:[['Carte des sentiers',1290],['Roman de poche',890],['Marque-page',350]],
+    below:[['TOTAL',2530],["Bon d'achat utilisé",-800],['Reste à payer',1730],['Carte bancaire',1730]],total:1730,credits:[["Bon d'achat utilisé",800]]}),
+  till('hold-credit-danish','A gift card in Danish, the rest by card.',
+   {currency:'DKK',date:'2026-11-04',shown:'04.11.2026',header:['Isenkram Lærken'],price:comma,items:[['Termokande',18950],['Viskestykke',5500]],
+    below:[['I alt DKK',24450],['Gavekort',-15000],['At betale DKK',9450],['Dankort',9450]],total:9450,credits:[['Gavekort',15000]]}),
+  till('hold-credit-loyalty','A loyalty credit in dollars, before the total.',
+   {currency:'USD',date:'2026-11-05',shown:'11/05/26',header:['Pinecone Provisions','9 Alder Road'],price:c=>`$${dot(c)}`,items:[['Trail Bars',1150],['Water Bottle',2200]],
+    below:[['Subtotal',3350],['Sales Tax',276],['Loyalty credit applied',-750],['Total',2876],['Amex',2876]],added:[['Sales Tax',276]],total:2876,credits:[['Loyalty credit applied',750]]}),
+  till('hold-credit-gift-and-card','A gift card and a card in pounds, only the full total printed.',
+   {currency:'GBP',date:'2026-11-06',shown:'06/11/2026',header:['Otter & Reed Books'],price:c=>`£${dot(c)}`,items:[['Bird Atlas',4500],['Field Notes',1700]],
+    below:[['Total',6200],['Gift Card',4000],['Mastercard',2200]],total:6200,credits:[['Gift Card',4000]]}),
+  till('hold-visa-and-cash','Part Visa, part cash, in Spanish.',
+   {currency:'EUR',date:'2026-11-07',shown:'07/11/2026',header:['Taberna El Olivo','Ronda'],price:c=>`${comma(c)} €`,items:[['Tortilla',950],['Croquetas',1180],['Agua',270]],
+    below:[['TOTAL',2400],['Visa',1500],['Efectivo',900]],total:2400}),
+  till('hold-maestro-and-paypal','Contactless Maestro and PayPal, in Dutch.',
+   {currency:'EUR',date:'2026-11-08',shown:'08-11-2026',header:['Fietsenhuis De Linde'],price:comma,items:[['Fietsbel',1295],['Bandenset',2380]],
+    below:[['Totaal EUR',3675],['Maestro contactloos',2000],['PayPal',1675]],total:3675}),
+  till('hold-next-coupon','A coupon for next time, in English.',
+   {currency:'USD',date:'2026-11-09',shown:'11/09/26',header:['Copper Pine Deli'],price:c=>`$${dot(c)}`,items:[['Turkey Wrap',1050],['Ginger Ale',325]],
+    below:[['Total',1375],['Contactless',1375],['Coupon for your next visit',400]],total:1375}),
+  till('hold-tax-rates','Three rates of tax that the prices already include.',
+   {currency:'EUR',date:'2026-11-10',shown:'10/11/2026',header:['Épicerie des Halles'],price:comma,items:[['Fromage',1055],['Savon',600],['Vin rouge',1200]],
+    below:[['TOTAL EUR',2855],['dont TVA 5,5%',55],['dont TVA 20%',300],['Total TVA',355]],total:2855}),
+ ].map(fixture=>({...fixture,holdOut:true as const})),
 ];
 /** `items` and `below` are printed one after the other, and `added` are the lines of `below` that belong to the items.
  *  `split`: how many items are on the first of two photos. */
