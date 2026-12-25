@@ -14,7 +14,7 @@ The code is built, and the tests named here pass on the release branch. Nothing 
 | **Step 1.** Double entries and Wise links still match the amount charged | `tests/receipt-credits.test.ts`, "an expense with a credit matches a typed one and a bank row of what was charged". The existing tests of conversion, duplicates and Wise links are unchanged | Tests pass |
 | **Step 1.** Older drafts, a reload and an answer given offline | `tests/receipt-credits.test.ts`, "drafts on the device", and `tests/browser/receipt-credits.spec.ts`, "an answer given offline survives a reload and is sent later" | Tests pass |
 | **Step 1.** Two languages, 375 px and desktop, keyboard, no axe finding | `tests/browser/receipt-credits.spec.ts` | Tests pass |
-| **Step 2.** Credits are stored in every currency. A damaged list keeps the rest of the reading. The self-check never drops a credit | `tests/receipt-credits.test.ts`, "reading credits" | Tests pass |
+| **Step 2.** Credits are stored in every currency. A damaged list keeps the rest of the reading. The self-check never drops a credit, and the rules after the model take no real credit or purchase with them | `tests/receipt-credits.test.ts`, "reading credits", and `tests/receipt-lines.test.ts` | Tests pass |
 | **Step 2.** Rollback to v1.0.0 and back | `tests/receipt-credits-rollback.test.ts` | Tests pass |
 | **Step 2.** The [measurement](plan.md#measuring-the-reader) on 36 receipts, and `npm run smoke:ai` | A table in [receipt reading](../../engineering/receipt-reading.md). `tests/receipt-fixtures.test.ts` checks the receipts and the scorer, not the reader | Open, not measured |
 | **M06.** The five points under [the picture of a trip](plan.md#the-picture-of-a-trip-m06), and a choice that fails late is reported | `tests/trip-picture.test.ts` with the rollback to v1.0.0, and `tests/browser/trip-picture.spec.ts` | Tests pass |
@@ -22,7 +22,7 @@ The code is built, and the tests named here pass on the release branch. Nothing 
 | **H21.** `SECURITY.md` names the private way to report a vulnerability | [The file](../../../SECURITY.md), required by `npm run docs:check` and `tests/engineering-review.test.ts` | Met |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | CI | Open |
 | Independent code and security reviews approve the shipped tree | [Code](review-summary.md), [security](security-summary.md) | Open |
-| The operator reads the open question in both languages | Their answer, recorded here | Open |
+| The operator reads the open question in both languages | They approved the German question, both answers and the sentence about a changed plan on 25 December 2026. The English texts were shown to them in the full table, without a separate answer | Met for German |
 | The README names v1.1.0 in the install command | The README | Met |
 | The tested image is the one that runs | The digest in [metrics](metrics.json), compared after the rollout | Open |
 

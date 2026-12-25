@@ -70,14 +70,22 @@ If the people of the plan change while the expense waits offline, the fixed amou
 
 ## Step 2: reading and storing
 
-The model's answer gets `credits`, a list of label and amount beside `items`. The server uses the absolute amount and drops zeros. The prompt gets the table above in two sentences. **The rule for the total does not change.** If the receipt prints only the full total, the review offers the choice above.
+The model's answer may have `credits`, a list of label and amount beside `items`. The format does not require it, because a model with nothing to list there never finished its answer. The server uses the absolute amount and drops zeros. The prompt gets the table above in two sentences. **The rule for the total does not change.** If the receipt prints only the full total, the review offers the choice above.
 
 The list is read separately and leniently. If it is missing or malformed, or if items and credits exceed 500 lines together, the credits are ignored and the rest of the reading is kept.
+
+**Rules after the model.** `apps/server/src/receipt-lines.ts` leaves out what the model lists against the prompt. One word that the rule does not know keeps the line.
+
+| Line | Left out |
+|---|---|
+| A credit named only after a way of paying or a total | Always |
+| A credit named after the next purchase, unless the label says it was redeemed | If the receipt adds up without it |
+| A credit or item that names only a tax the prices include, such as "GST included" | If the receipt adds up without it, and not with it |
 
 **The self-check** compares items minus credits with the total. Its text also names a redeemed credit as something that may be missing.
 
 - It is skipped if the items alone equal the total and a credit was found. That gap is explained.
-- A second reading is never taken if its credits add up to less than the first one's.
+- A second reading is never taken if its credits add up to less than the first one's. A credit that the rules above leave out of the second reading does not count, once for each such line.
 - A second reading is never taken if it raises the total and has no credit, whatever its items are.
 
 The cost: a total misread too low on an ordinary receipt may now need a person to correct it. The measurement counts this.
@@ -189,7 +197,7 @@ The scorer counts credits found, invented and hidden. Hidden means that the tota
 
 New tests: `tests/receipt-credits.test.ts`, `tests/browser/receipt-credits.spec.ts`, `tests/receipt-credits-rollback.test.ts` and, for the receipts and the scorer of the measurement, `tests/receipt-fixtures.test.ts`. The existing tests of conversion, duplicates and Wise links pass unchanged. So do type check, build and the full Playwright matrix. Independent code and security reviews approve the shipped tree.
 
-Without an automatic test: the operator reads the open question in both languages, by their own decision instead of two readers from outside. A model that did not write the texts reviewed them on 24 December 2026, and its corrections are in the table above. The two sentences about a changed plan were added on 25 December and have not been read by anyone else.
+Without an automatic test: the operator reads the open question in both languages, by their own decision instead of two readers from outside. A model that did not write the texts reviewed them on 24 December 2026, and its corrections are in the table above. The two sentences about a changed plan were added on 25 December. The operator approved the question, the answers and the first of the two sentences on that day.
 
 ## The picture of a trip (M06)
 
