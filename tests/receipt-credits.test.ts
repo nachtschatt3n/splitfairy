@@ -302,8 +302,18 @@ describe('reading credits',()=>{
  });
  it('asks the model for them, and what is not one',async()=>{
   const {asked:[{messages:[{content}],format}]}=await read([{total:1,items:[1]}]);
-  expect(format.required).toContain('credits');expect(format.properties.credits).toEqual(format.properties.items);
+  expect(format.properties.credits).toEqual(format.properties.items);
   for(const part of ['gift card or voucher (Gutschein) redeemed','before or after the total','Product coupons','points earned','next purchase'])expect(content).toContain(part);
+ });
+ it('lets the answer end after the items when there is no credit',async()=>{
+  // While the format required the list, the model wrote blanks after the items until the request timed out.
+  const {asked:[{format}]}=await read([{total:1,items:[1]}]);
+  expect(Object.keys(format.properties)).toEqual(['merchant','date','currency','total','items','credits']);expect(format.required).toEqual(['merchant','date','currency','total','items']);
+ });
+ it('leaves out a card payment before it checks the sums and stores them',async()=>{
+  const {receipt,asked}=await read([{total:85,items:[96.3,8.7],credits:[...reward(20),{label:'Girocard',amount:85}]}]);
+  expect(asked).toHaveLength(1);expect(receipt.credits?.lines).toEqual([{label:'Reward 1',amount:2000}]);
+  expect((await read([{total:105,items:[96.3,8.7],credits:[{label:'Cash',amount:50},{label:'Card',amount:55}]}])).receipt).not.toHaveProperty('credits');
  });
  it.each([['a missing list',undefined],['null',null],['a text','none'],['an empty label',[{label:' ',amount:20}]],['no label',[{amount:20}]],['three decimals',reward(20,1.005)],['an amount as text',[{label:'Reward',amount:'20.00'}]],
   ['too large an amount',reward(20_000_000)],['more than 500 lines together',reward(...Array(500).fill(1))]])('keeps the rest of the reading after %s',async(_name,credits)=>{
@@ -349,6 +359,16 @@ describe('reading credits',()=>{
    // Without a credit a corrected item or a lower total is still taken, as before.
    expect((await kept({total:105,items:[95.3,8.7]},{total:105,items:[96.3,8.7]})).first).toBe(false);
    expect((await kept({total:150,items:[96.3,8.7]},{total:105,items:[96.3,8.7]})).first).toBe(false);
+  });
+  it('takes a reading that proves a voucher is for the next purchase',async()=>{
+   const next={label:'Voucher for your next purchase',amount:5},items=[96.3,8.7];
+   // At first an item was misread, so nothing could be said about the voucher.
+   expect((await kept({total:105,items:[105,8.7],credits:[next]},{total:105,items,credits:[next]})).receipt).toMatchObject({total:10500,items:[{amount:9630},{amount:870}]});
+   expect((await kept({total:105,items:[105,8.7],credits:[next]},{total:105,items,credits:[next]})).receipt).not.toHaveProperty('credits');
+   // Any other credit still may not disappear with it, and what is proven is not shown to the model.
+   const both=await kept({total:105,items:[105,8.7],credits:[next,...reward(3)]},{total:105,items,credits:[next]});
+   expect(both.first).toBe(true);expect(both.receipt.credits?.lines).toHaveLength(2);
+   expect(JSON.parse(both.asked[1].messages[1].content)).not.toHaveProperty('proven');
   });
   it('is skipped when the items alone make the total and a credit was found',async()=>{
    const {receipt,asked}=await read([{total:105,items:[96.3,8.7],credits:reward(20)}]);

@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {currenciesInUse,isExtra,money,type Currency,type PaidCurrency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
 import {ERRORS} from '../../../packages/domain/src/errors.js';
 import {canTurn,estimateTilt,heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
+import {withoutStrayLines} from './receipt-lines.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
  const cents=Math.round(n*100);
@@ -101,7 +102,10 @@ function transition(store:Store,reset:boolean):Job|null{
 export function resetInterruptedReceipts(store:Store){transition(store,true);}
 export function claimReceipt(store:Store){return transition(store,false);}
 const LINES={type:'array',items:{type:'object',properties:{label:{type:'string'},amount:{type:'number'}},required:['label','amount']}};
-const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},currency:{type:'string'},total:{type:'number'},items:LINES,credits:LINES},required:['merchant','date','currency','total','items','credits']};
+/** `credits` is not required, and must not be. Most receipts have none. A model that has listed the items is done then,
+ *  and while the format still wanted a list, it wrote blanks until the request timed out. Listing them before the items
+ *  avoids that too, but then the model puts coupons and deposit returns among them. */
+const FORMAT={type:'object',properties:{merchant:{type:'string'},date:{type:'string'},currency:{type:'string'},total:{type:'number'},items:LINES,credits:LINES},required:['merchant','date','currency','total','items']};
 /** One set of rules for every receipt. This used to branch on the TRIP's currency, which quietly
  *  made a dollar receipt on a euro trip unreadable: the euro branch told the model to leave tax
  *  summaries out, so a US restaurant's sales tax and automatic gratuity — often a fifth of the
@@ -121,20 +125,23 @@ const prompt=()=>[
  'Return prices and the final total exactly as printed, as numbers. Never convert amounts between currencies.',
  'Copy the printed numeric purchase date exactly, including its original order, separators and year length. Do not convert it to ISO or swap month and day. Return an empty string if missing or unreadable.',
  'Do not invent unreadable items, and never change a price so that the items add up. Return JSON only.'].join(' ');
-type Reading=z.infer<typeof extracted>&{credits:z.infer<typeof credited>};
+type Reading=z.infer<typeof extracted>&{credits:z.infer<typeof credited>;proven:string[]};
+const cents=(n:number)=>Math.round(n*100);
+const mapped=(rows:{label:string;amount:number}[],amount:(n:number)=>number)=>rows.map(row=>({label:row.label,amount:amount(row.amount)}));
 /** The answer of the model. Credits count by their absolute amount: some receipts print them with a minus, some without. */
 function readingFrom(answer:unknown):Reading{
- const reading=extracted.parse(answer),{data:credits=[]}=credited.safeParse((answer as {credits?:unknown}).credits);
- return {...reading,credits:reading.items.length+credits.length>500?[]:credits.filter(c=>c.amount).map(c=>({...c,amount:Math.abs(c.amount)}))};
+ const {items,...reading}=extracted.parse(answer),{data:credits=[]}=credited.safeParse((answer as {credits?:unknown}).credits);
+ const listed=items.length+credits.length>500?[]:mapped(credits.filter(c=>c.amount),n=>Math.abs(cents(n)));
+ const kept=withoutStrayLines(mapped(items,cents),listed,cents(reading.total));
+ return {...reading,items:mapped(kept.items,n=>n/100),credits:mapped(kept.credits,n=>n/100),proven:kept.proven};
 }
-const cents=(n:number)=>Math.round(n*100);
 const sum=(rows:{amount:number}[])=>rows.reduce((n,row)=>n+cents(row.amount),0);
 const gap=(r:Reading)=>Math.abs(sum(r.items)-sum(r.credits)-cents(r.total));
 /** With a credit, items that alone make the total mean that the receipt prints the full price. The review asks about it. */
 const explained=(r:Reading)=>!!r.credits.length&&sum(r.items)===cents(r.total);
 /** Whether to take the second reading. A credit that disappears, or a total that rises without one, closes the gap by
- *  hiding what was redeemed, and then nobody is asked. */
-const better=(second:Reading,first:Reading)=>gap(second)<gap(first)&&sum(second.credits)>=sum(first.credits)&&(second.credits.length>0||cents(second.total)<=cents(first.total));
+ *  hiding what was redeemed, and then nobody is asked. One that the second reading proves to be none may disappear. */
+const better=(second:Reading,first:Reading)=>gap(second)<gap(first)&&sum(second.credits)>=sum(first.credits.filter(c=>!second.proven.includes(c.label)))&&(second.credits.length>0||cents(second.total)<=cents(first.total));
 
 /** The request body, made while it is being sent. Written out whole, eight pages would be in memory as base64
  *  and again in each copy `fetch` keeps until the model answers, which can take minutes. */
@@ -162,11 +169,11 @@ async function ask(url:string,model:string,images:Buffer[],fetcher:typeof fetch,
  const parts=images.length>1?`This receipt was photographed in ${images.length} parts, given in order from top to bottom. Read them as one receipt; where the photos overlap, a line that appears in two photos is listed only once. `:'';
  const messages:any[]=[{role:'user',content:parts+prompt(),images:[]}];
  if(previous){
-  const {credits}=previous,reached=(sum(previous.items)-sum(credits))/100;
+  const {proven:_,...answer}=previous,{credits}=answer,reached=(sum(previous.items)-sum(credits))/100;
   // Naming the shortfall without naming what may be missing invites the model to close it by
   // nudging a price, which is how a printed 0.00 came back as 1.00. Say what is usually absent,
   // and say plainly that inventing a number is worse than leaving the gap.
-  messages.push({role:'assistant',content:JSON.stringify(previous)},{role:'user',content:`Your items ${credits.length?'less your credits ':''}add up to ${reached.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. A redeemed reward, gift card or voucher may be missing from credits. Leave out subtotal, total and payment lines. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
+  messages.push({role:'assistant',content:JSON.stringify(answer)},{role:'user',content:`Your items ${credits.length?'less your credits ':''}add up to ${reached.toFixed(2)} but the total is ${previous.total.toFixed(2)}. Look at the receipt again line by line: pair every label with the price on its own line, include any printed tax, service charge or automatic gratuity that is added to the total, and check the sign of discounts and deposits. A redeemed reward, gift card or voucher may be missing from credits. Leave out subtotal, total and payment lines, and tax that the prices already include. If a line is unreadable, leave it out rather than guessing, and never change a price to make the sum match. Return the corrected JSON only.`});
  }
  const body=()=>streamed({model,stream:false,think:false,options:{temperature:0},format:FORMAT,messages},images);
  const signal=AbortSignal.timeout(300_000);
