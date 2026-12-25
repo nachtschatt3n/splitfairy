@@ -22,14 +22,16 @@ async function setup(dataDir:string){
  for(const [who,role] of [['ana','member'],['vic','viewer']] as const)store.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(id,people[who].email,role);
  store.mutate(people.olga,id,{mutationId:'stay',entity:'stay',action:'save',expectedVersion:0,value:{id:'hut',name:'Hut',from:'2026-05-01',to:'2026-05-05'}});
  const photos:string[]=[];
- for(const background of ['#3a7ca5','#e9c46a']){
+ const addPhoto=async(background='#4d7c0f')=>{
   const image=(await sharp({create:{width:600,height:400,channels:3,background}}).jpeg().toBuffer()).toString('base64');
   photos.push((await app.inject({method:'POST',url:`/api/v1/trips/${id}/photos`,headers:{cookie:`splitfairy_session=${people.olga.id}`},payload:{image,stayId:'hut'}})).json().id);
- }
- const state={offline:false};
+ };
+ for(const background of ['#3a7ca5','#e9c46a'])await addPhoto(background);
+ const state={offline:false,/** Holds the next choice until it is called, and then loses it. */hold:false,lose:()=>{}};
  const connect=async(page:Page,who:Who)=>page.route('**/api/v1/**',async route=>{
   const request=route.request(),url=new URL(request.url()),body=request.postData(),account=request.headers()['x-splitfairy-account'];
   if(state.offline&&request.method()!=='GET')return route.abort('internetdisconnected');
+  if(state.hold&&url.pathname.endsWith('/picture')){await new Promise<void>(done=>{state.lose=done;});return route.abort('connectionreset');}
   if(url.pathname.endsWith('/events'))return route.fulfill({status:204});
   const reply=await app.inject({method:request.method() as 'GET',url:url.pathname+url.search,
    headers:{cookie:`splitfairy_session=${people[who].id}`,...(body?{'content-type':'application/json'}:{}),...(account?{'x-splitfairy-account':account}:{})},...(body?{payload:body}:{})});
@@ -39,7 +41,7 @@ async function setup(dataDir:string){
   await connect(page,who);await page.goto(`/trips/${id}/plan/2026-05-01`);await page.getByRole('button',{name:viewer}).first().click();
   return page.getByRole('dialog');
  };
- return {app,store,id,photos,state,connect,open,trip:()=>store.getTrip(people.olga,id)};
+ return {app,store,id,photos,addPhoto,state,connect,open,trip:()=>store.getTrip(people.olga,id)};
 }
 const test=base.extend<{world:Awaited<ReturnType<typeof setup>>}>({world:async({},use)=>{
  const dataDir=mkdtempSync(join(tmpdir(),'sf-picture-')),world=await setup(dataDir);
@@ -80,6 +82,28 @@ test('a viewer sees no button, and nobody does on an archived trip',async({page,
   await archived.getByRole('button',{name:'Next photo'}).click();await expect(archived).toContainText('Photo 2 of 2');
   await expect(archived.getByRole('button',{name:'Use as trip picture'})).toHaveCount(0);
  }finally{await other.unrouteAll({behavior:'ignoreErrors'});await context.close();}
+});
+for(const [locale,viewer,next,use,running,close,refused] of [
+ ['en-GB','Photos of Hut (3)','Next photo','Use as trip picture','Changing the trip picture…','Close','The trip picture could not be changed. Splitfairy cannot be reached. Check your connection and try again.'],
+ ['de-DE','Fotos von Hut (3)','Nächstes Foto','Als Reisebild verwenden','Reisebild wird geändert…','Schließen','Das Reisebild konnte nicht geändert werden. Splitfairy ist nicht erreichbar. Prüfe deine Verbindung und versuch es noch einmal.'],
+] as const)test.describe(`a choice that fails late, ${locale}`,()=>{
+ test.use({locale,viewport:{width:320,height:700}});
+ for(const [what,leave] of [['stays','stay'],['steps on','step'],['closes','close']] as const)test(`is reported to somebody who ${what}`,async({page,world})=>{
+  await world.addPhoto();
+  const sheet=await world.open(page,'ana',viewer),choose=sheet.getByRole('button',{name:use}),busy=sheet.getByRole('button',{name:running}),toast=page.locator('.toast');
+  await sheet.getByRole('button',{name:next}).click();
+  world.state.hold=true;await choose.focus();await page.keyboard.press('Enter');
+  // It says that it is at work, and the keyboard stays where it is.
+  await expect(busy).toHaveAttribute('aria-busy','true');await expect(busy).toBeFocused();
+  expect(await busy.evaluate(b=>b.scrollWidth-b.clientWidth)).toBeLessThanOrEqual(0);
+  if(leave==='step')await sheet.getByRole('button',{name:next}).click();
+  if(leave==='close'){await sheet.getByRole('button',{name:close}).click();await expect(sheet).toHaveCount(0);await settled(page);}
+  await expect(toast).toHaveCount(0);world.state.lose();
+  if(leave==='stay'){await expect(sheet.getByRole('alert')).toHaveText(refused);await expect(choose).toBeFocused();await expect(choose).not.toHaveAttribute('aria-busy');await expect(toast).toHaveCount(0);}
+  else{await expect(toast).toHaveText(refused);await expect(page.getByRole('alert')).toHaveCount(0);}
+  if(leave==='step')await expect(choose).toBeVisible();
+  expect(world.trip()).not.toHaveProperty('coverPhotoId');
+ });
 });
 for(const [locale,use,note,next,refused] of [
  ['en-GB','Use as trip picture','This is the trip\'s picture','Next photo','The trip picture could not be changed. Splitfairy cannot be reached. Check your connection and try again.'],

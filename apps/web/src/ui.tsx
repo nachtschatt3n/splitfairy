@@ -400,6 +400,7 @@ export function App(){
    await refresh(selected);setMessage(t.photosAdded(files.length));},
   refresh:async()=>{if(selected)await refresh(selected);},
   remove:async photo=>{if(!selected)return;try{await api.deletePhoto(selected,photo.id);await refresh(selected);setMessage(t.photoRemoved);}catch(error){setMessage(errorText(error,t.photoNotRemoved));}},
+  notify:setMessage,
   ...(view?.role==='viewer'||trip.archived?{}:{choose:async photo=>{
    if(!selected)return;if(!navigator.onLine)throw new LocalError('UNREACHABLE');
    await api.choosePicture(selected,photo.id);if(!here())return;await refresh(selected);setMessage(t.pictureChanged);}})};
