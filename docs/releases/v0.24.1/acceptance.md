@@ -1,4 +1,6 @@
-# Open acceptance criteria
+# Acceptance criteria
+
+Met, with three exceptions. The count of refused and waiting work in a trip that has both has no such test, see the [code review](review-summary.md). After a lost reply, creating a trip can still double it, and two repayments between the same families within 15 seconds can be stored as one, see the [follow-ups](improvements.md).
 
 - Each fix has a test that fails without it.
 - No acknowledged save is lost, none is sent twice, and nothing of one account shows in another, with requests that never answer, with lost replies and after signing in again.

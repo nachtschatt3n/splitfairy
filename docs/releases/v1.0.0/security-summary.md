@@ -1,3 +1,7 @@
-# Security review pending
+# Security review
 
-Planned reviewer is Antigravity. Bind the independent review to the candidate commit and digest. Record model, findings, fixes, regression results and blockers. Freeze the candidate. Verify the physical device matrix, independent reviews and tested artifact digest before a monitored rollout. Observe production for 24 hours. Demonstrate independent off-volume recovery within an hour from a backup under 24 hours old. Verify alerts, rollback and compatible application image.
+**Approved** at pre-squash commit `72f0a3a`. The application is that of [v0.24.2](../v0.24.2/security-summary.md). The image contains neither the README nor the documents nor the example settings. The tracked files hold no tokens, keys or real email addresses.
+
+One finding stays for the next code release: a built-in private address for receipt reading, see the [follow-ups](improvements.md).
+
+Not covered: attacks on the running system, and a scan of the git history for personal data.

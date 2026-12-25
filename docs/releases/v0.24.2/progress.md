@@ -1,6 +1,6 @@
 # Progress
 
-Built and reviewed on 23 and 24 December 2026. Approved at pre-squash commit `c111f03`. See the [code review](review-summary.md) and the [security review](security-summary.md).
+Released on 24 December 2026, see [metrics](metrics.json). Built and reviewed on 23 and 24 December. Approved at pre-squash commit `c111f03`. See the [code review](review-summary.md) and the [security review](security-summary.md).
 
 To know when changing it:
 

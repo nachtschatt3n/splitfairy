@@ -7,7 +7,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 
 <p align="center">
 <a href="https://github.com/nachtschatt3n/splitfairy/actions/workflows/ci.yml"><img src="https://github.com/nachtschatt3n/splitfairy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/nachtschatt3n/splitfairy/releases"><img src="https://img.shields.io/github/v/release/nachtschatt3n/splitfairy" alt="Latest release"></a>
+<a href="https://github.com/nachtschatt3n/splitfairy/tags"><img src="https://img.shields.io/github/v/tag/nachtschatt3n/splitfairy?sort=semver&label=release" alt="Latest release"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f6b55" alt="MIT license"></a>
 </p>
 
@@ -30,6 +30,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 - **Expenses.** Add what you paid in seconds, for a meal, an activity or everyone. Split it equally, by exact amounts, percentages, shares or adjustments, or equally per family; it also handles refunds and several payers. The Spend page shows the total, a breakdown by category, and every expense by day.
 - **Entered twice?** If two people enter the same dinner, the app asks whether it was one payment or two. Keep both, keep one, or merge them so that the receipt and the notes are kept. It never decides by itself, and it works offline.
 - **Paid in another currency.** A trip settles in one currency, but an expense or the cost of a stay can be entered in another one: EUR, USD, GBP, CHF, CAD, AUD, SEK, NOK, DKK, PLN or CZK. Set the rate the group agreed on under trip settings, one per currency, and pick the currency under "Paid in". You see the converted amount before you save, and it is converted once. A currency without a rate is not offered. The expense then shows both what was handed over and what it counts as in the ledger, while balances and settle-up stay in the trip's own currency. Each expense keeps the rate it was entered with, so fixing the rate later never moves a settled balance. Got the currency wrong? Open the expense, press Edit and switch "Paid in" — it is converted and the balances follow, with the old reading kept in the expense's history.
+- **Paid with Wise?** Open an English CSV statement from Wise in the browser and link its transactions to the expenses they paid for. A link never changes an amount, and no other member sees it. The columns follow published examples and have not been checked against a real statement yet.
 - **Receipt scanning.** Take a photo and review the items suggested by your configured [Ollama](https://ollama.com) model. If extraction fails, enter the items and total by hand beside the saved image. Assign each item to a meal, an activity or everyone, and confirm once the items reconcile.
 - **Fair balances.** Costs are split by each person's share to the cent and rolled up per family. Review expense history, download the trip ledger as CSV and print family statements. Settle up suggests repayments once the ledger is ready. Families make the transfers themselves and record them in Splitfairy.
 - **Nobody forgets to pay back.** Once a trip is over, families who still owe get a friendly reminder email every week until everyone is square; overdue amounts are marked in the app, and a trip can only be archived when it is settled.
@@ -73,7 +74,7 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
   -e OLLAMA_URL=http://your-ollama:11434 -e OLLAMA_MODEL=gemma4:26b-mlx \
-  ghcr.io/nachtschatt3n/splitfairy:v0.2.0
+  ghcr.io/nachtschatt3n/splitfairy:v1.0.0
 ```
 
 Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.
@@ -87,7 +88,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `PUBLIC_URL` | HTTPS origin for all links. Required in production along with SMTP_HOST. Local development defaults to localhost on the server port. |
 | `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Use manual review if the model fails. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Always set the URL: receipt photos are sent there. Use manual review if the model fails. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
@@ -96,7 +97,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 
 **Health.** `/healthz` reports that the process is up and `/readyz` that the database answers. The server shuts down cleanly on `SIGTERM`.
 
-**When sign-in email is slow.** Codes last 30 minutes and are accepted however they're pasted. An operator with shell access to the container can issue a code with `node dist/server/scripts/signin-code.js someone@example.com` (only for the admin or invited addresses). Every email handed to the mail server is logged with its message id.
+**When sign-in email is slow.** Emailed codes last 30 minutes and are accepted however they're pasted. Whoever runs the server can issue a code with `docker exec splitfairy node dist/server/scripts/signin-code.js someone@example.com` (only for the admin, members or invited addresses; valid for 15 minutes, and it replaces earlier codes). Every email handed to the mail server is logged, without its address.
 
 **Receipt model.** Run `npm run smoke:ai` against your Ollama host after changing the model or prompt. It sends a generated receipt through the real extraction path and checks every item, the total and the date.
 
@@ -125,7 +126,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the error class and nothing about you or your trip. Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
+Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Restaurant searches go to OpenStreetMap, or to the service set in `PLACES_URL`. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the error class and nothing about you or your trip. Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
 
 ## License
 
