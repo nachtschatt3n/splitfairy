@@ -1,75 +1,74 @@
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
 import {describe,expect,it} from 'vitest';
-import {isPaymentOrTotal,withoutStrayLines} from '../apps/server/src/receipt-lines.js';
+import {apart,isCredit} from '../apps/server/src/receipt-lines.js';
+import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
+import {draftFromReceipt,reviewSummary} from '../apps/web/src/receipt-draft.js';
+import {currencyTrip,scanned} from './support/currency-trip.js';
 import {FIXTURES} from './receipts/fixtures.js';
 
-// Lines the model lists although the prompt says not to. The amounts are cents.
-type Lines=[string,number][];
-const rows=(lines:Lines)=>lines.map(([label,amount])=>({label,amount}));
-const strip=(items:Lines,credits:Lines,total:number)=>{const kept=withoutStrayLines(rows(items),rows(credits),total),names=(list:{label:string}[])=>list.map(row=>row.label);return {items:names(kept.items),credits:names(kept.credits)};};
-
-describe('a way of paying, or a total,',()=>{
- it('is never a credit',()=>{
-  for(const label of ['Girocard','EC-Karte','Card','Cash','Bar','VISA ****1234','Visa Debit','MASTERCARD xxxx 0042','Credit Card','American Express','Apple Pay','Kreditkarte kontaktlos','Carte bancaire','Tarjeta de crédito','Espèces','Dankort','Hotově','Gotówka','Rückgeld','TOTAL','SUMME EUR','Amount Due','Total CHF'])expect(isPaymentOrTotal(label),label).toBe(true);
-  expect(strip([['Map',2490],['Notebook',1500]],[['Geschenkkarte',2500],['Girocard',1490]],3990).credits).toEqual(['Geschenkkarte']);
-  expect(strip([['Cream Tea',2320],['Scones',1300]],[['Cash',2000],['Card',1620]],3620).credits).toEqual([]);
+describe('a line that is',()=>{
+ it('a reward, a gift card, a voucher or store credit is a credit',()=>{
+  for(const label of ['Reward redeemed','REWARDS','Card reward','Cashback','Cash back','Gift Card','GIFTCARD 1234','E-Gift Card','Gift voucher','Voucher','Gift Card (VAT exempt)','Store Credit','Loyalty credit applied','Points redeemed','Bonus',
+   'Gutschein','Gutschein (0% MwSt)','Eingelöster Gutschein','Einkaufsgutschein','Geschenkkarte','Geschenkgutschein','Gutschrift','Bonusguthaben','Prämie eingelöst','PAYBACK Punkte',
+   "Bon d'achat utilisé",'BON D’ACHAT','Carte cadeau','Chèque cadeau','Avoir','Crédit fidélité','Tarjeta regalo','Vale','Buono regalo','Buono sconto','Cadeaukaart','Waardebon','Tegoedbon',
+   'Gavekort','Tilgodebevis','Presentkort','Karta podarunkowa','Dárková karta','Poukaz'])expect(isCredit(label),label).toBe(true);
  });
- it('does not take a real credit with it, whatever its name shares with a card or cash',()=>{
-  for(const label of ['Gift Card','Giftcard','E-Gift Card Visa','Geschenkkarte','Carte cadeau','Tarjeta regalo','Karta podarunkowa','Dárková karta','Gavekort','Cashback','Cash back','Cash reward','Card reward','Total reward','Credit balance','Kundenkarte','Bargutschein','Store Credit','Credit','Credit applied','Gutschein','Bonus','Voucher 1234','','1234'])expect(isPaymentOrTotal(label),label).toBe(false);
+ it('a coupon, a saving, a deposit, a payment or a voucher for another day is not',()=>{
+  for(const label of ['Coupon Crackers','Discount','Rabatt','Member price','Multibuy saving','Remise','Descuento','Sconto','Korting','Sleva','-','Leergut','Pfand','Pfandgutschein','Leergutbon Gutschein','Deposit credit','Statiegeld tegoed','Anzahlung','Advance payment',
+   'Credit Card','Carte de crédit','Tarjeta de crédito','Kreditkarte','Girocard','Cash','Rückgeld','Valentine box','Reiseprämienbuch',
+   'Gutschein für den nächsten Kauf','Voucher for your next purchase',"Bon d'achat pour votre prochain achat",'Vale para su próxima compra','Buono per il prossimo acquisto','Waardebon volgende aankoop','Gavekort til næste køb'])expect(isCredit(label),label).toBe(false);
  });
 });
 
-describe('a voucher for the next purchase',()=>{
- const goods:Lines=[['Kite',1995],['Chalk',350]];
- it('is left out when the receipt adds up without it',()=>{
-  for(const label of ['Gutschein für den nächsten Kauf','Gutschein nächster Einkauf','Voucher for your next purchase','Bon pour votre prochain achat','Vale para su próxima compra','Buono per il prossimo acquisto','Gutschein einlösbar beim nächsten Einkauf','Voucher to be used on your next purchase','Bon à utiliser lors de votre prochain achat'])expect(strip(goods,[[label,500]],2345).credits,label).toEqual([]);
-  expect(strip(goods,[['Reward',345],['Voucher next visit',500]],2000).credits).toEqual(['Reward']);
+describe('the lines of a receipt',()=>{
+ it('are put apart without losing or changing one',()=>{
+  const lines=[{label:'Kite',amount:5000},{label:'Gift Card',amount:2500},{label:'Coupon',amount:-300},{label:'Reward',amount:-1000},{label:'Gift Card',amount:-1500},{label:'Reward',amount:0}];
+  // What was bought may be a gift card. Only a minus makes it a credit.
+  expect(apart(lines)).toEqual({items:lines.slice(0,3).concat(lines[5]),credits:[{label:'Reward',amount:1000},{label:'Gift Card',amount:1500}]});
  });
- it('stays when it was redeemed here, or when nobody can tell',()=>{
-  const label='Voucher next purchase';
-  expect(strip(goods,[[label,500]],1845).credits).toEqual([label]);
-  // Only the full total is printed, and together with the card the voucher pays it.
-  expect(strip(goods,[[label,500],['Card',1845]],2345).credits).toEqual([label]);
-  expect(strip(goods,[[label,500]],2300).credits).toEqual([label]);
-  expect(strip(goods,[['NEXT Gift Card',500]],2345).credits).toEqual(['NEXT Gift Card']);
-  for(const redeemed of ['Next Purchase Coupon redeemed','Voucher next purchase used','Gutschein nächster Einkauf eingelöst','Eingelöster Gutschein nächster Einkauf','Vale próxima compra aplicado','Bon prochain achat déduit','Waardebon volgende aankoop gebruikt','Buono prossimo acquisto utilizzato','Bon prochain achat appliqué','Next purchase coupon deducted','NEXT PURCHASE VOUCHER REDEMPTION','Gutschein nächster Einkauf abgezogen','Gutschein nächster Einkauf eingeloest','Einlösung Gutschein nächster Einkauf','Vale próxima compra descontado','Buono prossima spesa scontato','Rabat næste køb brugt','Kupong neste kjøp brukt','Rabatt nästa köp använd','Bon volgende aankoop ingeleverd'])expect(strip(goods,[[redeemed,500]],2345).credits,redeemed).toEqual([redeemed]);
- });
- it('does not take a real credit with it when only the full total is printed',()=>{
-  for(const label of ['Voucher next visit','Rabat næste køb','Kupong neste kjøp','Rabatt nästa köp'])expect(strip(goods,[['Reward',345],[label,500]],2345).credits,label).toEqual(['Reward']);
+ it('give the credits of every receipt that is measured, once the reader lists them with a minus',()=>{
+  for(const {id,expect:{items,credits=[]}} of FIXTURES)expect([id,apart([...items,...credits.map(c=>({label:c.label,amount:-c.amount}))])]).toEqual([id,{items,credits}]);
  });
 });
 
-describe('tax that the prices include',()=>{
- it('is no item when the receipt adds up without exactly that',()=>{
-  expect(strip([['Pie',780],['Lamington',450],['GST included',112]],[],1230).items).toEqual(['Pie','Lamington']);
-  expect(strip([['Bread',649],['PTU 5%',112],['VAT 8%',20]],[],649).items).toEqual(['Bread']);
-  expect(strip([['Boots',6400],['MwSt 19%',1022]],[['Gutschein',400]],6000)).toEqual({items:['Boots'],credits:['Gutschein']});
-  expect(strip([['Boots',6400],['MwSt 19%',1022]],[['Gutschein',400]],6400)).toEqual({items:['Boots'],credits:['Gutschein']});
+describe('reading a receipt',()=>{
+ const goods=[{label:'Goods',amount:96.3},{label:'Tax',amount:8.7}],reward={label:'Reward',amount:-20};
+ async function read(answers:object[],receipt:object={}){
+  const t=currencyTrip();t.settings({rates:{GBP:1.1}});t.put(trip=>{trip.receipts=[scanned({status:'queued',merchant:'',date:'',...receipt})];});
+  const dir=await mkdtemp(join(tmpdir(),'splitfairy-lines-')),asked:any[]=[];
+  try{
+   for(let page=1;page<=(t.trip().receipts[0].pages??1);page++){const file=receiptPage(dir,t.id,'r1',page);await mkdir(dirname(file),{recursive:true});await writeFile(file,Buffer.from([1,2,3]));}
+   await processReceipt(t.store,dir,'http://vision.invalid','m',claimReceipt(t.store)!,async(_url,init)=>{asked.push(JSON.parse(String(init?.body)));return Response.json({message:{content:JSON.stringify({merchant:'Marina Market',date:'03.03.2026',currency:'EUR',total:85,...answers[asked.length-1]})}});});
+  }finally{await rm(dir,{recursive:true,force:true});}
+  return {trip:t.trip(),asked,receipt:t.trip().receipts[0]};
+ }
+ it('stores a reward beside the items in every currency, with the number of photos',async()=>{
+  for(const currency of ['EUR','$','£','kr']){
+   const {receipt,asked}=await read([{currency,items:[...goods,reward]}],{pages:2});
+   expect(asked).toHaveLength(1);expect(receipt.credits,currency).toEqual({lines:[{label:'Reward',amount:2000}],pages:2});
+   expect(receipt.reading??receipt,currency).toMatchObject({total:8500,items:[{label:'Goods',amount:9630},{label:'Tax',amount:870}]});
+  }
  });
- it('is no credit either, unless the receipt needs it to add up',()=>{
-  expect(strip([['Pie',780],['Lamington',450]],[['GST included',112]],1230).credits).toEqual([]);
-  expect(strip([['Boots',6400]],[['MwSt geschenkt',1022]],5378).credits).toEqual(['MwSt geschenkt']);
+ it('asks who gets it',async()=>{
+  const {trip,receipt}=await read([{items:[...goods,reward]}]);let n=0;
+  expect(reviewSummary(draftFromReceipt(receipt,trip,'',()=>`k${++n}`),trip).problems).toContain('Choose who gets the €20.00 off.');
  });
- it('stays when it was added, and when the sums prove nothing',()=>{
-  expect(strip([['Coffee',1000],['HST 15%',150]],[],1150).items).toHaveLength(2);
-  expect(strip([['Coffee',1000],['GST',50]],[],1040).items).toHaveLength(2);
-  expect(strip([['Coffee',1000],['GST',50],['Tax',70]],[],1120).items).toHaveLength(3);
-  expect(strip([['Coffee',1000],['VAT 20%',150]],[],1100).items).toHaveLength(2);
-  // "Tax" alone is added in the US: a difference of the same size may be a credit, so the review asks.
-  expect(strip([['Coffee',1000],['Sales Tax',150]],[],1000).items).toHaveLength(2);
-  expect(strip([['Coffee',1000],['Ivar beer',150]],[],1000).items).toHaveLength(2);
+ it('leaves an ordinary discount an item, and stores no credits',async()=>{
+  const {receipt}=await read([{items:[...goods,{label:'Coupon',amount:-20}]}]);
+  expect(receipt.items).toHaveLength(3);expect(receipt).not.toHaveProperty('credits');
  });
- it('does not take a credit or a purchase with it that only mentions a tax',()=>{
-  for(const label of ['Gutschein (0% MwSt)','Gutschein inkl. MwSt','Gift Card (VAT exempt)','Buono regalo IVA esclusa','Carte cadeau (hors TVA)'])expect(strip([['Kite',5000]],[[label,500]],5000).credits,label).toEqual([label]);
-  // The free coffee was missed. The difference has to stay, so that the review asks.
-  expect(strip([['Café (TVA 10%)',300],['Tarte',800]],[],800).items).toHaveLength(2);
-  expect(strip([['Shirt incl. VAT',2000]],[],0).items).toHaveLength(1);
+ it('is not told anything new: the model is asked as before, also in the self-check',async()=>{
+  // The questions about rewards that were tried made it add included tax to a total.
+  const {asked,receipt}=await read([{items:[{label:'Goods',amount:95.3},goods[1],reward]},{items:[...goods,reward]}]);
+  expect(asked).toHaveLength(2);expect(receipt.credits?.lines).toHaveLength(1);
+  for(const {format,messages} of asked){expect(Object.keys(format.properties)).toEqual(['merchant','date','currency','total','items']);for(const m of messages.filter((m:any)=>m.role==='user'))expect(m.content).not.toMatch(/reward|credit|gift card|gutschein/i);}
+  expect(asked[1].messages[2].content).toContain('Your items add up to 84.00 but the total is 85.00');
  });
- it('stays when the receipt adds up with it',()=>{
-  expect(strip([['Kite',5000],['GST 10%',500]],[['Reward',500]],5000)).toEqual({items:['Kite','GST 10%'],credits:['Reward']});
-  expect(strip([['Café (TVA 10%)',300],['Tarte',800]],[['Fidélité',300]],800)).toEqual({items:['Café (TVA 10%)','Tarte'],credits:['Fidélité']});
+ it('again forgets the credits of the first time',async()=>{
+  const old={credits:{lines:[{label:'Reward',amount:500}],pages:1}};
+  expect((await read([{total:105,items:goods}],old)).receipt).not.toHaveProperty('credits');
+  expect((await read([{total:'nothing'}],old)).receipt).toMatchObject({status:'failed'});expect((await read([{total:'nothing'}],old)).receipt).not.toHaveProperty('credits');
  });
-});
-
-it('changes nothing about a right reading of any receipt that is measured',()=>{
- for(const {id,expect:e} of FIXTURES)expect([id,withoutStrayLines(e.items,e.credits??[],e.total)]).toEqual([id,{items:e.items,credits:e.credits??[],proven:[]}]);
 });

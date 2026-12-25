@@ -25,6 +25,6 @@ const started=Date.now();
 await processReceipt(store,dir,url,model,claimReceipt(store)!);
 const receipt=store.getTrip(user,trip.id).receipts[0];
 console.log(JSON.stringify({model,seconds:Math.round((Date.now()-started)/100)/10,receipt},null,1));
-const ok=receipt.status==='review'&&receipt.date==='2026-10-02'&&receipt.total===expected.total&&receipt.items.length===expected.items.length&&receipt.items.every((item,i)=>item.amount===expected.items[i])&&!receipt.credits;
+const ok=receipt.status==='review'&&receipt.date==='2026-10-02'&&receipt.total===expected.total&&receipt.items.length===expected.items.length&&receipt.items.every((item,i)=>item.amount===expected.items[i]);
 console.log(ok?'AI smoke check passed':'AI smoke check FAILED: extraction did not match the synthetic receipt');
 process.exit(ok?0:1);

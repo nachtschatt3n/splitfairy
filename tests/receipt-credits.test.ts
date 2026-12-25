@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {afterEach,describe,expect,it} from 'vitest';
 import {createApp} from '../apps/server/src/app.js';
-import {claimReceipt,processReceipt,receiptPage} from '../apps/server/src/receipt.js';
 import {Store,freshTrip} from '../apps/server/src/store.js';
 import {setLanguage} from '../apps/web/src/language.js';
 import {CREDIT_PAYER,CREDIT_SHARED,CUSTOM,creditLine,creditOutcome,draftFromReceipt,expenseFromDraft,familyTarget,personTarget,restoreReview,reviewSummary,storedReview,type DraftItem,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
@@ -17,7 +13,6 @@ import {payerCredit} from '../packages/domain/src/credits.js';
 import {similarTo} from '../packages/domain/src/duplicates.js';
 import {receiptCredits,type Expense,type ExpenseInput,type Receipt,type Trip} from '../packages/domain/src/model.js';
 import {suggester} from '../packages/domain/src/wise.js';
-import {currencyTrip,organizer,scanned} from './support/currency-trip.js';
 
 // D16: rewards and gift cards on receipts. The expected cents are those of docs/releases/v1.1.0/plan.md, written out by hand.
 function world(over:Partial<Trip>={}):Trip{
@@ -265,134 +260,5 @@ describe('after posting',()=>{
    expect((await item({status:'void'}))[0]).toBe(false);
    expect(store.getTrip(user,id)).toMatchObject({expenses:[{title:'Market',status:'void'}],receipts:[{status:'review',credits:{pages:1}}]});
   }finally{await client.close();await app.close();store.db.close();}
- });
-});
-
-describe('reading credits',()=>{
- type Answer={total:number;items:number[];credits?:unknown}&Record<string,unknown>;
- const money=(amounts:number[],name:string)=>amounts.map((amount,i)=>({label:`${name} ${i+1}`,amount}));
- const reward=(...amounts:number[])=>money(amounts,'Reward');
- /** Reads a queued receipt with a stand-in for the model that gives one answer after the other. */
- async function read(answers:(Answer|null)[],receipt:object={},rates?:object,t=currencyTrip()){
-  if(rates)t.settings({rates});
-  t.put(trip=>{trip.receipts=[scanned({status:'queued',merchant:'',date:'',...receipt})];});
-  const dir=await mkdtemp(join(tmpdir(),'splitfairy-credits-')),asked:any[]=[];
-  try{
-   for(let page=1;page<=(t.trip().receipts[0].pages??1);page++){const file=receiptPage(dir,t.id,'r1',page);await mkdir(dirname(file),{recursive:true});await writeFile(file,Buffer.from([1,2,3]));}
-   await processReceipt(t.store,dir,'http://vision.invalid','m',claimReceipt(t.store)!,async(_url,init)=>{
-    asked.push(JSON.parse(String(init?.body)));const answer=answers[asked.length-1];
-    return answer?Response.json({message:{content:JSON.stringify({merchant:'Marina Market',date:'03.03.2026',currency:'EUR',...answer,items:money(answer.items,'Item')})}}):new Response(null,{status:503});
-   });
-  }finally{await rm(dir,{recursive:true,force:true});}
-  return {t,asked,receipt:t.trip().receipts[0]};
- }
- it('stores them beside the items in every currency, whatever their sign, with the number of photos',async()=>{
-  for(const [printed,currency] of [['EUR'],['$'],['£','GBP'],['kr']] as const){
-   const {receipt,asked}=await read([{currency:printed,total:80,items:[96.3,8.7],credits:reward(-20,0,5)}],{pages:2},{GBP:1.1});
-   expect(asked).toHaveLength(1);
-   expect(receipt.credits,printed).toEqual({lines:[{label:'Reward 1',amount:2000},{label:'Reward 3',amount:500}],pages:2});
-   expect((receipt.reading??receipt).items,printed).toEqual([{label:'Item 1',amount:9630},{label:'Item 2',amount:870}]);
-   expect((receipt.reading??receipt).total,printed).toBe(8000);
-   if(currency)expect(receipt.reading).toMatchObject({currency,pages:2});
-  }
- });
- it('go into the review as questions',async()=>{
-  const {t,receipt}=await read([{total:85,items:[96.3,8.7],credits:reward(20)}]);
-  expect(reviewSummary(open(t.trip(),receipt),t.trip()).problems).toContain('Choose who gets the €20.00 off.');
- });
- it('asks the model for them, and what is not one',async()=>{
-  const {asked:[{messages:[{content}],format}]}=await read([{total:1,items:[1]}]);
-  expect(format.properties.credits).toEqual(format.properties.items);
-  for(const part of ['gift card or voucher (Gutschein) redeemed','before or after the total','Product coupons','points earned','next purchase'])expect(content).toContain(part);
- });
- it('lets the answer end after the items when there is no credit',async()=>{
-  // While the format required the list, the model wrote blanks after the items until the request timed out.
-  const {asked:[{format}]}=await read([{total:1,items:[1]}]);
-  expect(Object.keys(format.properties)).toEqual(['merchant','date','currency','total','items','credits']);expect(format.required).toEqual(['merchant','date','currency','total','items']);
- });
- it('leaves out a card payment before it checks the sums and stores them',async()=>{
-  const {receipt,asked}=await read([{total:85,items:[96.3,8.7],credits:[...reward(20),{label:'Girocard',amount:85}]}]);
-  expect(asked).toHaveLength(1);expect(receipt.credits?.lines).toEqual([{label:'Reward 1',amount:2000}]);
-  // The word for a tax in its name does not make a voucher one: with the full total alone, nothing would ask about it.
-  expect((await read([{total:105,items:[96.3,8.7],credits:[{label:'Gutschein (0% MwSt)',amount:20}]}])).receipt.credits?.lines).toHaveLength(1);
-  expect((await read([{total:105,items:[96.3,8.7],credits:[{label:'Cash',amount:50},{label:'Card',amount:55}]}])).receipt).not.toHaveProperty('credits');
- });
- it.each([['a missing list',undefined],['null',null],['a text','none'],['an empty label',[{label:' ',amount:20}]],['no label',[{amount:20}]],['three decimals',reward(20,1.005)],['an amount as text',[{label:'Reward',amount:'20.00'}]],
-  ['too large an amount',reward(20_000_000)],['more than 500 lines together',reward(...Array(500).fill(1))]])('keeps the rest of the reading after %s',async(_name,credits)=>{
-  const {receipt,asked}=await read([{total:105,items:[105],...(credits===undefined?{}:{credits})}]);
-  expect(asked).toHaveLength(1);expect(receipt).toMatchObject({status:'review',merchant:'Marina Market',date:'2026-03-03',total:10500,items:[{label:'Item 1',amount:10500}]});
-  expect(receipt).not.toHaveProperty('credits');
- });
- it('takes 500 lines together',async()=>{
-  const {receipt}=await read([{total:1,items:[500],credits:reward(...Array(499).fill(1))}]);
-  expect(receipt.credits?.lines).toHaveLength(499);
- });
-
- describe('and the self-check',()=>{
-  const first={total:85,items:[95.3,8.7],credits:reward(20)};// one item is a euro short
-  const kept=async(before:Answer,after:Answer|null)=>{
-   const {receipt,asked}=await read([before,after]);expect(asked).toHaveLength(2);
-   return {asked,receipt,first:receipt.total===Math.round(before.total*100)&&receipt.items.every((item,i)=>item.amount===Math.round(before.items[i]*100))&&receipt.items.length===before.items.length};
-  };
-  it('compares the items less the credits, and names what may be missing',async()=>{
-   const {asked,receipt}=await kept(first,{...first,items:[96.3,8.7]});
-   const [,answer,question]=asked[1].messages;
-   expect(question.content).toContain('Your items less your credits add up to 84.00 but the total is 85.00');
-   expect(question.content).toContain('A redeemed reward, gift card or voucher may be missing from credits');
-   expect(JSON.parse(answer.content).credits).toEqual(reward(20));
-   expect(receipt).toMatchObject({total:8500,items:[{amount:9630},{amount:870}],credits:{lines:[{amount:2000}],pages:1}});
-  });
-  it('takes a credit that was missed at first, with a higher total or a lower one',async()=>{
-   expect((await kept({total:85,items:[96.3,8.7]},{total:85,items:[96.3,8.7],credits:reward(20)})).receipt.credits?.lines).toEqual([{label:'Reward 1',amount:2000}]);
-   expect((await kept({total:80,items:[96.3,8.7]},{total:85,items:[96.3,8.7],credits:reward(20)})).receipt).toMatchObject({total:8500,credits:{pages:1}});
-   expect((await kept({total:105,items:[96.3]},{total:85,items:[96.3,8.7],credits:reward(20)})).receipt).toMatchObject({total:8500,credits:{pages:1}});
-  });
-  it('does not take a reading with fewer credits, although it adds up',async()=>{
-   const dropped=await kept(first,{total:85,items:[85],credits:[]});
-   expect(dropped.first).toBe(true);expect(dropped.receipt.credits?.lines).toEqual([{label:'Reward 1',amount:2000}]);
-   const two=await kept({total:80,items:[95.3,8.7],credits:reward(20,5)},{total:80,items:[91.3,8.7],credits:reward(20)});
-   expect(two.first).toBe(true);expect(two.receipt.credits?.lines).toHaveLength(2);
-  });
-  it('does not take a higher total without a credit, whatever its items are',async()=>{
-   for(const items of [[96.3,8.7],[96.31,8.7],[96.3,8.7,1]]){
-    const {first,receipt}=await kept({total:85,items:[96.3,8.7]},{total:Math.round(items.reduce((n,i)=>n+i)*100)/100,items});
-    expect(first,String(items)).toBe(true);expect(receipt).not.toHaveProperty('credits');
-   }
-   // Without a credit a corrected item or a lower total is still taken, as before.
-   expect((await kept({total:105,items:[95.3,8.7]},{total:105,items:[96.3,8.7]})).first).toBe(false);
-   expect((await kept({total:150,items:[96.3,8.7]},{total:105,items:[96.3,8.7]})).first).toBe(false);
-  });
-  it('takes a reading that proves a voucher is for the next purchase',async()=>{
-   const next={label:'Voucher for your next purchase',amount:5},items=[96.3,8.7];
-   // At first an item was misread, so nothing could be said about the voucher.
-   expect((await kept({total:105,items:[105,8.7],credits:[next]},{total:105,items,credits:[next]})).receipt).toMatchObject({total:10500,items:[{amount:9630},{amount:870}]});
-   expect((await kept({total:105,items:[105,8.7],credits:[next]},{total:105,items,credits:[next]})).receipt).not.toHaveProperty('credits');
-   // Any other credit still may not disappear with it, and what is proven is not shown to the model.
-   const both=await kept({total:105,items:[105,8.7],credits:[next,...reward(3)]},{total:105,items,credits:[next]});
-   expect(both.first).toBe(true);expect(both.receipt.credits?.lines).toHaveLength(2);
-   expect(JSON.parse(both.asked[1].messages[1].content)).not.toHaveProperty('proven');
-   // One voucher that is proven does not excuse another with the same name.
-   expect((await kept({total:105,items:[105,8.7],credits:[next,{...next,amount:20}]},{total:105,items,credits:[next]})).first).toBe(true);
-   for(const credits of [[next,next],[{...next,amount:20}],[{label:'Reward',amount:5}]])expect((await kept({total:105,items:[105,8.7],credits},{total:105,items,credits:[next]})).first).toBe(true);
-  });
-  it('is skipped when the items alone make the total and a credit was found',async()=>{
-   const {receipt,asked}=await read([{total:105,items:[96.3,8.7],credits:reward(20)}]);
-   expect(asked).toHaveLength(1);expect(receipt).toMatchObject({total:10500,credits:{lines:[{amount:2000}]}});
-  });
-  it('keeps the first reading when the second one fails',async()=>expect((await kept(first,null)).receipt.credits?.lines).toHaveLength(1));
- });
-
- describe('are cleared',()=>{
-  const old={credits:{lines:[{label:'Reward',amount:2000}],pages:1}};
-  it('by a new reading, also one that fails',async()=>{
-   expect((await read([{total:105,items:[105]}],old)).receipt).not.toHaveProperty('credits');
-   const failed=(await read([null],old)).receipt;expect(failed.status).toBe('failed');expect(failed).not.toHaveProperty('credits');
-  });
-  it('by asking for a new reading, and by combining photos',()=>{
-   const t=currencyTrip();t.put(trip=>{trip.receipts=[scanned({...old,status:'failed'}),scanned({...old,id:'r2'}),scanned({...old,id:'r3'})];});
-   expect(t.store.updateReceipt(organizer,t.id,'r1','retry').receipts[0]).not.toHaveProperty('credits');
-   t.store.mergeReceipts(organizer,t.id,t.store.receiptsToMerge(organizer,t.id,['r2','r3']),2);
-   const merged=t.trip().receipts.find(r=>r.id==='r2')!;expect(merged).toMatchObject({status:'queued',pages:2});expect(merged).not.toHaveProperty('credits');
-  });
  });
 });

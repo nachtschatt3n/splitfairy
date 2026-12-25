@@ -16,7 +16,7 @@ const RELEASE='v1.0.0';
 let commit:string|null=null;try{commit=execFileSync('git',['rev-parse','--verify','--quiet',`refs/tags/${RELEASE}^{commit}`],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{/* no such tag here */}
 if(!commit&&process.env.CI)throw new Error(`CI must provide the ${RELEASE} tag`);
 /** Goods of 105.00, a reward of 20.00, 85.00 charged. */
-const ANSWER={merchant:'Marina Market',date:'03.03.2026',total:85,items:[{label:'Goods',amount:96.3},{label:'Tax',amount:8.7}],credits:[{label:'Reward',amount:-20}]};
+const ANSWER={merchant:'Marina Market',date:'03.03.2026',total:85,items:[{label:'Goods',amount:96.3},{label:'Tax',amount:8.7},{label:'Reward',amount:-20}]};
 const LINES=[{label:'Reward',amount:2000}];
 
 describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE} and credits, run from its own code`,{timeout:30_000},()=>{
