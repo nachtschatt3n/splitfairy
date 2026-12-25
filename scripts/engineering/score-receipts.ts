@@ -10,8 +10,10 @@
  * It is deliberately NOT part of `npm test`. It calls the real vision model, takes minutes, and
  * depends on a host that is not always reachable. Run it by hand before and after a prompt change:
  *
- *   npm run receipts:score
  *   OLLAMA_URL=http://host:11434 OLLAMA_MODEL=gemma4:26b-mlx npm run receipts:score
+ *
+ * OLLAMA_URL is required. Options:
+ *
  *   npm run receipts:score -- --keep /tmp/receipt-scoring   (write the rendered images out)
  *   npm run receipts:score -- --photo                        (as a phone photo, not a clean render)
  *
@@ -36,7 +38,8 @@ import {claimReceipt,processReceipt,receiptPage} from '../../apps/server/src/rec
 import {normalise,readOf,scoreCredits,totalTooLow} from './score-credits.js';
 import {FIXTURES,receiptSvg,type Fixture,type ExpectedItem} from '../../tests/receipts/fixtures.js';
 
-const url=process.env.OLLAMA_URL??'http://192.168.30.111:11434';
+const url=process.env.OLLAMA_URL;
+if(!url)throw new Error('Set OLLAMA_URL to the vision model to score.');
 const model=process.env.OLLAMA_MODEL??'gemma4:26b-mlx';
 const keepAt=process.argv.includes('--keep')?process.argv[process.argv.indexOf('--keep')+1]:null;
 const asPhoto=process.argv.includes('--photo');

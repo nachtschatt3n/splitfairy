@@ -88,7 +88,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `PUBLIC_URL` | HTTPS origin for all links. Required in production along with SMTP_HOST. Local development defaults to localhost on the server port. |
 | `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL. Without it none are sent, and a scan fails. Use manual review then, or if the model fails. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL and nowhere else. Without it no receipt is read: enter them by hand beside the image, as when the model fails. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
@@ -120,7 +120,7 @@ Without SMTP, set `MAIL_CAPTURE_DIR=./data/mail` and read sign-in codes from the
 | `npm run check` | Typecheck, unit and API tests (money, settlement, access rules, receipts, offline queue), production build. |
 | `npm run test:e2e` | Builds, then runs the browser tests: fast UI tests with a mocked API, and full flows against the real server on iPhone (WebKit and Chromium) and desktop. |
 | `npm run screenshots` | Regenerates the screenshots in this README from an example trip. |
-| `npm run smoke:ai` | Real receipt extraction against `OLLAMA_URL`; not part of CI. |
+| `npm run smoke:ai` | Real receipt extraction against `OLLAMA_URL`, which must be set; not part of CI. |
 
 The browser tests cover the whole journey: email sign-in, planning, shopping, packing, expenses, receipt scan and review, settling up, switching trips, member invitations, and creating, editing and removing every kind of item. On every screen and dialog, in light and dark mode, they also check phone usability rules: no sideways scrolling, text fields of at least 16 px (smaller ones make iOS zoom), touch targets of at least 44 px, a bottom menu that respects the iPhone home indicator, and no serious accessibility or contrast problems (axe). Set `SHOT_DIR=/some/dir` to save a screenshot of every checked screen.
 

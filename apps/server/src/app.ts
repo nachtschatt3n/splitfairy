@@ -461,7 +461,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   catch{app.log.warn('usage counter cleanup failed');}
  };
  expireUsage();
- if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl??'http://192.168.30.111:11434',config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
+ if(config.startWorker!==false){resetInterruptedReceipts(config.store);let working=false;const timer=setInterval(async()=>{if(working)return;working=true;try{const job=claimReceipt(config.store);if(job)await processReceipt(config.store,config.dataDir,config.ollamaUrl,config.ollamaModel??'gemma4:26b-mlx',job);}catch(error){app.log.error('receipt processing failed');}finally{working=false;}},5000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));}
  registerMcp(app,origin,openRoom(person,{each:2_000_000,total:16_000_000,queue:16,least:500_000}).enter);
  // Weekly settle-up reminders after a trip ended: checked every hour (sent in the daytime, once a week per family).
  if(config.startWorker!==false){

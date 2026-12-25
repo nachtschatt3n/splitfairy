@@ -12,10 +12,11 @@ politely ignored. `npm run receipts:score` can.
 ## Running it
 
 ```sh
+export OLLAMA_URL=http://host:11434   # required, there is no default
 npm run receipts:score                 # clean renders
 npm run receipts:score -- --photo      # the same receipts as a phone sees them
 npm run receipts:score -- --only us-diner-gratuity --keep /tmp/shots
-OLLAMA_URL=http://host:11434 OLLAMA_MODEL=gemma4:26b-mlx npm run receipts:score
+OLLAMA_MODEL=gemma4:26b-mlx npm run receipts:score
 ```
 
 It is deliberately not part of `npm test`: it calls the real vision model, takes minutes, and needs

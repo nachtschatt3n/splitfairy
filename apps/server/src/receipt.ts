@@ -217,7 +217,8 @@ async function levelled(image:Buffer){
  }catch{return image;}
 }
 
-export async function processReceipt(store:Store,dataDir:string,url:string,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
+/** Without a `url` no reading is tried: photos go only to the address the operator named. */
+export async function processReceipt(store:Store,dataDir:string,url:string|undefined,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
  const load=()=>{
   const row=store.db.prepare('SELECT id,data FROM trips WHERE id=?').get(job.tripId) as Row|undefined;
   const trip=row&&parseTrip(row),receipt=trip?.receipts.find(r=>r.id===job.receiptId);
@@ -230,6 +231,7 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   persist(store,fresh.row,fresh.trip);
  };
  try{
+  if(!url)throw new Error('OLLAMA_URL is not set');
   const pages=start.receipt.pages??1;
   // One page at a time: eight decoded photos at once is memory a small server may not have.
   const image:Buffer[]=[];
