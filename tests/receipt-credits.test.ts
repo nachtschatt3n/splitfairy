@@ -105,6 +105,11 @@ describe('a credit on a receipt',()=>{
    if(payer==='empty')expect(splitWho(trip,expense.lines.at(-1)!.splits[0],true)).toBe(`Only ${name}`);
   }
  });
+ it('names the family with the credit, not another one without people',()=>{
+  const trip=world();trip.families.push({id:'none',name:'Lang',version:1},{id:'empty',name:'Berg',version:1});
+  const [split]=build({...give(open(trip),CREDIT_PAYER),payer:'empty'},trip).lines.at(-1)!.splits;
+  expect(splitWho(trip,split,true)).toBe('Only Berg');expect(splitWho(trip,split)).toBe('only Berg');
+ });
  it('takes any other answer an item can have',()=>{
   const trip=world(),draft=open(trip);
   expect(bears(give(draft,familyTarget('weber')),trip)).toEqual([6300,2200,0]);
@@ -119,6 +124,22 @@ describe('a credit on a receipt',()=>{
   for(const item of draft.items)if(!item.credit){item.target='';item.needsTarget=false;}
   expect(reviewSummary(draft,alone)).toMatchObject({ready:true,unanswered:[]});expect(bears(draft,alone)).toEqual([8500]);
   expect(reviewSummary(draft,all).ready).toBe(false);
+ });
+ it('is the payer\'s with one family whenever the answer it has does not count, because nothing asks there',()=>{
+  const all=world(),alone={...all,families:all.families.slice(0,1),people:all.people.filter(p=>p.familyId==='rossi'),events:[]},draft=open(alone);
+  for(const item of draft.items)if(!item.credit){item.target='';item.needsTarget=false;}
+  const paysOff=(d:ReceiptDraft)=>{
+   expect(reviewSummary(d,alone)).toMatchObject({ready:true,problems:[],unanswered:[]});
+   expect(build(d,alone).lines.at(-1)!.splits[0].fixed).toEqual([{familyId:'rossi',amount:-2000}]);
+  };
+  // No answer, whatever the draft says about needing one, and answers for a family, a person and a plan that are gone.
+  for(const target of ['',familyTarget('weber'),personTarget('ben'),'meal'])paysOff(give(draft,target));
+  paysOff(change(draft,'Reward',{needsTarget:undefined}));
+  // A shared answer that nobody can share: the items were returned.
+  const refund={...change(change(give(draft,CREDIT_SHARED),'Goods',{amount:'-96.30'}),'Tax',{amount:'-8.70'}),total:'-125.00'};
+  expect(reviewSummary(refund,alone).canShare).toBe(false);paysOff(refund);
+  // An answer that counts stays.
+  expect(build(give(draft,personTarget('ana')),alone).lines.at(-1)!.splits[0]).toMatchObject({weights:[{id:'ana',weight:1}],fixed:[]});
  });
  it('shows what the others pay as soon as everything else is complete',()=>{
   const trip=world(),draft=open(trip),{key:id}=line(draft,'Reward'),two=open(trip,scan({total:8000,credits:{lines:[{label:'Reward',amount:2000},{label:'Gift card',amount:500}],pages:1}}));
@@ -233,6 +254,14 @@ describe('after posting',()=>{
    expect(await item({payers:[{familyId:'weber',amount:8500}]})).toEqual([true,'This expense has a credit for Rossi only. To change who paid, void the expense and review the receipt again.']);
    expect(store.getTrip(user,id).expenses[0]).toEqual(saved);
    expect((await item({title:'Market',payers:saved.payers}))[0]).toBe(false);
+   // The same expense as the booking cost of a stay.
+   save('stay',{id:'hut',name:'Hut',from:'2026-03-02',to:'2026-03-05'});
+   const put=store.getTrip(user,id);put.stays![0].expenseId=saved.id;put.expenses[0].category='stay';store.db.prepare('UPDATE trips SET data=? WHERE id=?').run(JSON.stringify(put),id);
+   const before=store.getTrip(user,id),{allocations:_a,authorId:_b,...cost}=before.expenses[0];
+   const stay=async(bookingExpense:object)=>{const r=await client.callTool({name:'save_item',arguments:{trip_id:id,entity:'stay',item:{id:'hut',bookingExpense}}}) as any;return [!!r.isError,r.content[0].text] as const;};
+   expect(await stay({...cost,payers:[{familyId:'weber',amount:8500}]})).toEqual([true,'This expense has a credit for Rossi only. To change who paid, void the expense and review the receipt again.']);
+   expect(store.getTrip(user,id)).toEqual(before);
+   expect((await stay({...cost,notes:'Paid at the desk'}))[0]).toBe(false);expect(store.getTrip(user,id).expenses[0]).toMatchObject({notes:'Paid at the desk',payers:saved.payers});
    expect((await item({status:'void'}))[0]).toBe(false);
    expect(store.getTrip(user,id)).toMatchObject({expenses:[{title:'Market',status:'void'}],receipts:[{status:'review',credits:{pages:1}}]});
   }finally{await client.close();await app.close();store.db.close();}

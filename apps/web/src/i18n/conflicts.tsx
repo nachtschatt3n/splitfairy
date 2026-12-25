@@ -63,6 +63,8 @@ export const t=messages({
  // A new version of an expense.
  checkExpense:'Check the server record before re-entering this expense.',
  planRemoved:'The linked plan was removed. Re-enter this expense with a new assignment.',
+ reviewAgain:'Who takes part in the plan has changed, so discard this change and review the receipt again.',
+ enterAgain:'Who takes part in the plan has changed, so discard this change and enter it again.',
  checkTotals:'Check the participants and totals before re-entering this expense.',
  askSubmit:'Replace all saved fields, including other members’ edits, with this proposal using the current participants?',
  couldNotQueueProposal:'Could not queue the proposal.',
@@ -209,6 +211,8 @@ export const t=messages({
  addAgain:'Wieder hinzufügen',
  checkExpense:'Prüfe den Stand auf dem Server, bevor du diese Ausgabe noch einmal eingibst.',
  planRemoved:'Den verknüpften Programmpunkt gibt es nicht mehr. Gib diese Ausgabe mit einer neuen Zuordnung noch einmal ein.',
+ reviewAgain:'Beim Programmpunkt hat sich geändert, wer dabei ist: Verwirf diese Änderung und prüfe den Beleg erneut.',
+ enterAgain:'Beim Programmpunkt hat sich geändert, wer dabei ist: Verwirf diese Änderung und gib sie noch einmal ein.',
  checkTotals:'Prüfe Personen und Summen, bevor du diese Ausgabe noch einmal eingibst.',
  askSubmit:'Alle gespeicherten Angaben durch diesen Vorschlag ersetzen, auch die Änderungen anderer Mitglieder? Es zählt, wer jetzt dabei ist.',
  couldNotQueueProposal:'Der Vorschlag konnte nicht vorgemerkt werden.',

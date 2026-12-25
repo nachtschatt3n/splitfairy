@@ -135,3 +135,44 @@ test('voiding brings the receipt and its question back',async({page,world})=>{
  await page.locator('.receipt-row').getByRole('button',{name:'Review',exact:true}).click();
  await expect(credits.locator('.credit-question')).toBeVisible();await expect(credits.locator('[aria-pressed=true]')).toHaveCount(0);
 });
+
+/** The plan of the receipt with other people, as another device saves it. */
+const picnic=(world:World,participants:{id:string;weight:number}[],over:object={})=>{const {version,...plan}=world.trip().events[0];world.save('event',{...plan,...over,participants},version);};
+const FAMILY=[{id:'ana',weight:1},{id:'leo',weight:.5}],BEN={id:'ben',weight:1};
+for(const [locale,w,compare,reason,submit,discard] of [
+ ['en-GB',EN,'Compare and resubmit expense','Who takes part in the plan has changed, so discard this change and review the receipt again.','Submit reviewed expense','Discard my local change'],
+ ['de-DE',DE,'Ausgabe vergleichen und neu senden','Beim Programmpunkt hat sich geändert, wer dabei ist: Verwirf diese Änderung und prüfe den Beleg erneut.','Geprüfte Ausgabe senden','Meine Änderung verwerfen'],
+] as const)test.describe(`a plan that changed while the expense waited, ${locale}`,()=>{
+ test.use({locale,viewport:{width:375,height:667}});
+ test('sends a shared credit back to the review, which divides it again',async({page,world})=>{
+  prepare(world);await start(page,world,w);const {dialog}=world,conflict=page.locator('.conflict');
+  await world.offline();await group(world,w).getByRole('button',{name:w.everyone}).click();await dialog.getByRole('button',{name:w.confirm}).click();await expect(dialog).toHaveCount(0);
+  picnic(world,FAMILY);await world.online();
+  await world.open('people');await conflict.getByText(compare).click();
+  await expect(conflict.getByRole('alert')).toHaveText(reason);await expect(conflict.getByRole('button',{name:submit})).toBeDisabled();await fits(page,'conflict');
+  page.once('dialog',d=>void d.accept());await conflict.getByRole('button',{name:discard}).click();await expect(conflict).toHaveCount(0);
+  expect(world.trip()).toMatchObject({expenses:[],receipts:[{status:'review'}]});
+  // Weber no longer shares anything, so nothing is taken off for them either.
+  await start(page,world,w);await group(world,w).getByRole('button',{name:w.everyone}).click();await post(world,w);expect(owed(world)).toEqual([8500,0,0]);
+ });
+});
+test('a plan that only got another title does not stop an expense with a credit',async({page,world})=>{
+ prepare(world);await start(page,world);const {dialog}=world,conflict=page.locator('.conflict');
+ await world.offline();await group(world).getByRole('button',{name:'Everyone pays less'}).click();await dialog.getByRole('button',{name:'Confirm expense'}).click();await expect(dialog).toHaveCount(0);
+ picnic(world,[...FAMILY,BEN],{title:'Lunch'});await world.online();
+ await world.open('people');await conflict.getByText('Compare and resubmit expense').click();await expect(conflict.getByRole('alert')).toHaveCount(0);
+ page.once('dialog',d=>void d.accept());await conflict.getByRole('button',{name:'Submit reviewed expense'}).click();
+ await expect.poll(()=>world.trip().expenses.length).toBe(1);expect(owed(world)).toEqual([5100,3400,0]);
+});
+test('an edit of a posted expense with a credit is made again on the expense, which keeps its shares',async({page,world})=>{
+ prepare(world);await start(page,world);const {dialog}=world,conflict=page.locator('.conflict');
+ await group(world).getByRole('button',{name:'Everyone pays less'}).click();await post(world);
+ const edit=async(name:string,title:string)=>{await page.getByRole('button',{name}).click();await dialog.getByRole('button',{name:'Edit',exact:true}).click();await dialog.getByLabel('What was it?').fill(title);await dialog.getByRole('button',{name:'Save changes'}).click();await expect(dialog).toHaveCount(0);};
+ await world.offline();await edit('Open Marina Market','Market');
+ const [{allocations:_a,authorId:_b,...theirs}]=world.trip().expenses;world.save('expense',{...theirs,notes:'Ours'},1);picnic(world,FAMILY);await world.online();
+ await world.open('people');await conflict.getByText('Compare and resubmit expense').click();
+ await expect(conflict.getByRole('alert')).toHaveText('Who takes part in the plan has changed, so discard this change and enter it again.');await expect(conflict.getByRole('button',{name:'Submit reviewed expense'})).toBeDisabled();
+ page.once('dialog',d=>void d.accept());await conflict.getByRole('button',{name:'Discard my local change'}).click();await expect(conflict).toHaveCount(0);
+ await world.open('spend');await edit('Open Marina Market','Market');
+ await expect.poll(()=>world.trip().expenses[0].title).toBe('Market');expect(world.trip().expenses[0].notes).toBe('Ours');expect(owed(world)).toEqual([5100,3400,0]);
+});

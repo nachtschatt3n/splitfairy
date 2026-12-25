@@ -141,7 +141,13 @@ function shareable(goods:DraftItem[],trip:Trip):boolean{
 }
 /** With one family on the trip there is nobody to choose, so nothing is asked. It is not stored: a family that joins later brings the question back. */
 export const asksForCredits=(trip:Trip)=>trip.families.length!==1;
-const withOnlyFamily=(items:DraftItem[],trip:Trip)=>asksForCredits(trip)?items:items.map(i=>i.credit&&i.needsTarget?{...i,target:CREDIT_PAYER,needsTarget:false}:i);
+/** So every credit without an answer that counts is the payer's, also one shared by nobody or given to somebody who left. */
+function withOnlyFamily(items:DraftItem[],trip:Trip):DraftItem[]{
+ if(asksForCredits(trip))return items;
+ const canShare=shareable(items.filter(i=>!i.credit),trip);
+ const counts=({target,needsTarget}:DraftItem)=>!!target&&!needsTarget&&(target===CREDIT_SHARED?canShare:target===CREDIT_PAYER||target===CUSTOM||sharers(trip,target).some(p=>p.weight>0));
+ return items.map(i=>i.credit&&!counts(i)?{...i,target:CREDIT_PAYER,needsTarget:false}:i);
+}
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  // Everything here is checked in the currency the receipt was PRINTED in. Conversion happens once,
  // afterwards, in expenseFromDraft: converting first and checking second would make an inconsistent
