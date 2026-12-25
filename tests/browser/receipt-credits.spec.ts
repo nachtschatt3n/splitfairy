@@ -38,8 +38,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
    expect(await dialog.locator('.receipt-credits button:visible').evaluateAll(all=>all.filter(b=>b.getBoundingClientRect().height<44).map(b=>b.textContent)),name).toEqual([]);
    for(const colorScheme of ['dark','light'] as const){
     await page.emulateMedia({colorScheme});
-    // The mode buttons of the split editor are the same for every item and older than this review; axe objects to their symbols on a wide screen.
-    expect((await new AxeBuilder({page}).include(scope).exclude('.split-modes').analyze()).violations.map(v=>[name,colorScheme,v.id,v.nodes.map(n=>n.target)])).toEqual([]);
+    expect((await new AxeBuilder({page}).include(scope).analyze()).violations.map(v=>[name,colorScheme,v.id,v.nodes.map(n=>n.target)])).toEqual([]);
    }
    if(process.env.SHOT_DIR){mkdirSync(process.env.SHOT_DIR,{recursive:true});await page.setViewportSize({...viewport,height:1900});await page.locator(scope).screenshot({path:join(process.env.SHOT_DIR,`${language}-${size}-${++step}-${name}.png`)});await page.setViewportSize(viewport);}
   };
