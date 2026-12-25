@@ -12,7 +12,7 @@ Test with generated receipts, representative dates, multi-page scans and mismatc
 
 This section describes v1.1.0, see its [progress](../releases/v1.1.0/progress.md) and [decision 017](decisions/017-rewards-and-credits.md).
 
-A redeemed reward, voucher, gift card or store credit is not an item. The reader returns it in a separate list, and the receipt stores it in `credits`, beside the items and for every currency. The field counts only while its number of pages equals the receipt's. A new reading and a merge clear it. A missing or malformed list never costs the rest of the reading. Rules in `apps/server/src/receipt-lines.ts` leave out ways of paying, totals, included tax and vouchers for the next purchase that the model lists all the same.
+A redeemed reward, voucher, gift card or store credit is not an item. The reader lists it as one with a minus, and `apps/server/src/receipt-lines.ts` recognises it by its label and stores it in `credits`, beside the items and for every currency. The model is not asked about credits. The field counts only while its number of pages equals the receipt's. A new reading and a merge clear it.
 
 The review shows credits under "Paid by" and asks for each one who gets it: everyone, only the paying family, or somebody else. Nothing is chosen in advance, and the receipt cannot be confirmed before the answer. If the items are above the total, the button for the difference adds a line with the same question. The total is always the amount actually charged or paid.
 

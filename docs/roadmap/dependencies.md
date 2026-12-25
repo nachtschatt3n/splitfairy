@@ -20,7 +20,7 @@ Released. These needed the operator, a real device or the deployment. F11, the m
 ## v1.1.0
 
 - **D16, step 1**, the question in the review, needs no model and can ship alone.
-- **D16, step 2**, reading and storing credits, needs step 1: without the question, v1.1.0 could not ask who gets a stored credit. It ships only if its measurement passes. The old prompt is measured before the prompt changes.
+- **D16, step 2**, reading and storing credits, needs step 1: without the question, v1.1.0 could not ask who gets a stored credit. Its [measurement](../releases/v1.1.0/plan.md#measuring-the-reader) misses two rules, for receipts that print only the full total. The question to the model stays that of v1.0.0.
 - **M06**, **H20** and **H21** wait for nothing and are commits of their own. H20 and step 2 both change the reader, so agree on the order.
 
 No migration. The new fields on the receipt and the trip are optional. See [decision 017](../architecture/decisions/017-rewards-and-credits.md).

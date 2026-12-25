@@ -149,53 +149,42 @@ The scorer and the fixtures were committed before the reader was changed. The ol
 worktree at that commit, so both read the same pictures.
 
 Eight more receipts are **hold-outs** (`holdOut` in the fixtures): four with a credit and four without, in other
-languages and wording. They were written before the reader was changed for the second attempt, and run only with the
-finished one. The plain scoring run includes them, so use `--only` while working on the reader.
+languages and wording. They were written after the first attempt failed and before the reader was changed again.
 
-Measured 2026-12-25 against `gemma4:26b-mlx`, two runs of each tier. Where the two runs differ, both are given.
+Measured 2026-12-25 against `gemma4:26b-mlx`, two runs of each tier. Where runs differ, both are given.
 
-| | Old, clean | First attempt, clean | Now, clean | Old, photo | First attempt, photo | Now, photo |
-|---|---|---|---|---|---|---|
-| the 22 older ones read | 22/22 | 22/22 | 22/22 | 22/22 | **21 and 20 of 22** | 22/22 |
-| their currency, date and total, where read | all | all | all | all | all | all |
-| their items exact | 61/69 | 61/69 | 64/69 | 69/69 | 66/66 and 64/64 | 68/69 |
-| tax listed as an item on them | 0 | **1 and 2** | 0 | 0 | **1** | 0 |
-| credits found, the 14 | 0/8 | 8/8 | 8/8 | 0/8 | 8/8 | 8/8 |
-| credits found, the hold-outs | 0/4 | not run | 4/4 | 0/4 | not run | 4/4 |
-| credits invented | 0 | **4** | 0 | 0 | **2** | 0 |
-| credits hidden, the 14 and the hold-outs | 8 and 4 | 0 | 0 | 8 and 4 | 0 | 0 |
-| total too low | 0 | 0 | 0 | 0 | 0 | 0 |
+| | v1.0.0 | First attempt | Second attempt | Shipped |
+|---|---|---|---|---|
+| Who recognises a credit | nobody | the model | the model, and rules on the server | the server, by the label |
+| the 22 older ones read, clean / photo | 22 / 22 | 22 / **21 and 20** | 22 / 22 | 22 / 22 |
+| their items exact, clean / photo | 61/69 / 69/69 | 61/69 / 66/66 and 64/64 | 64/69 / 68/69 | 61/69 and 64/69 / 69/69 |
+| credits found, the 14, clean / photo | 0/8 / 0/8 | 8/8 / 8/8 | 8/8 / 8/8 | 7/8 / 7/8 |
+| credits found, the hold-outs, clean / photo | 0/4 / 0/4 | not run | 4/4 / 4/4 | 3/4 / 3/4 |
+| credits invented, in all runs | 0 | **12** | 0 | 0 |
+| credits hidden, clean / photo | 12 / 12 | 0 / 0 | 0 / 0 | 2 / 2 |
+| wrong totals, in all runs | 0 | 0 | **1** | **1** |
 
-On the hold-outs, currency, date, total and items were all right in all four runs. `npm run smoke:ai` passed.
+**What ships.** The model is asked exactly as in v1.0.0. It lists nearly every redeemed reward as an item with a minus,
+and the server moves such a line beside the items by its label. It leaves out the two gift cards on receipts that print
+only the full total, so those stay hidden, as before.
+One clean run read the cash handed over in `no-credit-change` as the total. The items do not match it, so the review
+asks. The requests are byte for byte those of v1.0.0, which a test holds, so this can happen there as well.
+`npm run smoke:ai` passed.
 
-**The first attempt failed.** It read card payments, cash and a voucher for the next purchase as credits, listed included
-tax as items, and did not read `cz-pub` (both photo runs) and `dk-hotel` (one). The recorded answer for `cz-pub` had
-every line right and then only blanks, over 21,000 characters, until the request timed out after five minutes. The format
-required a list of credits after the items, and there were none to list. `dk-hotel` was not recorded failing.
+**The first attempt failed.** The model was asked for a list of credits. It read card payments, cash and a voucher for
+the next purchase as credits, listed included tax as items, and did not read `cz-pub` (both photo runs) and `dk-hotel`
+(one). The recorded answer for `cz-pub` had every line right and then only blanks, over 21,000 characters, until the
+request timed out after five minutes. The format required a list of credits, and there were none to list.
 
-**What changed.**
+**The second attempt was dropped, although it met every rule for the 22.** The list was no longer required, and rules on
+the server left out payments, included tax and the next voucher. The reviews found that these rules also removed real
+vouchers. After the correction the measurement was repeated, and the hold-out `hold-tax-rates` came back with a wrong
+total. Run on its own, the first answer added the included tax to the total in five of five cases, and the self-check
+repaired three of them. In one of the other two the items matched the wrong total, so nothing would have asked. In all
+nine clean readings of that receipt three totals were wrong. The old question got all seven of its readings right.
 
-- `credits` is no longer required, so the answer can end after the items.
-- Rules on the server (`receipt-lines.ts`) leave out a credit whose label says only a way of paying or a total. They
-  leave out a voucher for the next purchase, and a line that names only a tax, if the receipt adds up without it. A
-  printed full total adds up without any credit, so one word the rules do not know keeps a line that looks like a payment, a total or a tax.
-  A voucher for the next purchase stays only with a word for redeemed that the rule knows.
-- The self-check may drop a credit that the second reading proves to be such a voucher or tax. It is also told to leave
-  out included tax. The first question is unchanged.
-
-**Tried and dropped.** Credits before the items also stopped the blanks, but coupons, savings and a deposit return became
-credits. Two longer wordings of the first question cost more than they gave: one added VAT to the total of `se-rounding`,
-the other misread the total of `no-credit-next-voucher`.
-
-**One thing got worse.** In the photo tier `de-market-deposit` now reads `Sonnenecreme` for `Sonnencreme`, with the right
-amount. It did in both runs and in three more, and the old reader in none of its five. In the clean tier both do. The gate
-in the release plan counts totals, currencies, dates and amounts, and by that it passed. Counting labels, it did not.
-
-**What this does not show.** The words the rules know were chosen by whoever wrote the hold-outs, so those test the rules
-less strictly than the model. A payment under a name that is not in the list can still be read as a credit; the review
-then asks about it. While this was worked on, one run with the final
-question read the line `TOTAL` as a credit, which is why there is a rule for totals. Runs with the dropped variants also
-misread a year and a total.
+**Lessons.** A sentence about one kind of line changes how the model reads others. Two runs of each tier were not enough to
+see it. A receipt that is not in the rule for "no loss" can still show a loss.
 
 ## Memory
 

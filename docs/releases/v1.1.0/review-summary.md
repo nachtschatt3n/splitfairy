@@ -1,6 +1,19 @@
 # Code review
 
-**Pending.** No code of this release has been reviewed. The plan was reviewed twice before anything was built.
+**Changes required** for the first finished build, then **approved** at pre-squash commit `99957f5`, with one minor finding that is recorded in the [follow-ups](improvements.md). Recognising credits was built again after that. Its review asked for changes at pre-squash commit `89da6fb`, and the corrections were **approved** at pre-squash commit `2322edd`, with one remark about these records. An independent reader compared the records with the code and the measured outputs. A wrong count and two outdated sentences were corrected.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| High | If the plan's people changed while an expense waited offline, resubmitting it gave a family that no longer shared anything a part of the credit. | The conflict screen does not resubmit it and says where to go. |
+| High | A refund slip with nothing but a credit could no longer be confirmed, although v1.0.0 could. | Such a line stays an item. |
+| Medium | With one family on the trip a credit blocked Confirm. | It belongs to the payer. |
+| Low | Labels with a hyphen, such as "Gift-Card", were not recognised, and ordinary discounts called "BONUS" were. | Corrected, with the labels as tests. |
+| Low | No test held the promise that the model is asked as in v1.0.0. | A test runs v1.0.0 from its tag and compares the requests. |
+| Low | A choice of the trip picture that failed late was not reported. The names of two buttons did not match their text. | Reported, and the text is the name. |
+
+**An earlier version was dropped.** It asked the model for credits and used rules that removed lines. Its reviews found that these rules could lose a real voucher or a purchase without a question. That was corrected and approved, but the [measurement](../../engineering/receipt-reading.md#credits) after it showed a wrong total, so none of it ships.
+
+Not covered: the reviewers did not run the model or Playwright. CI runs Playwright, and the measurement covers the model.
 
 ## Answers to the reviews of the plan
 
