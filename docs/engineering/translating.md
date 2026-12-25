@@ -31,6 +31,7 @@ Du, informal and short; "ihr" when the group acts together. Quotes are „so“,
 | English | German |
 | --- | --- |
 | trip, vacation | Reise |
+| trip picture | Reisebild |
 | expense, Spend | Ausgabe, Ausgaben |
 | settle up, balance | abrechnen, Saldo |
 | repayment, mark paid | Rückzahlung, als bezahlt eintragen |
@@ -40,6 +41,9 @@ Du, informal and short; "ihr" when the group acts together. Quotes are „so“,
 | family, person, joining | Familie, Person, dabei |
 | organizer, member, viewer | Organisator, Mitglied, Betrachter |
 | receipt, item (receipt), scan | Beleg, Position, scannen |
+| credit (reward, voucher or gift card on a receipt) | Gutschrift; not "Prämie", which is also an insurance premium, and not "Guthaben", which is a Wise balance. The printed label is not translated |
+| discount or credit, get €20.00 off | Rabatt oder Gutschrift, 20,00 € sparen |
+| total (receipt), charged | Summe, abgebucht |
 | receipt inbox, combine, discard | Neue Belege, zusammenfügen, verwerfen |
 | sales tax (added on top) | Verkaufssteuer |
 | transport (category) | Transport |

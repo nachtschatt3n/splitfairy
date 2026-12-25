@@ -101,6 +101,8 @@ export const ERRORS={
  PAYER_UNKNOWN:'Unknown payer',
  RECEIPT_EXPENSE_DRAFT:'Confirm a receipt expense instead of saving a draft',
  PAYERS_MISMATCH:'Payers do not match total',
+ /** Not from the server: the edit form and the assistant's tools refuse this themselves (credits.ts). */
+ PAYER_HAS_CREDIT:({family}:{family:string})=>`This expense has a credit for ${family} only. To change who paid, void the expense and review the receipt again.`,
  HISTORY_UNVERIFIED:'Verify historical allocations with an organizer before changing this expense',
  STATUS_ONLY:'Void or restore without changing the amount, payers or split',
  PARTICIPANTS_CHANGED:'Event participants changed; review split again',

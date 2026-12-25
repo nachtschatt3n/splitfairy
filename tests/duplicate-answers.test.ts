@@ -317,7 +317,8 @@ describe('private Wise links',()=>{
     const answers=[await call('olga','POST',`/trips/${t.id}/commands`,command),await call('olga','POST',`/trips/${t.id}/commands`,command),await call('olga','POST',`/trips/${t.id}/commands`,{...command,mutationId:'late',pair:{...command.pair,answer:'one'}})];
     for(const who of ['olga','ben','vic'] as const)for(const path of ['',`/settlement`,'/expenses/a/revisions','/expenses/b/revisions'])answers.push(await call(who,'GET',`/trips/${t.id}${path}`));
     await new Promise(resolve=>setImmediate(resolve));
-    expect(answers.join()).not.toMatch(/wise|CARD-|HUF|2345/i);
+    // Random ids can contain any four digits.
+    expect(answers.join().replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g,'uuid')).not.toMatch(/wise|CARD-|HUF|2345/i);
     return [...answers,String(events.length)].join('\n').replaceAll(t.id,'trip').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g,'uuid').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g,'time');
    }finally{await app.close();}
   };

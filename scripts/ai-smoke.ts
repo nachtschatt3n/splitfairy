@@ -1,5 +1,5 @@
 // Real receipt-extraction check against the private Ollama endpoint. Not part of CI.
-// Usage: OLLAMA_URL=http://192.168.30.111:11434 OLLAMA_MODEL=gemma4:26b-mlx npm run smoke:ai
+// Usage: OLLAMA_URL=http://host:11434 OLLAMA_MODEL=gemma4:26b-mlx npm run smoke:ai
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -7,7 +7,8 @@ import {join} from 'node:path';
 import sharp from 'sharp';
 import {Store} from '../apps/server/src/store.js';
 import {claimReceipt,processReceipt} from '../apps/server/src/receipt.js';
-const url=process.env.OLLAMA_URL??'http://192.168.30.111:11434',model=process.env.OLLAMA_MODEL??'gemma4:26b-mlx';
+const url=process.env.OLLAMA_URL,model=process.env.OLLAMA_MODEL??'gemma4:26b-mlx';
+if(!url)throw new Error('Set OLLAMA_URL to the vision model to test.');
 const lines=[['Spaghetti 500g','1,29'],['Passata 700g','0,99'],['Parmigiano 200g','4,49'],['Sonnencreme LSF50','8,95'],['Pfand','-0,25']];
 const expected={total:1547,items:lines.map(([,a])=>Math.round(Number(a.replace(',','.'))*100))};
 const rows=lines.map(([l,a],i)=>`<text x="40" y="${190+i*44}">${l}</text><text x="560" y="${190+i*44}" text-anchor="end">${a}</text>`).join('');

@@ -21,6 +21,8 @@ export function splitWho(trip:Trip,s:Split,start=false):string{
  if(s.eventId){const event=trip.events.find(x=>x.id===s.eventId);return event?say.event(event.title):say.removedEvent;}
  const families=s.fixed.map(f=>f.familyId);
  const ids=new Set([...s.weights.filter(w=>w.weight>0).map(w=>w.id),...(s.personFixed??[]).map(f=>f.personId),...trip.people.filter(p=>families.includes(p.familyId)).map(p=>p.id)]);
+ // A family can carry a fixed amount, such as a credit for whoever paid, without having people.
+ if(!ids.size&&families.length===1){const family=trip.families.find(f=>f.id===families[0]);if(family)return say.only(family.name);}
  if(trip.people.length&&trip.people.every(p=>ids.has(p.id)))return say.everyone;
  if(ids.size===1){const person=trip.people.find(p=>ids.has(p.id));return person?say.only(person.name):say.onlyOnePerson;}
  const family=trip.families.find(f=>{const members=trip.people.filter(p=>p.familyId===f.id);return members.length===ids.size&&members.every(p=>ids.has(p.id));});
@@ -158,7 +160,7 @@ export function SplitEditor({trip,people,total,value,onChange,legend=t.legend,cu
  const familyHead=(g:typeof groups[number])=><div className="split-family-head"><span>{g.name}</span>{picks&&g.members.length>1&&<button type="button" className="text-button" onClick={()=>{const ids=g.members.map(p=>p.id),all=ids.every(id=>value.people.includes(id));set({people:all?value.people.filter(id=>!ids.includes(id)):[...new Set([...value.people,...ids])]});}}>{g.members.every(p=>value.people.includes(p.id))?t.none:t.all}</button>}{shown.families[g.id]!==undefined&&<b>{formatCurrency(shown.families[g.id],currency)}</b>}</div>;
  const touched=(key:'exact'|'percent'|'shares'|'adjust')=>people.some(p=>value[key][p.id]?.trim());
  return <fieldset className="split-editor"><legend>{legend}</legend>
-  <div className="split-modes" role="group" aria-label={t.options}>{MODES.map(([mode,symbol])=><button key={mode} type="button" className={value.mode===mode?'on':''} aria-pressed={value.mode===mode} aria-label={t.modes[mode]} title={t.modes[mode]} onClick={()=>set({mode})}><b aria-hidden="true">{symbol()}</b><span>{t.modes[mode]}</span></button>)}</div>
+  <div className="split-modes" role="group" aria-label={t.options}>{MODES.map(([mode,symbol])=><button key={mode} type="button" className={value.mode===mode?'on':''} aria-pressed={value.mode===mode} title={t.modes[mode]} onClick={()=>set({mode})}><b aria-hidden="true">{symbol()}</b><span>{t.modes[mode]}</span></button>)}</div>
   <p className="helper split-help"><strong>{t.modes[value.mode]}.</strong> {t.help[value.mode]}</p>
   {value.mode==='families'?<div className="split-rows">{trip.families.map(f=><label key={f.id} className="split-row"><span className="split-name">{f.name}{shown.families[f.id]!==undefined&&<small>{formatCurrency(shown.families[f.id],currency)}</small>}</span><input type="checkbox" checked={value.families.includes(f.id)} onChange={()=>set({families:value.families.includes(f.id)?value.families.filter(x=>x!==f.id):[...value.families,f.id]})}/></label>)}</div>
   :<>{picks&&<div className="chip-actions"><button type="button" className="text-button" onClick={()=>set({people:people.map(p=>p.id)})}>{t.everyone}</button><button type="button" className="text-button" onClick={()=>set({people:[]})}>{t.nobody}</button></div>}

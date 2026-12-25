@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {currenciesInUse,isExtra,money,type Currency,type PaidCurrency,type Trip,type Receipt} from '../../../packages/domain/src/model.js';
 import {ERRORS} from '../../../packages/domain/src/errors.js';
 import {canTurn,estimateTilt,heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
+import {apart} from './receipt-lines.js';
 import type {Store} from './store.js';
 const price=z.number().finite().refine(n=>{
  const cents=Math.round(n*100);
@@ -201,7 +202,8 @@ async function levelled(image:Buffer){
  }catch{return image;}
 }
 
-export async function processReceipt(store:Store,dataDir:string,url:string,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
+/** Without a `url` no reading is tried: photos go only to the address the operator named. */
+export async function processReceipt(store:Store,dataDir:string,url:string|undefined,model:string,job:{tripId:string;receiptId:string},fetcher:typeof fetch=fetch){
  const load=()=>{
   const row=store.db.prepare('SELECT id,data FROM trips WHERE id=?').get(job.tripId) as Row|undefined;
   const trip=row&&parseTrip(row),receipt=trip?.receipts.find(r=>r.id===job.receiptId);
@@ -214,6 +216,7 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   persist(store,fresh.row,fresh.trip);
  };
  try{
+  if(!url)throw new Error('OLLAMA_URL is not set');
   const pages=start.receipt.pages??1;
   // One page at a time: eight decoded photos at once is memory a small server may not have.
   const image:Buffer[]=[];
@@ -229,10 +232,11 @@ export async function processReceipt(store:Store,dataDir:string,url:string,model
   // while the same digits on a German one would be an impossible twentieth month and read as
   // no date at all. That is exactly how a scanned US receipt came back without one.
   const currency=receiptCurrency(parsed.currency,start.trip),total=cents(parsed.total);
-  const items=parsed.items.map(i=>({label:i.label,amount:cents(i.amount)}));
+  const {items,credits}=apart(parsed.items.map(i=>({label:i.label,amount:cents(i.amount)})));
   finish({merchant:parsed.merchant,date:normalizeReceiptDate(parsed.date,currency??null),status:'review',error:null,
+   credits:credits.length?{lines:credits,pages}:undefined,
    // v0.19.0 would offer any other amount as the trip currency, so it is kept where only this version looks.
    ...(currency&&!isExtra(currency)?{currency,total,items,reading:undefined}
     :{currency:undefined,total:null,items:[],reading:{printed:parsed.currency?.trim()??'',...(currency?{currency}:{}),total,items,pages}})});
- }catch{finish({status:'failed',reading:undefined,error:ERRORS.RECEIPT_READ_FAILED});}
+ }catch{finish({status:'failed',reading:undefined,credits:undefined,error:ERRORS.RECEIPT_READ_FAILED});}
 }

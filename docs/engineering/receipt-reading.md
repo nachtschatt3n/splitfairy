@@ -12,10 +12,11 @@ politely ignored. `npm run receipts:score` can.
 ## Running it
 
 ```sh
+export OLLAMA_URL=http://host:11434   # required, there is no default
 npm run receipts:score                 # clean renders
 npm run receipts:score -- --photo      # the same receipts as a phone sees them
 npm run receipts:score -- --only us-diner-gratuity --keep /tmp/shots
-OLLAMA_URL=http://host:11434 OLLAMA_MODEL=gemma4:26b-mlx npm run receipts:score
+OLLAMA_MODEL=gemma4:26b-mlx npm run receipts:score
 ```
 
 It is deliberately not part of `npm test`: it calls the real vision model, takes minutes, and needs
@@ -132,6 +133,58 @@ total, so the review stops it. A trip rate decided the bare `$` and `kr` receipt
 `us-zero-and-modifiers` worse in the photo tier: 3/4 in four runs of four, and once two prices moved to other items.
 Without it that fixture read 4/4 in five runs of five, as with the old prompt, and 3/4 in the full run above.
 A receipt without any printed currency has not been measured.
+
+## Credits
+
+D16 added 14 fixtures: seven receipts partly paid with a reward, gift card or voucher, and seven that print something
+like one. The scorer adds up the 22 older receipts on their own, because a new prompt must lose nothing on them, and
+counts over all 36:
+
+- **found**: the credit has the right amount. A receipt that could not be read counts as not found.
+- **invented**: a credit the paper does not have. A card payment read as one is invented.
+- **hidden**: a credit was missed and the totals match without it, so the review asks nothing.
+- **total too low**, on receipts without a credit.
+
+The scorer and the fixtures were committed before the reader was changed. The old reader is measured from a second
+worktree at that commit, so both read the same pictures.
+
+Eight more receipts are **hold-outs** (`holdOut` in the fixtures): four with a credit and four without, in other
+languages and wording. They were written after the first attempt failed and before the reader was changed again.
+
+Measured 2026-12-25 against `gemma4:26b-mlx`, two runs of each tier. Where runs differ, both are given.
+
+| | v1.0.0 | First attempt | Second attempt | Shipped |
+|---|---|---|---|---|
+| Who recognises a credit | nobody | the model | the model, and rules on the server | the server, by the label |
+| the 22 older ones read, clean / photo | 22 / 22 | 22 / **21 and 20** | 22 / 22 | 22 / 22 |
+| their items exact, clean / photo | 61/69 / 69/69 | 61/69 / 66/66 and 64/64 | 64/69 / 68/69 | 61/69 and 64/69 / 69/69 |
+| credits found, the 14, clean / photo | 0/8 / 0/8 | 8/8 / 8/8 | 8/8 / 8/8 | 7/8 / 7/8 |
+| credits found, the hold-outs, clean / photo | 0/4 / 0/4 | not run | 4/4 / 4/4 | 3/4 / 3/4 |
+| credits invented, in all runs | 0 | **12** | 0 | 0 |
+| credits hidden, clean / photo | 12 / 12 | 0 / 0 | 0 / 0 | 2 / 2 |
+| wrong totals, in all runs | 0 | 0 | **1** | **1** |
+
+**What ships.** The model is asked exactly as in v1.0.0. It lists nearly every redeemed reward as an item with a minus,
+and the server moves such a line beside the items by its label. It leaves out the two gift cards on receipts that print
+only the full total, so those stay hidden, as before.
+One clean run read the cash handed over in `no-credit-change` as the total. The items do not match it, so the review
+asks. The requests are byte for byte those of v1.0.0, which a test holds, so this can happen there as well.
+`npm run smoke:ai` passed.
+
+**The first attempt failed.** The model was asked for a list of credits. It read card payments, cash and a voucher for
+the next purchase as credits, listed included tax as items, and did not read `cz-pub` (both photo runs) and `dk-hotel`
+(one). The recorded answer for `cz-pub` had every line right and then only blanks, over 21,000 characters, until the
+request timed out after five minutes. The format required a list of credits, and there were none to list.
+
+**The second attempt was dropped, although it met every rule for the 22.** The list was no longer required, and rules on
+the server left out payments, included tax and the next voucher. The reviews found that these rules also removed real
+vouchers. After the correction the measurement was repeated, and the hold-out `hold-tax-rates` came back with a wrong
+total. Run on its own, the first answer added the included tax to the total in five of five cases, and the self-check
+repaired three of them. In one of the other two the items matched the wrong total, so nothing would have asked. In all
+nine clean readings of that receipt three totals were wrong. The old question got all seven of its readings right.
+
+**Lessons.** A sentence about one kind of line changes how the model reads others. Two runs of each tier were not enough to
+see it. A receipt that is not in the rule for "no loss" can still show a loss.
 
 ## Memory
 

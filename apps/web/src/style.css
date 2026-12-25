@@ -761,6 +761,17 @@ input[type=date]{min-width:150px}
 .receipt-tally{position:sticky;top:-1px;z-index:2;display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 12px;margin-bottom:4px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);font-size:13px;color:var(--muted)}
 .receipt-tally b{color:var(--ink);font-variant-numeric:tabular-nums}
 .receipt-items .receipt-item{padding-bottom:8px;border-bottom:1px solid var(--line)}
+/* Rewards and gift cards: a question each, between who paid and the items. */
+.receipt-credits{display:grid;gap:12px;min-width:0}
+.receipt-credit{display:grid;gap:10px;min-width:0;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.receipt-credit.invalid input{border-color:#d58a6f}
+.credit-question{margin:0;overflow-wrap:anywhere}
+.credit-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.credit-choices button{display:grid;align-content:center;gap:2px;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:400 14px 'DM Sans',sans-serif;overflow-wrap:anywhere;cursor:pointer}
+.credit-choices small{color:inherit;font-size:13px;font-variant-numeric:tabular-nums}
+.credit-choices button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.receipt-credit-fields{display:grid;grid-template-columns:minmax(0,1fr) 92px 44px;gap:6px;align-items:center}
+.credit-gap p{margin:0 0 8px}.credit-gap>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.credit-gap .btn{white-space:normal;overflow-wrap:anywhere}
 /* Receipts read but not yet checked, in the expenses overview */
 .list-row.to-check{border:1px dashed var(--line);border-radius:14px;padding-inline:10px}
 .check-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(61,139,253,.16);color:var(--ink);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}

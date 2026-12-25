@@ -124,3 +124,12 @@ it('collects broken links, malformed JSON and missing measurements together',()=
   expect(result.status).toBe(1)
   for(const error of ['v0.16.9/metrics.json','v0.17.0/metrics.json','%zz','missing.md']) expect(result.stderr).toContain(error)
 })
+
+it('wants a security policy that names private reporting and no email address',()=>{
+  const {repo}=fixture(),wanted='SECURITY.md must name',policy=readFileSync('SECURITY.md','utf8')
+  const check=(text?:string)=>{if(text!==undefined)writeFileSync(join(repo,'SECURITY.md'),text);return spawnSync(process.execPath,[resolve('scripts/engineering/validate-docs.ts')],{cwd:repo,encoding:'utf8'}).stderr}
+  cpSync('docs',join(repo,'docs'),{recursive:true})
+  expect(check()).toContain(wanted)
+  expect(check(policy)).not.toContain('SECURITY.md')
+  expect(check(policy+'Or write to someone@example.invalid')).toContain(wanted)
+})
