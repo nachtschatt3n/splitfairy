@@ -26,7 +26,7 @@ export function Invitations({reload}:{reload:()=>Promise<void>}){
  }
  if(!invites.length&&!error)return null;
  return <section className="card"><h2>{t.title}</h2>{invites.map(i=><div key={i.id}>
-  <strong>{i.tripName}</strong> · {t.roles[i.role]??i.role} · {t.expires(deviceDate(i.expiresAt))}
+  <strong data-private="">{i.tripName}</strong> · {t.roles[i.role]??i.role} · {t.expires(deviceDate(i.expiresAt))}
   <div className="card-actions"><button className="text-button" disabled={busy} onClick={()=>answer(i.id,'accept')}>{t.accept}</button>
   <button className="text-button" disabled={busy} onClick={()=>answer(i.id,'decline')}>{t.decline}</button></div>
  </div>)}{error&&<p role="alert">{error}</p>}</section>;

@@ -36,6 +36,12 @@ export const t=messages({
  updateReady:'A new version of Splitfairy is ready.',
  updating:'Updating…',
  updateNow:'Update now',
+ feedback:{
+  open:'Send feedback',
+  crash:'Report this problem',
+  failed:'The form did not open',
+  failedHint:'Check your connection and try again. If that does not help, reload Splitfairy.',
+ },
 },{
  documentTitle:'Splitfairy — Damit wir fair teilen',
  close:'Schließen',
@@ -70,4 +76,10 @@ export const t=messages({
  updateReady:'Eine neue Version von Splitfairy ist da.',
  updating:'Wird aktualisiert…',
  updateNow:'Jetzt aktualisieren',
+ feedback:{
+  open:'Feedback senden',
+  crash:'Problem melden',
+  failed:'Das Formular ging nicht auf',
+  failedHint:'Prüfe deine Verbindung und versuch es noch einmal. Wenn das nicht hilft, lade Splitfairy neu.',
+ },
 });

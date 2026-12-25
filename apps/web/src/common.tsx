@@ -1,7 +1,9 @@
 import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {Info,Trash2,X} from 'lucide-react';
+import {Info,MessageSquareText,Trash2,X} from 'lucide-react';
 import type {Command,Expense,PairAnswer} from '../../../packages/domain/src/model.js';
+import type {Screen} from '../../../packages/domain/src/reports.js';
 import {number} from './format.js';
+import {drawing,enterScreen,openFeedback} from './trace.js';
 import {t} from './i18n/common.js';
 export {AmountRead,cents} from './amount.js';
 export {dateTime,fmt,fmtTime,getDisplay,list,money,number,setDisplay,weekday,type DisplaySettings} from './format.js';
@@ -89,14 +91,22 @@ export function useBackToClose(onClose:()=>void){
   return()=>{open=false;window.removeEventListener('popstate',onPop);const job={cancelled:false};pendingBack.set(id,job);queueMicrotask(()=>{if(job.cancelled)return;pendingBack.delete(id);if(!leaving&&history.state?.sheet===id)stepBack();});};
  },[id]);
 }
+/** Names an open form for a report, so that it says where somebody was. With null the report names what is below. */
+export function useScreen(screen:Screen|null){
+ if(screen)drawing(screen);
+ useEffect(()=>screen?enterScreen(screen):undefined,[screen]);
+}
 /** For dialogs that are not a Sheet: back closes them too. */
-export function BackToClose({onClose}:{onClose:()=>void}){useBackToClose(onClose);return null;}
+export function BackToClose({onClose,screen}:{onClose:()=>void;screen:Screen}){useBackToClose(onClose);useScreen(screen);return null;}
+/** Opens the feedback form above what is there. In a dialog it stands before the close button but follows it in the code, so the focus still starts on closing. */
+export function FeedbackButton({subtle=false}:{subtle?:boolean}){return <button type="button" className={subtle?'icon-button subtle feedback-button':'icon-button feedback-button'} onClick={event=>void openFeedback(event.currentTarget)} aria-label={t.feedback.open} title={t.feedback.open}><MessageSquareText size={20} aria-hidden="true"/></button>;}
 /** Dialog that becomes a bottom sheet on phones (see .modal in style.css).
- *  `onDelete` puts a delete button in the header, so it is reachable without scrolling a long form. */
-export function Sheet({title,eyebrow='Splitfairy',onClose,children,onDelete,deleteLabel=t.delete}:{title:string;eyebrow?:string;onClose:()=>void;children:ReactNode;onDelete?:()=>void;deleteLabel?:string}){
- const id=useId();useBackToClose(onClose);
+ *  `onDelete` puts a delete button in the header, so it is reachable without scrolling a long form.
+ *  `screen` is its name in a report (see useScreen). `feedback` is false only for the feedback form itself. */
+export function Sheet({title,eyebrow='Splitfairy',onClose,children,onDelete,deleteLabel=t.delete,screen,feedback=true}:{title:string;eyebrow?:ReactNode;onClose:()=>void;children:ReactNode;onDelete?:()=>void;deleteLabel?:string;screen:Screen|null;feedback?:boolean}){
+ const id=useId();useBackToClose(onClose);useScreen(screen);
  return <div className="modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal" role="dialog" aria-modal="true" aria-labelledby={id}>
-  <div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2 id={id}>{title}</h2></div><div className="modal-actions">{onDelete&&<button type="button" className="icon-button delete" onClick={onDelete} aria-label={deleteLabel} title={deleteLabel}><Trash2 size={20}/></button>}<button type="button" className="icon-button" onClick={onClose} aria-label={t.close}><X/></button></div></div>
+  <div className="modal-head"><div><span className="eyebrow">{eyebrow}</span><h2 id={id}>{title}</h2></div><div className="modal-actions">{onDelete&&<button type="button" className="icon-button delete" onClick={onDelete} aria-label={deleteLabel} title={deleteLabel}><Trash2 size={20}/></button>}<button type="button" className="icon-button" onClick={onClose} aria-label={t.close}><X/></button>{feedback&&<FeedbackButton/>}</div></div>
   {children}
  </div></div>;
 }

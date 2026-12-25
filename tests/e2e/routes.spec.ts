@@ -90,3 +90,12 @@ test('M01 M02 the trip list shows who is signed in and opens the account page',a
  await expect(page.getByRole('heading',{name:'Your account',level:1})).toBeFocused();
  await page.goBack();await expect(account).toBeFocused();await expect(page).toHaveURL(/\/trips$/);
 });
+
+test('P04 the overview of reports has an address of its own, below the account page',async({page})=>{
+ await signInAsAdmin(page);
+ await page.goto('/account/reports');await expect(page.getByRole('heading',{name:'Reports',level:1})).toBeVisible();
+ await page.reload();await expect(page).toHaveURL(/\/account\/reports$/);await expect(page.getByRole('heading',{name:'Reports',level:1})).toBeVisible();
+ await page.getByRole('button',{name:'Back to your account'}).click();await expect(page).toHaveURL(/\/account$/);await expect(page.getByRole('heading',{name:'Your account',level:1})).toBeVisible();
+ await page.goBack();await expect(page.getByRole('heading',{name:'Reports',level:1})).toBeVisible();
+ await page.goForward();await expect(page.getByRole('heading',{name:'Your account',level:1})).toBeVisible();
+});

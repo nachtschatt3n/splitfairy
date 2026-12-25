@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {t} from './i18n/common.js';
+import {feedbackDraft} from './trace.js';
 
 /** The app bundle this page runs, e.g. "/assets/index-AbC123.js". */
 const running=()=>{const src=document.querySelector<HTMLScriptElement>('script[type=module][src*="/assets/index-"]')?.src;return src?new URL(src).pathname:null;};
@@ -55,8 +56,8 @@ export function useAppUpdate(busy:boolean,beforeReload:()=>void){
  useEffect(()=>{
   const current=running();if(!current)return;
   let newer:string|null=null,applying=false;
-  // Never reload under someone's fingers: an open sheet, a half-typed field, an unsaved form or a token that is shown only once waits for the button.
-  const inUse=()=>busyRef.current||!!document.querySelector('[role=dialog],[data-unsaved],.token-fresh')||document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
+  // Never reload under someone's fingers: an open sheet, a half-typed field, an unsaved form, feedback that could not be sent or a token that is shown only once waits for the button.
+  const inUse=()=>busyRef.current||!!feedbackDraft()?.text.trim()||!!document.querySelector('[role=dialog],[data-unsaved],.token-fresh')||document.activeElement instanceof HTMLInputElement||document.activeElement instanceof HTMLTextAreaElement;
   const check=async(atStart=false)=>{
    if(document.visibilityState!=='visible')return;
    if(!newer){const next=await latest();if(next&&next!==current)newer=next;}

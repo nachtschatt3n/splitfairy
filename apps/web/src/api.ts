@@ -3,6 +3,8 @@ import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import {LOCAL_ERRORS,LocalError,unreachable} from './i18n/errors.js';
 import type {WiseLink,WiseLinkInput} from '../../../packages/domain/src/wise.js';
+import {feedbackPaths,type FeedbackAnswer,type FeedbackInput,type Report,type ReportList} from '../../../packages/domain/src/reports.js';
+import {noteRequest,traceOwner} from './trace.js';
 export type ExpenseRevision={expense:Expense;changedAt:string;changedBy:string};
 export type AccessToken={id:string;name:string;prefix:string;createdAt:string;lastUsedAt:string|null};
 /** `code` and `params` are what a refusal is translated by (i18n/errors.ts). */
@@ -10,10 +12,12 @@ export class ApiError extends Error{constructor(message:string,public status:num
 const unreadable=()=>new ApiError(LOCAL_ERRORS.SERVER_UNREADABLE,503,false,'SERVER_UNREADABLE');
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
 let account='';
-export function bindAccount(id:string){account=id;}
+export function bindAccount(id:string){account=id;traceOwner(id);}
 async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Promise<T>{
+ const started=performance.now(),note=(status:number|null,id?:string|null)=>noteRequest(init.method,path,status,performance.now()-started,id);
  // A request must never hang the app (seen on iOS Safari): time out and let callers treat it as offline.
- const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}}).catch(error=>{throw unreachable(error);});
+ const response=await fetch(`/api/v1${path}`,{credentials:'same-origin',signal:AbortSignal.timeout(timeoutMs),...init,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...((account&&(path.startsWith('/trips')||path.startsWith('/invites')||path==='/auth/logout'))?{'X-Splitfairy-Account':account}:{}),...init.headers}}).catch(error=>{note(null);throw unreachable(error);});
+ note(response.status,response.headers.get('X-Request-Id'));
  // A proxy in between (Cloudflare) can answer with its own HTML page instead of ours: say something useful.
  if(response.status===204)return undefined as T;
  // Sending it again cannot help, whoever refused it: the app keeps the change for review instead of retrying.
@@ -27,11 +31,13 @@ async function request<T>(path:string,init:RequestInit={},timeoutMs=15_000):Prom
  }
  return result as T;
 }
-const base64=(file:File)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new LocalError('FILE_UNREADABLE'));reader.readAsDataURL(file);});
-/** Where a place photo is served; thumbnails are 480×360. */
+export const base64=(file:Blob)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new LocalError('FILE_UNREADABLE'));reader.readAsDataURL(file);});
 /** Download link for a stay document (served as an attachment). */
 export const fileUrl=(tripId:string,fileId:string)=>`/api/v1/trips/${tripId}/files/${fileId}`;
+/** Where a place photo is served; thumbnails are 480×360. */
 export const photoUrl=(tripId:string,photoId:string,thumb=false)=>`/api/v1/trips/${tripId}/photos/${photoId}${thumb?'?size=thumb':''}`;
+/** The picture of a report, for the administrator. */
+export const reportPictureUrl=(number:string)=>`/api/v1${feedbackPaths.picture(number)}`;
 export const api={
  me:()=>request<User|null>('/me'),
  createMagicLink:(email:string,valid:'1h'|'24h'|'7d')=>request<{url:string;email:string;expires:string}>('/admin/magic-links',{method:'POST',body:JSON.stringify({email,valid})}),
@@ -65,6 +71,12 @@ export const api={
  wiseLinks:()=>request<WiseLink[]>('/me/wise-links',{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
  linkWise:(link:WiseLinkInput)=>request<WiseLink>('/me/wise-links',{method:'POST',headers:{'X-Splitfairy-Account':account},body:JSON.stringify(link)}),
  unlinkWise:(id:string)=>request<{ok:boolean}>(`/me/wise-links/${encodeURIComponent(id)}`,{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
+ /** `owner` wrote it: whoever is signed in by now must not become its sender. */
+ sendFeedback:(input:FeedbackInput,owner:string)=>request<FeedbackAnswer>(feedbackPaths.send,{method:'POST',headers:{'X-Splitfairy-Account':owner},body:JSON.stringify(input)},60_000),
+ takeBackFeedback:(submission:string,owner:string)=>request<{ok:boolean}>(feedbackPaths.takeBack(submission),{method:'DELETE',headers:{'X-Splitfairy-Account':owner}}),
+ reports:()=>request<ReportList>(feedbackPaths.list,{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
+ finishReport:(number:string,done:boolean)=>request<Report>(feedbackPaths.report(number),{method:'PATCH',headers:{'X-Splitfairy-Account':account},body:JSON.stringify({done})}),
+ deleteReport:(number:string)=>request<{ok:boolean}>(feedbackPaths.report(number),{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
  file:async(id:string,stayId:string,file:File,uploadId:string)=>request<StayFile>(`/trips/${id}/files`,{method:'POST',body:JSON.stringify({stayId,name:file.name,data:await base64(file),uploadId})},90_000),
  deleteFile:(id:string,fileId:string)=>request<TripView>(`/trips/${id}/files/${fileId}`,{method:'DELETE'}),
  photo:async(id:string,target:{stayId?:string;eventId?:string},file:File,uploadId:string)=>request<Photo>(`/trips/${id}/photos`,{method:'POST',body:JSON.stringify({image:await base64(file),...target,uploadId})},90_000),

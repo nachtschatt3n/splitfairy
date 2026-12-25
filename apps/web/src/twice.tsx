@@ -182,7 +182,7 @@ export function PairSheet({trip,pair,me,role,busy,resolve,onClose,onSettled}:{tr
   catch(error){setSending(false);setFailure(answerError(error,t.failed));}
  };
  const off=sending||busy,only=(keeps:Expense)=>{setKeep(keeps.id);setAnswer('one');go('confirm');};
- return <Sheet title={t.oneOrTwo} eyebrow={t.enteredTwice} onClose={()=>{if(!sending)onClose();}}><div className="twice-sheet">
+ return <Sheet title={t.oneOrTwo} eyebrow={t.enteredTwice} screen="duplicate" onClose={()=>{if(!sending)onClose();}}><div className="twice-sheet">
   {changed&&<p className="form-error" role="alert">{t.changed}</p>}
   {failure&&<p className="form-error" role="alert">{failure}</p>}
   {stage==='compare'&&<>

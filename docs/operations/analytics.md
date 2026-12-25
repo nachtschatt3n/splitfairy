@@ -13,7 +13,7 @@ An offline action counts on successful server sync. Replaying a mutation or an u
 
 ## Privacy and access
 
-The server keeps only a UTC day number and four integer counts per day in SQLite. This feature collects no account or trip identifiers, browser fingerprints, IP addresses, names, monetary values, images, or event payloads. It sends nothing to third parties. On small installations an administrator may still infer activity from changes in the totals.
+The server keeps only a UTC day number and four integer counts per day in SQLite. This feature collects no account or trip identifiers, browser fingerprints, IP addresses, names, monetary values, images, or event payloads. It sends nothing to third parties. [Feedback](../security/privacy.md#feedback) is separate. It is sent by a person, carries their account and does not count here. On small installations an administrator may still infer activity from changes in the totals.
 
 `GET /api/v1/admin/usage` requires a current administrator session. A personal access token alone cannot read it. The response carries `Cache-Control: no-store` and contains only the four totals. There is no daily, account, or trip breakdown. The browser requests these numbers on demand and keeps them in component memory. Access to individual trips continues to require membership.
 

@@ -1,6 +1,6 @@
 # Release register
 
-The latest release is [v1.0.0](v1.0.0/plan.md) and the next is [v1.1.0](v1.1.0/plan.md). Copy the [checklist](templates/release.md) for each milestone. Keep raw logs private. Link sanitized results and approvals to candidate SHA and digest. Record promotion separately from delivery.
+The latest release is [v1.1.0](v1.1.0/plan.md) and the next is [v1.2.0](v1.2.0/plan.md). Copy the [checklist](templates/release.md) for each milestone. Keep raw logs private. Link sanitized results and approvals to candidate SHA and digest. Record promotion separately from delivery.
 
 ## Milestones
 
@@ -20,4 +20,5 @@ The latest release is [v1.0.0](v1.0.0/plan.md) and the next is [v1.1.0](v1.1.0/p
 - [v0.24.1](v0.24.1/plan.md) · H19 · released · [evidence](v0.24.1/acceptance.md) · [retro](v0.24.1/retrospective.md)
 - [v0.24.2](v0.24.2/plan.md) · H22 · released · [evidence](v0.24.2/acceptance.md) · [retro](v0.24.2/retrospective.md)
 - [v1.0.0](v1.0.0/plan.md) · G, F09 and F11 · released · [evidence](v1.0.0/acceptance.md) · [retro](v1.0.0/retrospective.md)
-- [v1.1.0](v1.1.0/plan.md) · D16, M06, H20 and H21 · next · [evidence](v1.1.0/acceptance.md) · [retro](v1.1.0/retrospective.md)
+- [v1.1.0](v1.1.0/plan.md) · D16, M06, H20 and H21 · released · [evidence](v1.1.0/acceptance.md) · [retro](v1.1.0/retrospective.md)
+- [v1.2.0](v1.2.0/plan.md) · P02, P04 and P05 · next · [evidence](v1.2.0/acceptance.md) · [retro](v1.2.0/retrospective.md)

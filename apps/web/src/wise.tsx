@@ -133,7 +133,8 @@ function WiseSheet({trip,email,onSignedOut,onClose}:CardProps&{onClose:()=>void}
  const hide=(key:string)=>{setHidden(h=>new Set(h).add(key));setStatus({say:()=>t.hiddenOne});matchHead.current?.focus();};
  const listed=(items:typeof rows)=><ul className="wise-list">{items.slice(0,limit).map(item=><Row key={item.key} row={item.row} linked={item.linked} elsewhere={item.elsewhere} sibling={item.sibling} suggestion={item.suggestion} trip={trip} expenses={expenses} busy={busy} error={error?.key===item.key?failure(error.reason):''} onLink={(expense,from)=>link(item,expense,from)} onHide={()=>hide(item.key)}/>)}</ul>;
 
- return <Sheet title={t.title} eyebrow={t.eyebrow} onClose={onClose}><div className="wise-sheet">
+ // Nobody may tell from a report that this was open (decision 014).
+ return <Sheet title={t.title} eyebrow={t.eyebrow} screen={null} onClose={onClose}><div className="wise-sheet">
   <h3 ref={linkedHead} tabIndex={-1}>{t.linked}</h3>
   {failed?<><p role="alert">{t.offline}</p><Button kind="secondary" onClick={()=>void load()}>{t.retry}</Button></>:!links?<p className="helper" role="status">{t.loading}</p>:!here.length?<p className="helper">{t.noLinks}</p>:
    <ul className="wise-list">{here.map(l=>{const expense=expenses.get(l.expenseId),title=titleOf(expense);return <li key={l.id}>

@@ -48,6 +48,14 @@ const en={
   record:'Record the repayment',
   weekly:'This reminder comes once a week until the trip is settled. Organizers can pause it in the trip settings.',
  },
+ feedback:{
+  footer:'Splitfairy &middot; So we split fairly.<br>You get this email because you run this Splitfairy server.',
+  subject:(n:number)=>`${n} new ${plural.en(n,'report','reports')} in Splitfairy`,
+  text:(n:number,url:string)=>`${n===1?'Somebody has':'People have'} sent feedback about Splitfairy: ${n} new ${plural.en(n,'report','reports')}.\n\nRead ${plural.en(n,'it','them')} here: ${url}\n\nThis email comes once an hour at most.`,
+  lead:(n:number)=>`${n===1?'Somebody has':'People have'} sent feedback about Splitfairy.`,
+  open:'Open reports',
+  hourly:'This email comes once an hour at most.',
+ },
 };
 const de:Translated<typeof en>['de']={
  footer:'Splitfairy &middot; Damit wir fair teilen.<br>Du bekommst diese E-Mail, weil jemand bei der Reiseplanung diese Adresse eingetragen hat.',
@@ -88,10 +96,18 @@ const de:Translated<typeof en>['de']={
   record:'Rückzahlung eintragen',
   weekly:'Diese Erinnerung kommt einmal pro Woche, bis die Reise abgerechnet ist. Organisatoren können sie in den Reiseeinstellungen pausieren.',
  },
+ feedback:{
+  footer:'Splitfairy &middot; Damit wir fair teilen.<br>Du bekommst diese E-Mail, weil du diesen Splitfairy-Server betreibst.',
+  subject:n=>`${n} neue ${plural.de(n,'Meldung','Meldungen')} in Splitfairy`,
+  text:(n,url)=>`Es gibt Feedback zu Splitfairy: ${n} neue ${plural.de(n,'Meldung','Meldungen')}.\n\nHier kannst du sie lesen: ${url}\n\nDiese E-Mail kommt höchstens einmal pro Stunde.`,
+  lead:()=>'Es gibt Feedback zu Splitfairy.',
+  open:'Meldungen öffnen',
+  hourly:'Diese E-Mail kommt höchstens einmal pro Stunde.',
+ },
 };
 const TEXT:Record<Language,typeof en>={en,de};
 
-function layout({preheader,title,body,language}:{preheader:string;title:string;body:string;language:Language}){
+function layout({preheader,title,body,language,footer=TEXT[language].footer}:{preheader:string;title:string;body:string;language:Language;footer?:string}){
  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:0;background:#f7f5ef;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f7f5ef;">${esc(preheader)}</div>
@@ -104,12 +120,13 @@ function layout({preheader,title,body,language}:{preheader:string;title:string;b
    </tr></table>
   </td></tr>
   <tr><td style="padding:30px 28px 8px;font-family:${FONT};color:#243533;">${body}</td></tr>
-  <tr><td style="padding:18px 28px 26px;font-family:${FONT};font-size:12px;line-height:1.5;color:#56675f;border-top:1px solid #f0eee6;">${TEXT[language].footer}</td></tr>
+  <tr><td style="padding:18px 28px 26px;font-family:${FONT};font-size:12px;line-height:1.5;color:#56675f;border-top:1px solid #f0eee6;">${footer}</td></tr>
  </table>
 </td></tr></table></body></html>`;
 }
 const h1=(s:string)=>`<h1 style="margin:0 0 12px;font-size:24px;line-height:1.25;font-weight:700;color:#153f40;">${s}</h1>`;
 const p=(s:string)=>`<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#3c4f4a;">${s}</p>`;
+const button=(url:string,label:string,top='0')=>`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:${top} 0 22px;"><tr><td style="border-radius:12px;background:#164a44;"><a href="${esc(url)}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;">${label}</a></td></tr></table>`;
 
 export function signInEmail(code:string,language:Language='en'):MailMessage{
  const t=TEXT[language].signIn,spaced=`${code.slice(0,3)} ${code.slice(3)}`;
@@ -133,7 +150,7 @@ export function inviteEmail({inviter,tripName,url,name,language='en'}:{inviter:s
   html:layout({language,preheader:t.preheader(inviter,tripName),title:t.title(tripName),body:
    h1(name?t.headingFor(esc(name)):t.heading)+
    p(t.lead(esc(inviter),esc(tripName)))+
-   `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px;"><tr><td style="border-radius:12px;background:#164a44;"><a href="${esc(url)}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;">${t.open}</a></td></tr></table>`+
+   button(url,t.open,'8px')+
    p(t.how)+
    p(`<span style="color:#56675f;">${t.broken(`<a href="${esc(url)}" style="color:#1f5f53;">${esc(url)}</a>`)}</span>`)}),
  };
@@ -151,7 +168,13 @@ export function settleReminderEmail({currency='EUR',name,tripName,family,owes,ov
    h1(t.heading(esc(family),esc(total)))+
    p(`${name?`${hi(esc(name))} `:''}${t.ended(esc(tripName),esc(days))}`)+
    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border:1px solid #e7e8df;border-radius:12px;">${owes.map((o,i)=>`<tr><td style="padding:12px 14px;font-size:15px;color:#243533;${i?'border-top:1px solid #f0eee6;':''}">${t.pay(esc(to(o)))}</td><td align="right" style="padding:12px 14px;font-size:15px;font-weight:700;color:#153f40;${i?'border-top:1px solid #f0eee6;':''}">${esc(amount(o.amount))}</td></tr>`).join('')}</table>`+
-   `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr><td style="border-radius:12px;background:#164a44;"><a href="${esc(url)}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:12px;">${t.record}</a></td></tr></table>`+
+   button(url,t.record)+
    p(`<span style="color:#56675f;">${t.weekly}</span>`)}),
  };
+}
+
+/** Tells the administrator that reports came in. How many and where, and nothing of what is in them. */
+export function feedbackEmail({count,url,language='en'}:{count:number;url:string;language?:Language}):MailMessage{
+ const t=TEXT[language].feedback,title=t.subject(count);
+ return {subject:title,text:t.text(count,url),html:layout({language,footer:t.footer,preheader:t.lead(count),title,body:h1(title)+p(t.lead(count))+button(url,t.open)+p(`<span style="color:#56675f;">${t.hourly}</span>`)})};
 }

@@ -37,6 +37,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 - **Your date and time style.** Dates as 03.10.26 and 24-hour times by default; switch to written dates or 12-hour times in your account.
 - **Your account in one place.** Name, email, language, date style, offline access on this device, access tokens, the app version and signing out are on one page, reached from the trip list and from every trip.
 - **A look for every trip.** Pick Coast, Alpine, City, Countryside or Classic when you create the trip; the whole app follows it, in light and dark mode.
+- **Feedback with a picture.** Anyone with an account can say what is wrong or missing, from every page and every open form. The picture covers names, amounts and photos, and you see it before it is sent. The administrator reads the reports in the app and finds the log line of a fault by its ID.
 - **AI assistants.** Create a personal access token and let Claude, Codex or OpenClaw plan and split through MCP (`/mcp`) or the REST API; a ready-made [skill](skills/splitfairy/SKILL.md) is included. See [AI assistants](docs/ai-assistants.md).
 - **Clean links.** Every trip, section and plan day has its own URL (`/trips/<id>/plan/2026-10-03`), your account too (`/account`), and the browser's back and forward buttons work, closing sheets too.
 - **Works offline on personal devices.** Enable personal-device storage to keep trip snapshots, edits, receipt photos and receipt review drafts in that account's browser storage. Pending uploads and edits sync when the app is open and connected. Install it to the home screen like an app.
@@ -74,7 +75,7 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
   -e OLLAMA_URL=http://your-ollama:11434 -e OLLAMA_MODEL=gemma4:26b-mlx \
-  ghcr.io/nachtschatt3n/splitfairy:v1.1.0
+  ghcr.io/nachtschatt3n/splitfairy:v1.2.0
 ```
 
 Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.
@@ -126,7 +127,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Restaurant searches go to OpenStreetMap, or to the service set in `PLACES_URL`. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the error class and nothing about you or your trip. Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
+Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Restaurant searches go to OpenStreetMap, or to the service set in `PLACES_URL`. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the error class and nothing about you or your trip. Feedback is sent only when somebody presses Send. It stays on your server and carries the sender's account, technical details and, unless switched off, a [picture without names or amounts](docs/security/privacy.md#feedback). Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
 
 ## License
 

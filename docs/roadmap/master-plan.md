@@ -22,6 +22,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v0.24.1](../releases/v0.24.1/plan.md) | H19 | Fixes from the review of the whole app: a stalled connection, unsent changes, attachments, sign-in and invitations. | `213beeba` · `sha256:7edb2126…` |
 | [v0.24.2](../releases/v0.24.2/plan.md) | H22 | Windows and tabs opened in quick succession stay open. | `7ce11e09` · `sha256:f0203ef4…` |
 | [v1.0.0](../releases/v1.0.0/plan.md) | G01–02, F09, F11 | The first stable release, with the application of v0.24.2. Integrated acceptance, a recovery drill from an off-volume copy, the monitoring alert, and 24 hours of production observation. | `7d2ff46c` · `sha256:e9a08c0d…` |
+| [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. | `98b60a0c` · `sha256:5fcd8ba6…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -31,11 +32,12 @@ A code audit in December 2026 found that these planned features already existed.
 
 ## Planned
 
-Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. Neither number was released: v1.1.0 is now used for D16, and v1.2.0 stays unused. The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
+Work that can be finished without the operator comes first. The recovery drill and the alert needed the operator, so they are together in v1.0.0. So were the real devices, whose checks were [waived](../releases/v1.0.0/acceptance.md#waived-by-the-operator) for it and stay open. German moved from v1.1.0 to v0.21.0, currencies and the account screen from v1.2.0 to v0.22.0. Neither number was released: v1.1.0 is now used for D16, and v1.2.0 for [feedback](../releases/v1.2.0/plan.md). The Wise links were in v0.22.0 and moved to v0.23.0, because they waited for one fact from the operator.
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | **Next.** Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. |
+| [v1.2.0](../releases/v1.2.0/plan.md) | P02, P04, P05 | **Next.** Feedback with a number and a picture, an overview for the administrator, and request IDs in the log ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). |
+| v1.3.0 | P03, P06 | Crash reports without an account, and screen sizes after a yes. No release plan yet. |
 | Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
 | Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
@@ -56,7 +58,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 | L | Localisation and formatting |
 | M | The account surface and the picture of a trip |
 | N, Q, R | Bank links, reconciliation, the Wise connection |
-| P | What the browser reports |
+| P | What the browser reports, and feedback |
 
 ## Original baseline
 

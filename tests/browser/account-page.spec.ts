@@ -31,9 +31,9 @@ async function serve(page:Page,{stored={},user=me}:{stored?:Record<string,string
 }
 const title=(page:Page,name='Your account')=>page.getByRole('heading',{name,level:1});
 const TEXT={
- en:{title:'Your account',sections:['About you','Display on this device','This device','App version','AI assistants & access tokens','Sign out'],name:'Your name',language:'Language',dates:'Dates',times:'Times',
+ en:{title:'Your account',sections:['About you','Display on this device','This device','App version','Feedback','AI assistants & access tokens','Sign out'],name:'Your name',language:'Language',dates:'Dates',times:'Times',
   offline:'Allow offline access on this personal device',shared:'Shared device: your trips are not saved here',personal:'Personal device: trips you open are saved here',save:'Save',saved:'Saved.',check:'Check for a new version',failed:'Could not check.',signOut:'Sign out',back:'Back to your trips',open:'Clara Example, clara@example.invalid: your account'},
- de:{title:'Dein Konto',sections:['Über dich','Anzeige auf diesem Gerät','Dieses Gerät','App-Version','KI-Assistenten & Zugriffstoken','Abmelden'],name:'Dein Name',language:'Sprache',dates:'Datum',times:'Uhrzeit',
+ de:{title:'Dein Konto',sections:['Über dich','Anzeige auf diesem Gerät','Dieses Gerät','App-Version','Feedback','KI-Assistenten & Zugriffstoken','Abmelden'],name:'Dein Name',language:'Sprache',dates:'Datum',times:'Uhrzeit',
   offline:'Offline-Zugriff auf diesem persönlichen Gerät erlauben',shared:'Geteiltes Gerät: Deine Reisen werden hier nicht gespeichert',personal:'Persönliches Gerät: Reisen, die du öffnest, werden hier gespeichert',save:'Speichern',saved:'Gespeichert.',check:'Nach neuer Version suchen',failed:'Das hat nicht geklappt.',signOut:'Abmelden',back:'Zurück zu deinen Reisen',open:'Clara Example, clara@example.invalid: dein Konto'},
 };
 for(const [language,x] of Object.entries(TEXT))for(const viewport of [{width:375,height:812},{width:1366,height:900}]){
@@ -208,7 +208,7 @@ test.describe('an answer that comes too late',()=>{
   expect(await language(page)).toEqual([null,'en']);await expect(page.getByText('Clara Late')).toHaveCount(0);
   if(next==='nobody')return expect(page.getByLabel('Email address')).toBeVisible();
   await expect(banner(page).getByText(user.name)).toBeVisible();
-  await banner(page).getByRole('button').click();await expect(page.getByLabel('Your name')).toHaveValue(user.name);await expect(page.getByText(user.email).first()).toBeVisible();
+  await banner(page).getByRole('button',{name:user.email}).click();await expect(page.getByLabel('Your name')).toHaveValue(user.name);await expect(page.getByText(user.email).first()).toBeVisible();
  });
 
  test('M03 the first question about the name changes nothing for the next person, whose own stays open',async({page})=>{

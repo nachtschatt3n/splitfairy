@@ -1,6 +1,6 @@
 # Progress
 
-Planned on 24 and 25 December 2026 and approved by the operator. The base is the released v1.0.0, commit `7d2ff46`. The code is built and tested on the release branch. The release is open, see the [acceptance](acceptance.md).
+Planned on 24 and 25 December 2026 and approved by the operator. The base is the released v1.0.0, commit `7d2ff46`. The code is built and tested on the release branch. It is released, see the [acceptance](acceptance.md).
 
 | Part | Scope | Status |
 |---|---|---|
@@ -10,7 +10,7 @@ Planned on 24 and 25 December 2026 and approved by the operator. The base is the
 | H20 | `OLLAMA_URL` is required for reading receipts. | Built |
 | H21 | A `SECURITY.md` that names GitHub's private reporting. | Built |
 | Records | [Decision 017](../../architecture/decisions/017-rewards-and-credits.md), the chosen words in [translating](../../engineering/translating.md), [receipt processing](../../architecture/receipt-processing.md) and the README | Written. The decision, the API, the domain model and the acceptance were compared with the code on 25 December |
-| CI, release | CI and the rollout. The [code](review-summary.md) and [security](security-summary.md) reviews approved the code | Open |
+| CI, release | CI and the rollout. The [code](review-summary.md) and [security](security-summary.md) reviews approved the code. Live since 25 December 2026, 17:13, with the tested image and no error in the log | Released |
 
 Step 1, M06, H20 and H21 do not wait for each other. Step 2 needs step 1. See the [order](../../roadmap/dependencies.md#v110).
 

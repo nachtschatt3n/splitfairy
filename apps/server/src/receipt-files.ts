@@ -3,6 +3,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import sharp from 'sharp';
 import type {Trip} from '../../../packages/domain/src/model.js';
+import {REPORT_LIMITS} from '../../../packages/domain/src/reports.js';
 import {heavy,MAX_PIXELS,OPTIMISED_PIXELS} from './deskew.js';
 import {checkContainer} from './picture-container.js';
 import {receiptPage} from './receipt.js';
@@ -11,6 +12,9 @@ import {ConflictError,InputError,type Store} from './store.js';
 /** What decoding one photo may hold in memory. Ordinary JPEG and PNG are read a few lines at a time and are far
  *  below it at any accepted size. */
 const DECODE_BYTES=125_000_000;
+/** More passes than any camera or program writes. Each one goes over the whole picture again, and a crafted file has thousands. */
+const MAX_PASSES=100;
+function passes(source:Buffer){let n=0;for(let at=source.indexOf('ffda','hex');at>=0;at=source.indexOf('ffda',at+2,'hex'))n++;return n;}
 /** Refuses anything but a photo in a format we take, of at most `maxPixels`, that can be decoded within
  *  DECODE_BYTES. The first bytes are looked at first, so that no other decoder ever sees the upload. */
 async function checkPhoto(source:Buffer,maxPixels:number){
@@ -18,6 +22,7 @@ async function checkPhoto(source:Buffer,maxPixels:number){
  if(!/^(\xff\xd8\xff|\x89PNG|RIFF[^]{4}WEBP|[^]{4}ftyp)/.test(start))throw new InputError('PHOTO_INVALID');
  const photo=await sharp(source).metadata(),{format,depth,channels,isProgressive,chromaSubsampling,orientation=1,autoOrient}=photo;
  const pixels=autoOrient.width*autoOrient.height;
+ if(format==='jpeg'&&isProgressive&&passes(source)>MAX_PASSES)throw new InputError('PHOTO_INVALID');
  if(!['jpeg','png','webp','heif'].includes(format)||pixels>maxPixels)throw new InputError('PHOTO_INVALID');
  // Bytes held for each pixel, measured: WebP and AVIF decode the whole picture at once, more than once over.
  // So does a picture stored in passes, and one that has to be turned must be whole before it can be.
@@ -66,6 +71,23 @@ export async function normalizePhoto(data:string){
   return {image:await upright.clone().resize({width:1600,height:1600,fit:'inside',withoutEnlargement:true}).jpeg({quality:82,mozjpeg:true}).toBuffer(),
    thumb:await upright.clone().resize({width:480,height:360,fit:'cover'}).jpeg({quality:76,mozjpeg:true}).toBuffer()};
  }catch(error){return orInvalid(error);}
+}
+/** The picture in a report (base64) as it is stored. The app sends a small JPEG, so nothing else is taken. It is drawn
+ *  again, which leaves out all that a file can carry besides its pixels. */
+export async function normalizeReportPicture(data:string){
+ const {pictureBytes,pictureSide}=REPORT_LIMITS,source=decoded(data);
+ if(source.length>pictureBytes)throw new InputError('IMAGE_SIZE');
+ if(source.toString('latin1',0,3)!=='\xff\xd8\xff')throw new InputError('PHOTO_INVALID');
+ return heavy(async()=>{
+  try{
+   // Not much larger than the app makes it: a small file can hold thousands of passes over a large picture.
+   const limitInputPixels=(2*pictureSide)**2;await checkPhoto(source,limitInputPixels);
+   const upright=sharp(source,{limitInputPixels}).rotate().resize({width:pictureSide,height:pictureSide,fit:'inside',withoutEnlargement:true});
+   // A second encoding can come out larger than the first.
+   for(const quality of [82,65,45]){const image=await upright.clone().jpeg({quality,mozjpeg:true}).toBuffer();if(image.length<=pictureBytes)return image;}
+   throw new InputError('IMAGE_SIZE');
+  }catch(error){return orInvalid(error);}
+ });
 }
 
 const staging=(root:string)=>join(root,'.receipt-work');

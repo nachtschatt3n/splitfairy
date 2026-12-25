@@ -86,7 +86,7 @@ export function NameSheet({user,onRename,onClose}:{user:User;onRename:Rename;onC
  const [name,setName]=useState(user.name),[error,setError]=useState('');
  // The language on screen is the obvious answer; keeping it also decides the emails.
  const [language,setLanguage]=useState<Language|''>(user.language??getLanguage());
- return <Sheet title={t.name.first} eyebrow={t.name.welcome} onClose={onClose}>
+ return <Sheet title={t.name.first} eyebrow={t.name.welcome} screen="name" onClose={onClose}>
   <form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!name.trim())return;try{await onRename(name.trim(),language===(user.language??'')?undefined:language||null);}catch(err){setError(errorText(err,common.couldNotSave));}}}>
    <label>{t.name.label}<input value={name} onChange={e=>setName(e.target.value)} autoFocus required/></label>
    <p className="helper">{t.name.helper} {t.name.later}</p>
@@ -114,7 +114,7 @@ const GROUPS=['overdue','now','upcoming','past','archived'] as const;
 function TripCard({trip,label,unsent,urgent=false,onOpen}:{trip:TripSummary;label:string;unsent?:Unsent;urgent?:boolean;onOpen:()=>void}){
  return <button className={urgent?'trip-card urgent':'trip-card'} onClick={onOpen} data-trip-theme={trip.theme??'classic'}>
   <span className={trip.cover?'date-block with-photo':'date-block'} aria-hidden="true" style={trip.cover?{backgroundImage:`url(${photoUrl(trip.id,trip.cover,true)})`}:undefined}><small>{month(trip.start)}</small><strong>{Number(trip.start.slice(-2))}</strong></span>
-  <span className="trip-card-text"><strong>{trip.name}</strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span>
+  <span className="trip-card-text"><strong data-private="">{trip.name}</strong><small>{fmt(trip.start)} – {fmt(trip.end)} · {trip.currency??'EUR'}</small><span className={urgent?'trip-status urgent':'trip-status'}>{urgent&&<AlertTriangle size={13} aria-hidden="true"/>} {label}</span>
    {!!unsent?.waiting&&<span className="trip-status unsent"><CloudUpload size={13} aria-hidden="true"/> {t.unsent.waiting(unsent.waiting)}</span>}
    {!!unsent&&unsent.refused+unsent.photos>0&&<span className="trip-status unsent"><AlertTriangle size={13} aria-hidden="true"/> {t.unsent.refused(unsent.refused+unsent.photos)}</span>}</span>
   <ArrowRight size={18} aria-hidden="true"/>

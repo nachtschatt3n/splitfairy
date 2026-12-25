@@ -21,3 +21,4 @@ Each decision records the direction and the work it implies. See the [current st
 | [015](015-more-currencies.md) | Currencies beyond EUR and USD |
 | [016](016-expenses-entered-twice.md) | Ask about expenses that were entered twice |
 | [017](017-rewards-and-credits.md) | Ask who gets a reward or credit on a receipt |
+| [018](018-feedback-and-monitoring.md) | Feedback, crash reports and usage statistics |

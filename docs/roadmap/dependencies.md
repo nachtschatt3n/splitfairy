@@ -25,10 +25,18 @@ Released. These needed the operator, a real device or the deployment. F11, the m
 
 No migration. The new fields on the receipt and the trip are optional. See [decision 017](../architecture/decisions/017-rewards-and-credits.md).
 
+## v1.2.0
+
+- **The shared contract** in `packages/domain/src/reports.ts`, with the two tables and the codes of the refusals, comes first. The server, the form with the overview, and the picture then do not wait for each other.
+- **P02** comes before P04, because a report names the ID of a failed request. **P05** needs the form of P04.
+
+Two new tables, no migration. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).
+
 ## Later
 
 - B22 waits for the operator's approval of a rate service. Nothing else waits for B22.
 - J01 needs a Duo simulator or device and blocks J02–06.
+- P03 and P06 follow in v1.3.0. P03 uses the error classes and positions of P04.
 - R04 waits for the operator's decision about a Wise credential. Nothing in v0.23.0 waits for it.
 
 ## The v0.23.0 split
