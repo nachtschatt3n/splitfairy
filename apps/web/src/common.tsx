@@ -93,7 +93,8 @@ export function useBackToClose(onClose:()=>void){
 /** Names an open form for a report, so that it says where somebody was. With null the report names what is below. */
 export function useScreen(screen:Screen|null){
  if(screen)drawing(screen);
- useEffect(()=>{if(!screen)return;countPage(screen);return enterScreen(screen);},[screen]);
+ useLayoutEffect(()=>screen?enterScreen(screen):undefined,[screen]);
+ useEffect(()=>{if(screen)countPage(screen);},[screen]);
 }
 /** For dialogs that are not a Sheet: back closes them too. */
 export function BackToClose({onClose,screen}:{onClose:()=>void;screen:Screen}){useBackToClose(onClose);useScreen(screen);return null;}

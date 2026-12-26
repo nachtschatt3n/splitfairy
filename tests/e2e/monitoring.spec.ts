@@ -189,11 +189,13 @@ test('P03 P06 a crash of each kind reaches the overview once with its line, and 
   const loading=await open(),sentLoading=reports(loading);await server.signIn(loading,ADMIN,'Ana');
   await loading.addInitScript(text=>Object.defineProperty(HTMLElement.prototype,'lang',{configurable:true,set(){throw new RangeError(text);}}),PRIVATE);
   const promise=await open(),sentPromise=reports(promise);await server.signIn(promise,ADMIN,'Ana');
-  await promise.addInitScript(text=>{const real=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(options){if(this.matches('.feedback-button'))throw new TypeError(text);real.call(this,options);};},PRIVATE);
+  await promise.addInitScript(text=>{const real=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(options){if(this.matches('.feedback-button'))throw new TypeError(text);real.call(this,options);};
+   // Pressed as soon as it is there. The page has its name by then.
+   let pressed=false;new MutationObserver(()=>{const button=pressed?null:document.querySelector<HTMLElement>('[role=banner] .feedback-button,header .feedback-button');if(button){pressed=true;button.click();}}).observe(document,{childList:true,subtree:true});},PRIVATE);
   for(const n of [1,2]){
    await screen.goto('/trips');await expect(screen.getByRole('alert')).toContainText('Something went wrong.');await expect.poll(()=>sentScreen.length).toBe(n);
    await loading.goto('/trips');await expect.poll(()=>sentLoading.length).toBe(n);
-   await promise.goto('/trips');await promise.getByRole('banner').getByRole('button',{name:'Send feedback'}).dispatchEvent('click');await expect.poll(()=>sentPromise.length).toBe(n);
+   await promise.goto('/trips');await expect.poll(()=>sentPromise.length).toBe(n);
   }
   expect([...sentScreen,...sentLoading,...sentPromise]).toEqual(Array(6).fill(204));
   const {crashes,total}=await(await admin.request.get('/api/v1/admin/crashes')).json() as {crashes:Crash[];total:number};expect(total).toBe(3);

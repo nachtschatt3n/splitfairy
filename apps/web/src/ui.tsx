@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,ArrowLeft,ArrowRight,BedDouble,Camera,Luggage,ListChecks,CalendarDays,Check,ChevronDown,CloudOff,CloudUpload,Coins,ImagePlus,LayoutDashboard,Mail,Menu,Plane,Plus,ReceiptText,RefreshCw,UserCog,ShoppingBasket,ShoppingCart,Users,Wallet,Wifi, X} from 'lucide-react';
 import {formatCurrency} from './currency.js';
 import {api,ApiError,photoUrl} from './api.js';
@@ -461,7 +461,8 @@ export function App(){
  // For a report. While this page is drawn already, because a page that crashes is never shown.
  const place=user===undefined?null:magicToken||signIn?'signIn':person??(selected?tab:'trips');
  if(place)drawing(place);
- useEffect(()=>{if(place)showPage(place);});
+ // With the page itself, not a moment later: somebody can press a button at once.
+ useLayoutEffect(()=>{if(place)showPage(place);});
  // Counted once each time it opens, when there is something to see.
  const opened=place===tab&&view?.trip.id!==selected?null:place;
  useEffect(()=>{if(opened)countPage(opened);},[opened]);
