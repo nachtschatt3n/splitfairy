@@ -30,7 +30,7 @@ A self-hosted, installable app for group vacations: plan the journey, stays, mea
 - **Expenses.** Add what you paid in seconds, for a meal, an activity or everyone. Split it equally, by exact amounts, percentages, shares or adjustments, or equally per family; it also handles refunds and several payers. The Spend page shows the total, a breakdown by category, and every expense by day.
 - **Entered twice?** If two people enter the same dinner, the app asks whether it was one payment or two. Keep both, keep one, or merge them so that the receipt and the notes are kept. It never decides by itself, and it works offline.
 - **Paid in another currency.** A trip settles in one currency, but an expense or the cost of a stay can be entered in another one: EUR, USD, GBP, CHF, CAD, AUD, SEK, NOK, DKK, PLN or CZK. Set the rate the group agreed on under trip settings, one per currency, and pick the currency under "Paid in". You see the converted amount before you save, and it is converted once. A currency without a rate is not offered. The expense then shows both what was handed over and what it counts as in the ledger, while balances and settle-up stay in the trip's own currency. Each expense keeps the rate it was entered with, so fixing the rate later never moves a settled balance. Got the currency wrong? Open the expense, press Edit and switch "Paid in" — it is converted and the balances follow, with the old reading kept in the expense's history.
-- **Paid with Wise?** Open an English CSV statement from Wise in the browser and link its transactions to the expenses they paid for. A link never changes an amount, and no other member sees it. The columns follow published examples and have not been checked against a real statement yet.
+- **Paid with Wise?** Open an English CSV statement from Wise in the browser and link its transactions to the expenses they paid for. A link never changes an amount, and no other member sees it. The columns follow published examples and have not been checked against a real statement yet. The administrator can also [fetch their own transactions](docs/architecture/decisions/020-fetching-from-wise.md) with a read-only key.
 - **Receipt scanning.** Take a photo and review the items suggested by your configured [Ollama](https://ollama.com) model. If extraction fails, enter the items and total by hand beside the saved image. Assign each item to a meal, an activity or everyone. If a reward or gift card paid part of the receipt, choose who gets the credit: everyone, or only the family that paid. Confirm once the items reconcile.
 - **Fair balances.** Costs are split by each person's share to the cent and rolled up per family. Review expense history, download the trip ledger as CSV and print family statements. Settle up suggests repayments once the ledger is ready. Families make the transfers themselves and record them in Splitfairy.
 - **Nobody forgets to pay back.** Once a trip is over, families who still owe get a friendly reminder email every week until everyone is square; overdue amounts are marked in the app, and a trip can only be archived when it is settled.
@@ -76,7 +76,7 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
   -e OLLAMA_URL=http://your-ollama:11434 -e OLLAMA_MODEL=gemma4:26b-mlx \
-  ghcr.io/nachtschatt3n/splitfairy:v1.4.0
+  ghcr.io/nachtschatt3n/splitfairy:v1.5.0
 ```
 
 Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.
@@ -92,6 +92,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL, and to where it redirects. Without it no receipt is read: enter them by hand beside the image, as when the model fails. |
 | `RATES_URL` | Where the server asks for an exchange rate, when somebody presses the button for it (default: Wise, without a key). Empty turns it off. |
+| `WISE_KEY_SECRET` | Optional random string, at least 32 characters and not the same as `AUTH_SECRET`. Encrypts the administrator's key for Wise, so that they can fetch their transactions. Without it a statement file is the only way. Keep it apart from copies of the volume. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |

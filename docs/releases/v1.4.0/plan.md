@@ -1,4 +1,4 @@
-# v1.4.0 candidate: an exchange rate from Wise
+# v1.4.0: an exchange rate from Wise
 
 B22. Builds on v1.3.1. The operator approved Wise as the source on 26 December 2026. The rules are in [decision 019](../../architecture/decisions/019-exchange-rate-from-wise.md), the gates in the [acceptance](acceptance.md).
 

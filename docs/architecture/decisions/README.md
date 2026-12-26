@@ -23,3 +23,4 @@ Each decision records the direction and the work it implies. See the [current st
 | [017](017-rewards-and-credits.md) | Ask who gets a reward or credit on a receipt |
 | [018](018-feedback-and-monitoring.md) | Feedback, crash reports and usage statistics |
 | [019](019-exchange-rate-from-wise.md) | An exchange rate from Wise beside the typed one |
+| [020](020-fetching-from-wise.md) | Fetch one's own transactions from Wise with a key |

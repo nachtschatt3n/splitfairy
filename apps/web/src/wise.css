@@ -17,3 +17,6 @@
 .wise-sheet .form-stack{margin-top:12px}
 .wise-card .helper{margin-bottom:12px}
 .wise-sheet input[type=file]{width:100%;min-width:0;min-height:44px}
+.wise-unread{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:14px}
+.wise-fetch form .helper{margin:0}
+.wise-fetch .helper:empty{display:none}
