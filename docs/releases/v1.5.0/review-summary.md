@@ -11,4 +11,4 @@
 | Low | An old refusal stayed beside a good file, and the result was not announced. | Both corrected. |
 | Low | A fetch held memory for a whole trip while it waited. | Only the two days of the trip are read, one fetch at a time. |
 
-The approval had small notes on a log line, two words and a stale date after a removal elsewhere. They are corrected in the commit after it.
+The approval had small notes on a log line, two words and a stale date after a removal elsewhere. They are corrected at pre-squash commit `71b6ffe`, also approved. One stays open: the hint that a statement file has the missing payments may be wrong for a kind the app does not know, see the [follow-ups](improvements.md).

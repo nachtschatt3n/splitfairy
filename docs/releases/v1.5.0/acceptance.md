@@ -8,7 +8,7 @@
 | Amounts, directions and days are read exactly or counted as unread | Passed locally with invented examples of the known forms. The same file |
 | The screen works in both languages at 375 px, asks nothing before a press, and drops late answers | Passed locally. `tests/browser/wise-fetch.spec.ts` |
 | A real key works, and its numbers match those of a real statement | Open. The operator tries it after the release |
-| The operator reads the German texts | Open |
+| The operator reads the German texts | Met on 26 December 2026. They decided that later releases need no such reading |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
 | Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.5.0 in the install command | Met |
