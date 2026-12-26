@@ -30,7 +30,8 @@ const logo=await (async()=>{for(const file of ['dist/web/icon.svg','public/icon.
 const mailCaptureDir=!smtpHost&&process.env.MAIL_CAPTURE_DIR?resolve(process.env.MAIL_CAPTURE_DIR):null;
 const transport=smtpHost?nodemailer.createTransport({host:smtpHost,port:Number(process.env.SMTP_PORT??587),secure:process.env.SMTP_SECURE==='true',auth:process.env.SMTP_USER?{user:process.env.SMTP_USER,pass:process.env.SMTP_PASSWORD}:undefined}):null;
 const backupDir=resolve(process.env.BACKUP_DIR??join(dataDir,'backups'));
-const app=await createApp({store,dataDir,backupDir,adminEmail:process.env.ADMIN_EMAIL,secret:process.env.AUTH_SECRET,secureCookies:production,trustedProxies:process.env.TRUSTED_PROXIES?.split(',').map(ip=>ip.trim()).filter(Boolean),ollamaUrl:process.env.OLLAMA_URL,publicUrl:process.env.PUBLIC_URL||(production?undefined:'http://localhost:'+(process.env.PORT??3000)),signupOpen:process.env.SIGNUP_OPEN==='true',timeZone:process.env.REMINDER_TZ??'Europe/Berlin',placesUrl:process.env.PLACES_URL??'https://nominatim.openstreetmap.org/search',ollamaModel:process.env.OLLAMA_MODEL,logLevel:process.env.LOG_LEVEL??'info',authRateLimitFactor:production?1:Math.max(1,Number(process.env.AUTH_RATE_LIMIT_FACTOR??1)||1),sendMail:async(to,subject,text,html)=>{
+let job:ReturnType<typeof startBackup>|undefined;
+const app=await createApp({store,dataDir,backupDir,dist:resolve('dist'),backup:()=>job?.done,adminEmail:process.env.ADMIN_EMAIL,secret:process.env.AUTH_SECRET,secureCookies:production,trustedProxies:process.env.TRUSTED_PROXIES?.split(',').map(ip=>ip.trim()).filter(Boolean),ollamaUrl:process.env.OLLAMA_URL,publicUrl:process.env.PUBLIC_URL||(production?undefined:'http://localhost:'+(process.env.PORT??3000)),signupOpen:process.env.SIGNUP_OPEN==='true',timeZone:process.env.REMINDER_TZ??'Europe/Berlin',placesUrl:process.env.PLACES_URL??'https://nominatim.openstreetmap.org/search',ollamaModel:process.env.OLLAMA_MODEL,logLevel:process.env.LOG_LEVEL??'info',authRateLimitFactor:production?1:Math.max(1,Number(process.env.AUTH_RATE_LIMIT_FACTOR??1)||1),sendMail:async(to,subject,text,html)=>{
  // Tests and local development without SMTP can capture mail as files; production always has SMTP_HOST.
  if(!transport&&mailCaptureDir){mkdirSync(mailCaptureDir,{recursive:true});writeFileSync(join(mailCaptureDir,`${Date.now()}-${Math.random().toString(36).slice(2)}.json`),JSON.stringify({to,subject,text,html,at:new Date().toISOString()}));return;}
  if(!transport)throw new Error('SMTP is not configured');
@@ -43,7 +44,6 @@ await app.listen({host:'0.0.0.0',port:Number(process.env.PORT??3000)});
 app.log.info({dataDir,model:process.env.OLLAMA_MODEL},'Splitfairy started');
 const checkpoint=join(dataDir,'.last-backup-day');
 let lastBackupDate=await readFile(checkpoint,'utf8').catch(()=>''),retryAfter=0;
-let job:ReturnType<typeof startBackup>|undefined;
 // Event names are an interface for alert rules: docs/operations/monitoring.md. None of these problems may reach readiness.
 const watchBackups=backupWatch(dataDir,backupDir,app.log);
 let newFailures:ReturnType<typeof failedReceipts>|undefined,watching=false,watchBroken=false;
@@ -85,6 +85,8 @@ async function shutdown(signal:string){
  app.log.info({signal},'shutting down');
  clearInterval(backupTimer);
  const deadline=setTimeout(()=>process.exit(1),15_000);
+ // A connection on which nothing was ever asked is not idle for Node, and would hold up the stop until the deadline.
+ setTimeout(()=>app.server.closeAllConnections(),10_000).unref();
  try{
   job?.stop();
   await Promise.all([app.close(),job?.done.catch(()=>{})]);

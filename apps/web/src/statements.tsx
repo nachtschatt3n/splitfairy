@@ -4,6 +4,7 @@ import {Download,Printer} from 'lucide-react';
 import {balances} from '../../../packages/domain/src/accounting.js';
 import type {Currency,Trip} from '../../../packages/domain/src/model.js';
 import {Button,fmt} from './common.js';
+import {countFunction} from './counting.js';
 import {formatCurrency} from './currency.js';
 import {t as common} from './i18n/common.js';
 import {t} from './i18n/statements.js';
@@ -110,9 +111,9 @@ export function Statements({trip}:{trip:Trip}){
  return <section className="card narrow-card" aria-label={t.reports}>
   <div className="card-head"><h2>{t.reports}</h2></div>
   <div className="form-stack">
-   <Button kind="secondary" disabled={!statements.some(statement=>statement.rows.length)} onClick={()=>downloadCsv(trip,statements)}><Download size={17}/> {t.download}</Button>
+   <Button kind="secondary" disabled={!statements.some(statement=>statement.rows.length)} onClick={()=>{downloadCsv(trip,statements);countFunction('statementExported');}}><Download size={17}/> {t.download}</Button>
    <label>{t.family}<select value={selected.id} onChange={event=>setFamilyId(event.target.value)}>{statements.map(statement=><option key={statement.id} value={statement.id}>{statement.name}</option>)}</select></label>
-   <Button kind="secondary" onClick={()=>window.print()}><Printer size={17}/> {t.print}</Button>
+   <Button kind="secondary" onClick={()=>{window.print();countFunction('statementPrinted');}}><Printer size={17}/> {t.print}</Button>
   </div>
   <PrintableStatement trip={trip} statement={selected}/>
  </section>;

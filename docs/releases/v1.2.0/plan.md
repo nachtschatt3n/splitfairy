@@ -1,4 +1,4 @@
-# v1.2.0 candidate: feedback with a picture
+# v1.2.0: feedback with a picture
 
 Builds on v1.1.0. Asked for by the operator on 25 December 2026. The rules are in [decision 018](../../architecture/decisions/018-feedback-and-monitoring.md). Crash reports and screen sizes follow in v1.3.0.
 

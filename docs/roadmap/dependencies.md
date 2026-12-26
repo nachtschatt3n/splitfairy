@@ -32,11 +32,16 @@ No migration. The new fields on the receipt and the trip are optional. See [deci
 
 Two new tables, no migration. See [decision 018](../architecture/decisions/018-feedback-and-monitoring.md).
 
+## v1.3.0
+
+- **P03** uses the error classes and positions of P04. **P06** waits for nothing, and **P07** needs the question of P06. All are shown in the overview of P04.
+
+Four new tables, no migration.
+
 ## Later
 
 - B22 waits for the operator's approval of a rate service. Nothing else waits for B22.
 - J01 needs a Duo simulator or device and blocks J02–06.
-- P03 and P06 follow in v1.3.0. P03 uses the error classes and positions of P04.
 - R04 waits for the operator's decision about a Wise credential. Nothing in v0.23.0 waits for it.
 
 ## The v0.23.0 split

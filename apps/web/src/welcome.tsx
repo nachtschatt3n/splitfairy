@@ -1,4 +1,4 @@
-import {useEffect,useId,useState,type FormEvent} from 'react';
+import {useEffect,useId,useState,type FormEvent,type ReactNode} from 'react';
 import {AlertTriangle,ArrowRight,CloudUpload,Plus,X} from 'lucide-react';
 import type {Trip,User} from '../../../packages/domain/src/model.js';
 import {api,ApiError,photoUrl} from './api.js';
@@ -121,7 +121,7 @@ function TripCard({trip,label,unsent,urgent=false,onOpen}:{trip:TripSummary;labe
  </button>;
 }
 
-export function TripList({user,trips,unsent={},message,onDismiss,onOpen,onCreate,onLogout,canCreate=!!user?.admin}:{canCreate?:boolean;user:User|null|undefined;trips:TripSummary[];/** What is not sent yet, by trip. */unsent?:Record<string,Unsent>;message:string;onDismiss:()=>void;onOpen:(id:string)=>void;onCreate:()=>void;onLogout:()=>void}){
+export function TripList({children,user,trips,unsent={},message,onDismiss,onOpen,onCreate,onLogout,canCreate=!!user?.admin}:{/** Below the trips. */children?:ReactNode;canCreate?:boolean;user:User|null|undefined;trips:TripSummary[];/** What is not sent yet, by trip. */unsent?:Record<string,Unsent>;message:string;onDismiss:()=>void;onOpen:(id:string)=>void;onCreate:()=>void;onLogout:()=>void}){
  const now=today(),first=user?.name?.split(' ')[0];
  const withStatus=trips.map(trip=>({trip,...status(trip,now)}));
  const sorted=(group:string)=>withStatus.filter(x=>x.group===group).sort((a,b)=>group==='past'||group==='archived'?b.trip.start.localeCompare(a.trip.start):a.trip.start.localeCompare(b.trip.start));
@@ -132,6 +132,7 @@ export function TripList({user,trips,unsent={},message,onDismiss,onOpen,onCreate
     {canCreate&&<Button kind="secondary" onClick={onCreate}><Plus size={17}/> {t.create}</Button>}</div>
    {GROUPS.map(group=>{const items=sorted(group);return items.length?<div key={group} className="trip-group"><h2 className={group==='archived'?'archived-heading':undefined}>{t.groups[group]}</h2>
     <div className={`trip-grid${group==='archived'?' archived':''}`}>{items.map(x=><TripCard key={x.trip.id} trip={x.trip} label={x.label} unsent={unsent[x.trip.id]} urgent={x.group==='overdue'} onOpen={()=>onOpen(x.trip.id)}/>)}</div></div>:null;})}
+   {children}
   </>:<div className="landing">
    <span className="landing-mark"><LogoMark size={56}/></span>
    <div className="eyebrow">{t.landingEyebrow}</div>

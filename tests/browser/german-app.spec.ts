@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
-const day=(n:number)=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+/** In the time zone of the browser: in UTC it is still yesterday just after midnight. */
+const day=(n:number)=>{const at=new Date();at.setDate(at.getDate()+n);return new Intl.DateTimeFormat('en-CA').format(at);};
 const user={id:'u',name:'Clara',email:'clara@example.com',admin:true,language:'de'};
 const people=[{id:'p1',name:'Clara',familyId:'a',weight:1,email:user.email,version:1},{id:'p2',name:'Ben',familyId:'b',weight:.6,email:'ben@example.com',version:1}];
 const expense={id:'x',title:'Kaffee',total:1000,category:'food',date:day(-5),status:'posted',authorId:'u',version:1,payers:[{familyId:'a',amount:1000}],

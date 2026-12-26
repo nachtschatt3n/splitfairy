@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {ADMIN} from './env.js';
 import {ownServer} from './own-server.js';
 import {statement} from '../support/wise-statement.js';
-import {addFamily,addPerson,createTrip,invite,isPhone,iso,openExpenseForm,openSection,operatorCode,shot,signInAsAdmin,tripList,unique} from './helpers.js';
+import {addFamily,addPerson,createTrip,invite,isPhone,iso,openExpenseForm,openSection,operatorCode,shot,signInAsAdmin,tripList,unique,withAdminLock} from './helpers.js';
 
 // Answers are changed by page.route, which does not see what a service worker asks for.
 test.use({serviceWorkers:'block'});
@@ -180,7 +180,8 @@ for(const viewport of [{width:375,height:667},{width:1366,height:900}])test.desc
  test.use({locale:'de-DE',viewport});
  test('P04 Feedback, Dank und Übersicht',async({page},info)=>{
   test.setTimeout(90_000);
-  await expect(await page.request.post('/api/v1/auth/verify',{data:{email:'organizer@splitfairy.test',code:operatorCode('organizer@splitfairy.test'),name:'Ana'}})).toBeOK();
+  // A new code replaces that of another worker.
+  await withAdminLock(async()=>expect(await page.request.post('/api/v1/auth/verify',{data:{email:ADMIN,code:operatorCode(ADMIN),name:'Ana'}})).toBeOK());
   await page.goto('/trips');
   // By keyboard from the top bar to the number.
   await topButton(page,'Feedback senden').focus();await page.keyboard.press('Enter');await expect(form(page).getByRole('textbox',{name:'Was ist passiert? Was hast du erwartet?'})).toBeFocused();

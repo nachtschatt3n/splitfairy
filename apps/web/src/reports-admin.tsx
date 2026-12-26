@@ -1,10 +1,10 @@
-import {Fragment,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import {Fragment,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowLeft,Check,Copy,Inbox,Mail,RotateCcw} from 'lucide-react';
 import {TECHNICAL_FIELDS,type Report,type ReportList,type Technical,type TechnicalField} from '../../../packages/domain/src/reports.js';
 import {api,ApiError,reportPictureUrl} from './api.js';
 import {Button,Empty,dateTime,number} from './common.js';
-import {errorText} from './i18n/errors.js';
 import {t} from './i18n/feedback.js';
+import {Crashes,LoadFailed,refusal,Statistics,useList} from './monitoring-admin.js';
 import './feedback.css';
 
 const lines=(items:ReactNode[])=>items.length?<ul>{items.map((item,i)=><li key={i}>{item}</li>)}</ul>:t.none;
@@ -37,15 +37,9 @@ export function ReportsCard({onOpen}:{onOpen:()=>void}){
 
 /** What people sent, for the administrator. */
 export function Reports({onBack}:{onBack:()=>void}){
- const [list,setList]=useState<ReportList|null>(null),[error,setError]=useState<{reason:unknown}|null>(null),[status,setStatus]=useState<{say:()=>string}|null>(null);
- const heading=useRef<HTMLHeadingElement>(null),live=useRef(true);
- useEffect(()=>{live.current=true;window.scrollTo(0,0);heading.current?.focus({preventScroll:true});return()=>{live.current=false;};},[]);
- const load=useCallback(async()=>{
-  setError(null);
-  try{const next=await api.reports();if(!Array.isArray(next?.reports))throw new Error();if(live.current)setList(next);}
-  catch(reason){if(live.current)setError({reason});}
- },[]);
- useEffect(()=>{void load();},[load]);
+ const {list,setList,error,load}=useList<ReportList>(api.reports,next=>Array.isArray(next?.reports)),[status,setStatus]=useState<{say:()=>string}|null>(null);
+ const heading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{window.scrollTo(0,0);heading.current?.focus({preventScroll:true});},[]);
  /** Puts a changed report in its place, or takes a deleted one away. The focus goes to the heading, because its card is gone. */
  const change=(before:Report,after:Report|null,say:()=>string)=>{
   setList(now=>now&&{reports:now.reports.flatMap(r=>r.number!==before.number?[r]:after?[after]:[]),total:now.total-(after?0:1),open:now.open-(before.doneAt?0:1)+(after&&!after.doneAt?1:0)});
@@ -56,12 +50,14 @@ export function Reports({onBack}:{onBack:()=>void}){
  return <div className="account-page reports-page">
   <button type="button" className="text-button account-back" onClick={onBack}><ArrowLeft size={16} aria-hidden="true"/> {t.admin.back}</button>
   <div className="page-heading"><div><h1 ref={heading} tabIndex={-1}>{t.admin.title}</h1><p>{t.admin.lead}</p></div></div>
+  <section className="reports-part" aria-labelledby="reports-feedback"><h2 id="reports-feedback">{t.admin.feedback}</h2>
   <p className="helper" role="status">{status?.say()??(list?t.admin.open(list.open):error?'':t.admin.loading)}</p>
-  {error&&<section className="card"><p role="alert">{error.reason instanceof ApiError&&error.reason.status<500?errorText(error.reason,t.admin.couldNotLoad):t.admin.couldNotLoad}</p><Button kind="secondary" onClick={()=>void load()}>{t.admin.retry}</Button></section>}
+  {error&&<LoadFailed reason={error.reason} text={t.admin.couldNotLoad} onRetry={()=>void load()}/>}
   {list&&!open.length&&<section className="card"><Empty icon={<Inbox/>} heading={t.admin.empty} body={t.admin.emptyHint}/></section>}
   {cards(open)}
   {done.length>0&&<details className="advanced reports-done"><summary>{t.admin.doneOnes(list!.total-list!.open)}</summary>{cards(done)}</details>}
   {list&&list.total>list.reports.length&&<p className="helper">{t.admin.more(list.reports.length,list.total)}</p>}
+  </section><Crashes/><Statistics/>
  </div>;
 }
 
@@ -76,7 +72,7 @@ function ReportCard({report,onChange}:{report:Report;onChange:(before:Report,aft
   onChange(report,null,()=>t.admin.deleted(number));
  });};
  return <article className="card report-card" aria-labelledby={id}>
-  <div className="report-head"><h2 id={id}>{number}</h2><span className="check-tag">{t.admin.kinds[kind]}</span></div>
+  <div className="report-head"><h3 id={id}>{number}</h3><span className="check-tag">{t.admin.kinds[kind]}</span></div>
   <p className="report-sender">{sender?<><strong><bdi>{sender.name}</bdi></strong> <span>{sender.email}</span></>:t.admin.senderGone}</p>
   <p className="helper">{t.admin.facts(t.screens[technical.screen],technical.build??t.unknown,dateTime(report.createdAt))}</p>
   <p className="report-text" dir="auto">{report.text}</p>
@@ -89,6 +85,6 @@ function ReportCard({report,onChange}:{report:Report;onChange:(before:Report,aft
    <Button kind="delete" busy={busy} onClick={remove}>{t.admin.delete}</Button>
   </div>
   <p className="helper" role="status">{copy==='copied'?t.admin.copyHint:copy==='failed'?t.admin.copyFailed:''}</p>
-  {failed!==null&&<p className="form-error" role="alert">{failed instanceof ApiError&&failed.status<500?errorText(failed,t.admin.failed):t.admin.failed}</p>}
+  {failed!==null&&<p className="form-error" role="alert">{refusal(failed,t.admin.failed)}</p>}
  </article>;
 }

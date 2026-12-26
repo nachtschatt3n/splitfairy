@@ -129,6 +129,8 @@ export const ERRORS={
  FEEDBACK_LIMIT:'That was a lot of feedback in a short time. Try again in an hour.',
  /** The same for a report that never existed and for one of somebody else. */
  REPORT_NOT_FOUND:'Report not found',
+ CRASH_NOT_FOUND:'Crash not found',
+ STATISTICS_NOT_ALLOWED:'How the app is used is counted only after a yes',
  // Repayments and balances
  BALANCES_REVIEW:'Invalid balances. Review the ledger before settling.',
  BALANCES_BEFORE_ARCHIVE:'Invalid balances must be resolved before archiving',

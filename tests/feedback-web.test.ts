@@ -9,6 +9,7 @@ import {parseRoute,routePath} from '../apps/web/src/routes.js';
 import {issueText,TechnicalList} from '../apps/web/src/reports-admin.js';
 import {bothOf} from '../apps/web/src/i18n/messages.js';
 import {t} from '../apps/web/src/i18n/feedback.js';
+import {CRASH_FIELDS,CRASH_LIMITS,DAY_FIELDS,RATIOS,STATISTICS_LIMITS} from '../packages/domain/src/monitoring.js';
 import {ERROR_FIELDS,FEEDBACK_KINDS,feedbackSchema,readTechnical,REPORT_LIMITS,REPORTS_PATH,REQUEST_FIELDS,SCREENS,SENT_ALONG,type Report,type Technical} from '../packages/domain/src/reports.js';
 
 const MARK='Zebrafish Lagoon 1234.56 alice@example.invalid',ORIGIN='https://trips.example';
@@ -61,6 +62,12 @@ describe('the trace in the browser',()=>{
   const {drawing,noteCrash,showPage,technical}=await load();
   showPage('today');await later();drawing('plan');noteCrash(new RangeError(MARK));showPage('trips');await later();
   expect(technical()).toMatchObject({screen:'plan',screens:['today','plan','crash'],errors:[{class:'RangeError'}]});
+ });
+ it('names an open form that crashes, although the crash closes it first',async()=>{
+  const {enterScreen,noteCrash,showPage,technical}=await load();
+  showPage('trips');const closeBelow=enterScreen('add'),close=enterScreen('newExpense');await later();
+  closeBelow();close();noteCrash(new RangeError(MARK));await later();
+  expect(technical()).toMatchObject({screen:'newExpense',screens:['newExpense','crash'],errors:[{class:'RangeError'}]});
  });
  it('forgets everything when somebody else signs in, and keeps what was typed when a session ends',async()=>{
   const {feedbackDraft,keepDraft,noteError,showPage,technical,api:{bindAccount}}=await load();
@@ -142,6 +149,16 @@ describe('the privacy text',()=>{
  it('gives the numbers of the code',()=>{
   const {days,screens,requests,errors,positions}=REPORT_LIMITS;
   for(const part of [`after ${days} days`,`The last ${screens} of these names`,`The last ${requests} requests`,`The last ${errors} errors`,`up to ${positions} positions`])expect(text).toContain(part);
+ });
+ const part=(title:string)=>readFileSync('docs/security/privacy.md','utf8').split(`\n## ${title}\n`)[1].split('\n## ')[0];
+ const fieldsIn=(text:string)=>[...text.matchAll(/^\| `(\w+)` \| \S/gm)].map(([,name])=>name);
+ it('names exactly the fields of a crash and of a day of use, and the numbers of the code',()=>{
+  const crashes=part('Crash reports'),use=part('How the app is used');
+  expect(fieldsIn(crashes)).toEqual(CRASH_FIELDS);expect(fieldsIn(use)).toEqual(DAY_FIELDS);
+  for(const words of [`at most ${CRASH_LIMITS.perLoad} for each page load`,`Up to ${REPORT_LIMITS.positions} positions`,`at most ${CRASH_LIMITS.perWindow} reports in ${CRASH_LIMITS.windowMinutes} minutes`,`deleted ${CRASH_LIMITS.days} days after it last happened`])expect(crashes).toContain(words);
+  for(const words of [`rounded to ${STATISTICS_LIMITS.step} pixels`,`the nearest of ${RATIOS.length} usual values`,`at most ${STATISTICS_LIMITS.perDay}`,`at most ${STATISTICS_LIMITS.perEntry}`,`deleted after ${STATISTICS_LIMITS.days} days`])expect(use).toContain(words);
+  // What the device keeps, by the name in the code.
+  expect(use).toContain(`\`${/^const KEY='([\w-]+)';$/m.exec(readFileSync('apps/web/src/counting.ts','utf8'))![1]}\``);
  });
  it('says what the server stores',()=>{
   const db=new DatabaseSync(':memory:');new Store(db);

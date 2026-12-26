@@ -19,7 +19,7 @@ export function Loading({label}:{label:string}){
 export class ErrorBoundary extends Component<{children:ReactNode},{failed:boolean}>{
  state={failed:false};
  static getDerivedStateFromError(){return {failed:true};}
- componentDidCatch(error:unknown){console.error(error);reportCrash(error);noteCrash(error);}
+ componentDidCatch(error:unknown){console.error(error);noteCrash(error);reportCrash('screen',error);}
  render(){return this.state.failed?<div className="loading" role="alert"><span className="brand">split<span className="brand-light">fairy</span></span><span>{t.crashed}</span><div className="loading-help"><button className="btn btn-primary" onClick={()=>void repairAndReload()}>{t.reload}</button>{hasOwner()&&<button className="btn btn-secondary" onClick={()=>void openFeedback()}>{t.feedback.crash}</button>}<small>{t.unsyncedStay}</small></div></div>:this.props.children;}
 }
 

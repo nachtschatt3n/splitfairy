@@ -5,6 +5,7 @@ import {feedbackSchema,newReportNumber,readTechnical,REPORT_LIMITS,reportPatchSc
 import {feedbackEmail} from './mail.js';
 import {normalizeReportPicture} from './receipt-files.js';
 import type {uploadRoom} from './rooms.js';
+import type {ShippedApp} from './source-lines.js';
 import {AccessError,InputError,LimitError,type Store} from './store.js';
 
 // Feedback of people with an account (docs/architecture/decisions/018-feedback-and-monitoring.md). Only the administrator
@@ -62,7 +63,13 @@ export async function announceFeedback(store:Store,send:(to:string,subject:strin
  return numbers.length;
 }
 
-export function registerFeedback(app:FastifyInstance,{store,sessionUser,room,hasSpace}:{store:Store;/** Throws for anyone without a browser session. */sessionUser:(request:FastifyRequest)=>User;room:ReturnType<typeof uploadRoom>;hasSpace:(size:number)=>Promise<boolean>}){
+/** The code for Wise is in the main file of the app, so only the source tells that a place is in it (decision 014). */
+async function withoutWise(shipped:ShippedApp,technical:FeedbackInput['technical']):Promise<FeedbackInput['technical']>{
+ const lines=await shipped.lines(technical.errors.flatMap(error=>error.at));
+ return {...technical,errors:technical.errors.flatMap(error=>{const at=error.at.filter(position=>lines.get(position)!==null);return at.length||!error.at.length?[{...error,at}]:[];})};
+}
+
+export function registerFeedback(app:FastifyInstance,{store,sessionUser,room,hasSpace,shipped}:{store:Store;shipped:ShippedApp;/** Throws for anyone without a browser session. */sessionUser:(request:FastifyRequest)=>User;room:ReturnType<typeof uploadRoom>;hasSpace:(size:number)=>Promise<boolean>}){
  const administrator=(request:FastifyRequest)=>{if(!sessionUser(request).admin)throw new AccessError();};
  const numberIn=(request:FastifyRequest)=>(request.params as {id:string}).id;
  // The sender is known before the body is read.
@@ -70,6 +77,7 @@ export function registerFeedback(app:FastifyInstance,{store,sessionUser,room,has
  app.post('/api/v1/feedback',{bodyLimit:REPORT_LIMITS.body,onRequest:[known,room.enterLarge],config:{rateLimit:{max:TRIES_PER_HOUR,timeWindow:'1 hour',keyGenerator:request=>sessionUser(request).id}}},room.hold(async(request:FastifyRequest,reply:FastifyReply):Promise<FeedbackAnswer>=>{
   const {picture:sent,...report}=feedbackSchema.parse(request.body);request.body=undefined;
   admitted(store,sessionUser(request),report.submission);
+  report.technical=await withoutWise(shipped,report.technical);
   // Whatever is wrong with the picture, the report is taken.
   let picture:Buffer|null=null,result:PictureResult='none';
   if(sent){

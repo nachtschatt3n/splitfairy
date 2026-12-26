@@ -29,7 +29,7 @@ COPY --from=production /app/node_modules ./node_modules
 COPY --from=production /app/dist ./dist
 COPY --from=production --chown=1000:1000 /data /data
 USER 1000:1000
-RUN --mount=type=bind,source=scripts/container/check-runtime.cjs,target=/app/check-runtime.cjs ["node", "check-runtime.cjs"]
+RUN --mount=type=bind,source=scripts/container/check-runtime.cjs,target=/app/check-runtime.cjs --mount=type=bind,source=scripts/container/check-maps.cjs,target=/app/check-maps.cjs ["node", "check-runtime.cjs"]
 EXPOSE 3000
 VOLUME ["/data"]
 CMD ["node", "dist/server/apps/server/src/index.js"]
