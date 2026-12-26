@@ -19,10 +19,12 @@ function readOnly({entity}:Command,{role,trip}:TripView):string|null{
  return null;
 }
 
-/** A refused expense in words, with its amounts in the currency of the trip. */
+/** A refused expense in words. A record that cannot be read, such as one with a currency of a newer version, is shown as it is stored: it can still be discarded. */
 function wholeExpense(value:unknown,trip:Trip):string{
- const {entryCurrency,entryTotal,entryRate,...rest}=describeExpense(value??{},trip),paid=entryOf((value??{}) as ExpenseInput)?[entryTotal,entryRate]:[];
- return [...Object.values(rest),...paid].filter(([,text])=>text).map(([label,text])=>`${label}: ${text.includes('\n')?'\n':''}${text}`).join('\n');
+ try{
+  const {entryCurrency,entryTotal,entryRate,...rest}=describeExpense(value??{},trip),paid=entryOf((value??{}) as ExpenseInput)?[entryTotal,entryRate]:[];
+  return [...Object.values(rest),...paid].filter(([,text])=>text).map(([label,text])=>`${label}: ${text.includes('\n')?'\n':''}${text}`).join('\n');
+ }catch{return JSON.stringify(value,null,2);}
 }
 
 /** A queued change the server refused. `server` is the last copy the server sent; `shown` also has local edits. */
@@ -37,7 +39,7 @@ export function RefusedChange({entry,server,shown,refresh}:{entry:Pending;server
  return <div className="conflict">
   <strong>{conflict?t.clashed(command.entity):t.refused(command.entity)}</strong><span>{errorText(entry)}</span>
   {locked?<p>{locked}</p>:posted?<ReviewExpense command={command} trip={server.trip} refresh={settled}/>:conflict&&<ReviewItem entry={entry} trip={server.trip} refresh={settled}/>}
-  <details><summary>{t.reviewMine}</summary><pre>{command.entity==='expense'?wholeExpense(command.value,shown)
+  <details><summary>{t.reviewMine}</summary><pre data-private="">{command.entity==='expense'?wholeExpense(command.value,shown)
    :command.action==='delete'?t.removeThis(command.entity)
    :describeItem(command.entity,command.value,shown).filter(([,text])=>text).map(([label,text])=>`${label}: ${text}`).join('\n')}</pre></details>
   {/* The item is past the version this change expects, or gone, so sending it again unchanged would only be refused again. */}
@@ -166,8 +168,8 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
    // The split also stores the version of its plan. Nothing people can read about it, or pay, has changed then.
    if(field==='lines'&&before===after)return null;
    return <details key={field}><summary>{t.changed[field]}</summary>
-    <p>{t.onServerNow}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{before}</pre>
-    <p>{t.proposed}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{after}</pre></details>;
+    <p>{t.onServerNow}</p><pre data-private="" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{before}</pre>
+    <p>{t.proposed}</p><pre data-private="" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{after}</pre></details>;
   })}
   {(reason||error)&&<p role="alert">{reason||error}</p>}
   <button type="button" className="text-button" disabled={!!reason||!next.title} onClick={resubmit}>{t.submit}</button>

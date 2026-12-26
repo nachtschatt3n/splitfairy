@@ -1154,6 +1154,8 @@ test('a refused expense is described in English words on a small phone',async({p
  for(const line of ['Title: Harbour taxi','Total: €46.00','Paid by: Cedar €46.00','Amount paid: $50.00','Exchange rate: 0.92','Status: Posted'])expect(words).toContain(line);
  await parked.locator('details').evaluateAll(all=>all.forEach(details=>{(details as HTMLDetailsElement).open=true;}));
  await expect(parked).toContainText('Boat trip');
+ // A picture for feedback covers all of it, also words that the app itself uses.
+ await expect(parked.locator('pre').first()).toBeVisible();await expect(parked.locator('pre:not([data-private])')).toHaveCount(0);
  expect(await parked.innerText()).not.toMatch(/[{}"]|familyId|4600/);
  expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p,pre')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
 });

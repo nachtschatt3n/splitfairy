@@ -26,7 +26,7 @@ export const LOCAL_ERRORS={
  ANSWER_NOT_TAKEN:'The server cannot take this answer right now. Please try again later.',
  /** For a failed request only the German text is shown: English keeps the browser's own words (see `unreachable`). */
  UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
- /** Only the German text is shown, as above (see `notKept`). */
+ /** In both languages (see `notKept`). */
  DEVICE_FULL:'This device has no room left. Your change was not kept.',
 } as const;
 export type LocalErrorCode=keyof typeof LOCAL_ERRORS;
