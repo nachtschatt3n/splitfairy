@@ -23,4 +23,14 @@ The crash reports were reviewed first, together with an earlier question about t
 | Low | A finished day was lost when the server refused it for the moment. | It waits when the answer says that nothing was taken. |
 | Low | After a rollback the counts stay on the device. | Open, see the [follow-ups](improvements.md). |
 
+## The name of the page in a report
+
+CI found that a crash in the first moment of a page had no page in its report. The first fix was reviewed at pre-squash commit `3b932ec`: **changes required**. The correction was **approved** at pre-squash commit `ca6104d`. After that only documents changed.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| Medium | With the first fix, a crash in an open form named the page below it. | It names the form. A unit test and a browser test fail without the correction. |
+| Low | These records did not mention the change. | Added. |
+| Low | If a form closes and the page below fails in the same step, the report names the form. | Accepted. It is rare, and the form is what the person was using. |
+
 Not covered by the reviews: the image build with its check for source maps, a real iPhone, and Firefox outside CI.

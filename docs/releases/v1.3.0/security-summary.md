@@ -26,6 +26,8 @@ The crash reports were reviewed first, together with an earlier question about t
 | Low | The setting showed the answers before the explanation. | The explanation comes first. |
 | Low | Some German and English sentences read badly. | The English ones are corrected. The German question stays as the operator approved it. |
 
+The later change to the name of the page in a report was reviewed too, at pre-squash commit `ca6104d`, without a finding about security or privacy.
+
 ## Confirmed
 
 - **The open route.** The body, the memory, the rows and the cost of the lookup are limited. Forged addresses, line breaks and file names did not get through.

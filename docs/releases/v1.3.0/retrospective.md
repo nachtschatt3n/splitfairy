@@ -9,3 +9,4 @@ Written before the release, on 25 December 2026. The rollout is added with the n
 - **Stop only processes you started.** Two reviewers ended test servers of others, because they searched for a name instead of a process number.
 - **A run across midnight finds tests that mix time zones.** One browser test took the date in UTC and failed in the first hour of the day. One comparison of two pages failed once because midnight came between them. It passed on the next run and was not changed.
 - **A test that fails now and then can be right.** CI found a crash reported with the page "other". A button pressed in the first moment came before the page had its name. Slowing the test down did not show it. Pressing the button as soon as it exists did, every time.
+- **A small fix late at night needs its review too.** The fix for that crash broke the name of an open form, all tests passed, and only the review noticed.

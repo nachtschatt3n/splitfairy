@@ -30,4 +30,4 @@ The plan does not say the following. The coordinator confirmed it, and the revie
 - Several photos or files added at once are one use. Separate receipts count one each.
 - A start is not timed if somebody had to sign in first or the app was in the background.
 - The question is not shown offline, nor to somebody without a trip. The account page always has it.
-- A page and a form have their name for a report as soon as they are shown, not a moment later. CI found that gap after the reviews.
+- A page and a form have their name for a report as soon as they are shown, not a moment later. CI found that gap after the reviews. A crash in an open form names the form.
