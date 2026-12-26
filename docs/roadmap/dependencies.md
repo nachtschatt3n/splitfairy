@@ -38,11 +38,14 @@ Two new tables, no migration. See [decision 018](../architecture/decisions/018-f
 
 Four new tables, no migration.
 
+## v1.4.0
+
+**B22** waits for nothing. It adds a route and no table.
+
 ## Later
 
-- B22 waits for the operator's approval of a rate service. Nothing else waits for B22.
 - J01 needs a Duo simulator or device and blocks J02–06.
-- R04 waits for the operator's decision about a Wise credential. Nothing in v0.23.0 waits for it.
+- R04 waits for a look at a personal German Wise account: can it create a read-only key? Nothing in v0.23.0 waits for it.
 
 ## The v0.23.0 split
 
@@ -53,6 +56,6 @@ Released, see the [release plan](../releases/v0.23.0/plan.md).
 | N bank links | The per-user link table, its routes and its clean-up | Nothing |
 | Q reconciliation | The screen where transactions are matched | The shape of a link from N |
 | R01–03 Wise statement | Reading a statement file in the browser | Nothing |
-| R04 Wise connection | Fetching, and whether a credential is stored at all | The operator's decision |
+| R04 Wise connection | Fetching with a key of each person | Whether Wise offers a read-only key |
 
 A link holds no secret, so N and Q do not depend on the credential decision (R04). Only N adds server routes. Q adds one line to the Settle tab and does not touch the router. See [decision 014](../architecture/decisions/014-bank-links.md).

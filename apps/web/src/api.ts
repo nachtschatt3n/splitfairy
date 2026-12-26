@@ -1,4 +1,4 @@
-import type {Command,Expense,Currency,Member,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
+import type {Command,Expense,Currency,Member,PaidCurrency,Photo,StayFile,Trip,TripView,User} from '../../../packages/domain/src/model.js';
 import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import {LOCAL_ERRORS,LocalError,unreachable} from './i18n/errors.js';
@@ -66,6 +66,7 @@ export const api={
  removeMember:(id:string,email:string)=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'DELETE'}),
  setRole:(id:string,email:string,role:'organizer'|'member'|'viewer')=>request<{members:Member[]}>(`/trips/${id}/members/${encodeURIComponent(email)}`,{method:'PUT',body:JSON.stringify({role})}),
  receiptAction:(id:string,receiptId:string,action:'retry'|'manual'|'dismiss')=>request<TripView>(`/trips/${id}/receipts/${receiptId}/${action}`,{method:'POST',body:'{}'}),
+ rate:(from:PaidCurrency,to:PaidCurrency)=>request<{from:PaidCurrency;to:PaidCurrency;rate:number;at:string}>(`/rates?from=${from}&to=${to}`,{},10_000),
  places:(q:string)=>request<{name:string;address:string}[]>(`/places?q=${encodeURIComponent(q)}`,{},10_000),
  tokens:()=>request<AccessToken[]>('/me/tokens'),
  createToken:(name:string)=>request<AccessToken&{token:string}>('/me/tokens',{method:'POST',body:JSON.stringify({name})}),

@@ -76,7 +76,7 @@ docker run -d --name splitfairy -p 3000:3000 -v splitfairy-data:/data \
   -e SMTP_HOST=smtp.example.com -e SMTP_PORT=587 -e SMTP_SECURE=false \
   -e SMTP_USER=you@example.com -e SMTP_PASSWORD=... -e SMTP_FROM="Splitfairy <you@example.com>" \
   -e OLLAMA_URL=http://your-ollama:11434 -e OLLAMA_MODEL=gemma4:26b-mlx \
-  ghcr.io/nachtschatt3n/splitfairy:v1.3.1
+  ghcr.io/nachtschatt3n/splitfairy:v1.4.0
 ```
 
 Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and creates a trip. Invite people from **People & settings**.
@@ -91,6 +91,7 @@ Put it behind HTTPS. The administrator (`ADMIN_EMAIL`) signs in first and create
 | `TRUSTED_PROXIES` | Comma-separated trusted ingress IPs or CIDRs. Defaults to direct connections only. |
 | `REMINDER_TZ` | Time zone for sending settle-up reminders in the daytime (default `Europe/Berlin`). |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | Vision model for receipt extraction. Receipt photos are sent to this URL, and to where it redirects. Without it no receipt is read: enter them by hand beside the image, as when the model fails. |
+| `RATES_URL` | Where the server asks for an exchange rate, when somebody presses the button for it (default: Wise, without a key). Empty turns it off. |
 | `DATA_DIR` | Where SQLite, receipt pages, photos and stay documents live (`/data` in the image). |
 | `BACKUP_DIR` | Destination for completed snapshots (defaults to `DATA_DIR/backups`). |
 | `LOG_LEVEL` | `info` by default. Logs are JSON on stdout. |
@@ -128,7 +129,7 @@ The browser tests cover the whole journey: email sign-in, planning, shopping, pa
 
 ## Privacy and scope
 
-Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Restaurant searches go to OpenStreetMap, or to the service set in `PLACES_URL`. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the kind of error, the place in the code, the screen, the version, and the family of browser and device, but not who you are and nothing about your trip. How you use the app is counted only if you say yes: pages, functions, start time, language and the kind of device, browser and screen. It is stored [without your name](docs/security/privacy.md#how-the-app-is-used). Feedback is sent only when somebody presses Send. It stays on your server and carries the sender's account, technical details and, unless switched off, a [picture without names or amounts](docs/security/privacy.md#feedback). Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
+Trip access requires active membership. Receipt photos are stored on your server and sent to the configured Ollama service for extraction. Restaurant searches go to OpenStreetMap, or to the service set in `PLACES_URL`. For an exchange rate, Wise gets the two currencies and nothing else about you. Confirmed sign-out clears the current account's saved data and warns about unsynced work. If the app crashes, it tells your server the kind of error, the place in the code, the screen, the version, and the family of browser and device, but not who you are and nothing about your trip. How you use the app is counted only if you say yes: pages, functions, start time, language and the kind of device, browser and screen. It is stored [without your name](docs/security/privacy.md#how-the-app-is-used). Feedback is sent only when somebody presses Send. It stays on your server and carries the sender's account, technical details and, unless switched off, a [picture without names or amounts](docs/security/privacy.md#feedback). Splitfairy is in English and German and settles in the trip’s currency. Families make the bank transfers themselves.
 
 ## License
 

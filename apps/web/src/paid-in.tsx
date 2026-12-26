@@ -4,6 +4,7 @@ import {exampleRate,formatCurrency} from './currency.js';
 import {number} from './format.js';
 import {foreignClosed} from './i18n/errors.js';
 import {t} from './i18n/expenses.js';
+import {RateOffer} from './rate-offer.js';
 
 /** A rate as text for its field, empty when there is none. */
 export const rateField=(rate:number|null|undefined)=>rate===null||rate===undefined?'':number(rate);
@@ -38,6 +39,7 @@ export function PaidIn({value,typed}:{value:ReturnType<typeof usePaidIn>;typed:n
   {choices.length>1&&<label>{t.paidIn}<select value={currency} onChange={e=>value.choose(e.target.value as PaidCurrency)}>{choices.map(c=><option key={c} value={c}>{c===own?t.tripCurrency(c):c}</option>)}</select></label>}
   {closed&&<p className="form-error" role="alert">{foreignClosed(currency)}</p>}
   {foreign&&!closed&&<><label>{t.oneIsWorth(currency,own)}<input inputMode="decimal" value={rateText} onChange={e=>value.setRate(e.target.value)} placeholder={rateExample(trip,currency)} required/></label>
-   <p className="helper">{rateOk?(Number.isSafeInteger(total)&&typed?t.countsAs(formatCurrency(total,own),number(rate),own):t.convertedOnce(own)):t.enterRateExample(own,currency,rateExample(trip,currency))}</p></>}
+   <p className="helper">{rateOk?(Number.isSafeInteger(total)&&typed?t.countsAs(formatCurrency(total,own),number(rate),own):t.convertedOnce(own)):t.enterRateExample(own,currency,rateExample(trip,currency))}</p>
+   <RateOffer key={currency} foreign={currency} own={own} onUse={found=>value.setRate(rateField(found))}/></>}
  </>;
 }

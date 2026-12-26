@@ -793,6 +793,7 @@ input[type=date]{min-width:150px}
 @media(max-width:740px){:lang(de) .transfer-row{flex-wrap:wrap;row-gap:0}:lang(de) .transfer-row .row-action{flex-basis:100%;justify-content:flex-end}}
 
 /* Rates per currency in the trip settings; the example is what shows a rate typed the wrong way round. */
+.rate-offer{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}.rate-offer .helper{margin:0}.rate-offer .helper:empty{display:none}.rate-offer .text-button{white-space:normal;text-align:left}
 .rate-form{gap:10px}.rate-form .rate-example{font-size:14px;font-weight:800;color:var(--ink)}.rate-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px}.rate-actions .text-button{white-space:normal;text-align:left;flex:0 1 auto}
 .settings-block>.text-button{margin-top:10px}
 /* The one question a receipt with an unclear currency starts with. */

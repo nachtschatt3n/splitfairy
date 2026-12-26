@@ -1,4 +1,4 @@
-# v1.3.1 candidate: two English texts and a library
+# v1.3.1: two English texts and a library
 
 Builds on v1.3.0. Gates are in the [acceptance](acceptance.md).
 

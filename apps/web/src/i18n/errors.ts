@@ -88,6 +88,8 @@ const DE:German<typeof ERRORS>={
  ITEM_NOT_FOUND:'Diesen Eintrag gibt es nicht mehr.',
  ADDRESS_LOOKUP_OFF:'Die Adresssuche ist nicht verfügbar.',
  ADDRESS_LOOKUP_FAILED:'Die Adresssuche hat nicht geklappt. Tipp die Adresse stattdessen ein.',
+ RATE_LOOKUP_OFF:'Dieses Splitfairy holt keine Wechselkurse.',
+ RATE_LOOKUP_FAILED:'Von Wise kam kein Kurs. Versuch es später noch einmal oder tipp den Kurs ein.',
  TRIP_ARCHIVED:'Die Reise ist archiviert.',
  TRIP_CURRENCY_UNSUPPORTED:'Diese Reisewährung wird nicht unterstützt.',
  CURRENCY_UNSUPPORTED:'Diese Währung wird nicht unterstützt.',

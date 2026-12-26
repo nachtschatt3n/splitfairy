@@ -8,7 +8,7 @@ Number 014 is the [bank links](014-bank-links.md).
 
 - A trip has one ledger currency, **EUR or USD**, fixed at creation. Totals, payers, splits, balances and repayments are integer cents of it.
 - A foreign amount is converted once, when it is saved, with the existing `convertCents`, `convertParts` and `convertAmounts`.
-- A later rate change touches no saved expense. No outside service is asked for a rate.
+- A later rate change touches no saved expense. No outside service was asked for a rate. Since v1.4.0 the app can [offer one from Wise](019-exchange-rate-from-wise.md) beside the typed one.
 - No rate for a currency means no new amount in that currency. Nothing is ever taken as 1:1.
 - No stored trip is migrated.
 
