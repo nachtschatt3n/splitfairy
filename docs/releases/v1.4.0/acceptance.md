@@ -10,7 +10,7 @@
 | The real service answers as expected | Tried by hand on 26 December 2026 for all ten currencies against EUR |
 | The operator reads the German texts | Open |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
-| Independent code and security reviews approve the shipped tree | Open |
+| Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.4.0 in the install command | Met |
 | The tested image is the one that runs, and gets a rate from Wise | Open |
 

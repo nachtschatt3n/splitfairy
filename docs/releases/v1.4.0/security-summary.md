@@ -1,3 +1,3 @@
 # Security review
 
-The first independent review found no security fault in the request to Wise, the route or what is logged. The review of the fixes is open.
+**Approved** at pre-squash commits `8a40258` and `30695c5`, without findings. Covered: sign-in and limits of the route, the request to Wise with its fixed address, size, time and redirects, what is logged and answered, and the feedback picture.
