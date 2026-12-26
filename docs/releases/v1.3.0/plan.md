@@ -1,4 +1,4 @@
-# v1.3.0 candidate: crash reports and how the app is used
+# v1.3.0: crash reports and how the app is used
 
 Builds on v1.2.0. Asked for by the operator on 25 December 2026. The rules are in [decision 018](../../architecture/decisions/018-feedback-and-monitoring.md), the record in the [acceptance](acceptance.md).
 

@@ -1,4 +1,4 @@
-# Open acceptance criteria
+# Acceptance criteria
 
 The criteria are in the [plan](plan.md#acceptance-criteria), and this page records their status. "Passed locally" is a run on the uncommitted release branch on 25 and 26 December 2026, not CI. Browser tests ran on iPhone (WebKit and Chromium) and desktop (Chromium).
 
@@ -14,11 +14,11 @@ The criteria are in the [plan](plan.md#acceptance-criteria), and this page recor
 | The question names every kind of information ([decision 018](../../architecture/decisions/018-feedback-and-monitoring.md)) | Met. Whether the app is installed was not named and is no longer counted |
 | The fields of the code and the privacy text are the same. The tests of the old promise change only where the plan says so | Passed locally. `tests/feedback-web.test.ts`, "the privacy text". The changed tests are listed [below](#tests-of-the-old-promise) |
 | v1.2.0 runs on the new database | Passed locally with the tag `v1.2.0`, `tests/crashes-server.test.ts` |
-| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open. Locally `npm run check` passed with 1,621 tests and 2 skipped, and so did the mocked browser tests (421) and eight files of the full flows on three projects (230 passed, 7 skipped). The other flows and projects, Firefox among them, were not run locally |
+| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Met on `f2d416a0`. A first run found a crash report without the name of its page, see the [code review](review-summary.md) |
 | Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The operator reads the German texts | They approved the question and the name of the setting on 25 December 2026. They saw pictures of the setting and the overview with an earlier question and asked to change only the question. The lines about functions, devices and start times came later |
 | The README names v1.3.0 in the install command | Met |
-| The tested image is the one that runs | Open. The digest in [metrics](metrics.json), compared after the rollout |
+| The tested image is the one that runs | Met. The digest in [metrics](metrics.json) was compared after the rollout on 26 December 2026 |
 
 ## Tests of the old promise
 

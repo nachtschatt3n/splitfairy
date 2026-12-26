@@ -26,7 +26,7 @@ export const LOCAL_ERRORS={
  ANSWER_NOT_TAKEN:'The server cannot take this answer right now. Please try again later.',
  /** For a failed request only the German text is shown: English keeps the browser's own words (see `unreachable`). */
  UNREACHABLE:'Splitfairy cannot be reached. Check your connection and try again.',
- /** Only the German text is shown, as above (see `notKept`). */
+ /** In both languages (see `notKept`). */
  DEVICE_FULL:'This device has no room left. Your change was not kept.',
 } as const;
 export type LocalErrorCode=keyof typeof LOCAL_ERRORS;
@@ -255,14 +255,15 @@ const agrees=({code,params}:Coded,text:string|undefined)=>{
 const technical=(error:unknown):error is Error=>error instanceof TypeError||error instanceof Error&&['AbortError','TimeoutError','QuotaExceededError'].includes(error.name);
 /**
  * What to tell someone about an error: a caught one, one stored with a queued change, or its bare text.
- * English is exactly the error's own text, or `fallback` for something that is not an error. German goes
+ * English is exactly the error's own text, or `fallback` for something that is not an error. Only a full device,
+ * which browsers put in their own words, gets a text of ours. German goes
  * by code; a text nobody translated is shown as it is rather than hidden, except a technical fault.
  * v0.20.0 replaces only the text of a stored refusal and leaves the code, so where the two disagree the text counts.
  */
 export function errorText(error:unknown,fallback=''):string{
  const from:Coded=typeof error==='string'?{message:error}:error&&typeof error==='object'?error as Coded:{};
  const text=(error instanceof Error||typeof error==='string'?from.message:from.error)||undefined;
- if(getLanguage()==='en')return text??fallback;
+ if(getLanguage()==='en')return from.code==='DEVICE_FULL'?LOCAL_ERRORS.DEVICE_FULL:text??fallback;
  const known=(error instanceof Error||agrees(from,text)?german(from.code,from.params):undefined)??german(codeOfText(text),undefined);
  if(known)return known;
  if(technical(error))return fallback||error.message;

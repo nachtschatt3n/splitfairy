@@ -1103,18 +1103,18 @@ test('a full device says that a change was not kept, instead of blaming the conn
  await expect(toast).toHaveText(full);await expect(text).toHaveValue('Milch');
  expect(await toast.evaluate(e=>e.getBoundingClientRect().right<=375&&e.scrollWidth<=e.clientWidth+1)).toBe(true);
  expect(await outbox()).toMatchObject([{id:waiting,state:'conflict'}]);expect(state.sent).toHaveLength(1);
- // Other ways onto the device: a receipt photo, the reviewed version of a refused change, and switching on offline access. English keeps the browser's words.
+ // Other ways onto the device: a receipt photo, the reviewed version of a refused change, and switching on offline access. Both languages say it in our words.
  const others=await page.evaluate(async({id,waiting})=>{
   const base='/apps/web/src/',at=(file:string)=>import(base+file),offline=await at('offline.ts'),{errorText}=await at('i18n/errors.ts'),{setLanguage}=await at('language.ts');
-  const [entry]=await offline.pendingFor(id),view=await offline.cachedTrip(id),texts:{german:string;english:string;original:string}[]=[];
+  const [entry]=await offline.pendingFor(id),view=await offline.cachedTrip(id),texts:{german:string;english:string}[]=[];
   for(const work of [()=>offline.queuePhoto(id,new File(['x'.repeat(5000)],'a.jpg')),()=>offline.replaceRefused(waiting,{...entry.command,expectedVersion:2}),()=>offline.saveTrip(view,true)]){
    const error=await work().then(()=>new Error('kept'),(e:unknown)=>e),german=errorText(error,'x');
-   setLanguage('en');texts.push({german,english:errorText(error,'x'),original:error.message});setLanguage('de');
+   setLanguage('en');texts.push({german,english:errorText(error,'x')});setLanguage('de');
   }
   return texts;
  },{id:world.id,waiting});
  expect(others.map(o=>o.german)).toEqual([full,full,full]);
- for(const {english,original} of others){expect(english).toBe(original);expect(english).toContain('QuotaExceededError');}
+ expect(others.map(o=>o.english)).toEqual(Array(3).fill('This device has no room left. Your change was not kept.'));
  // With room again, the same change goes through.
  await devices.send('Storage.overrideQuotaForOrigin',{origin});
  await text.press('Enter');await expect.poll(()=>world.get().shopping.map(s=>s.text)).toEqual(['Whole milk','Milch']);
@@ -1136,6 +1136,26 @@ test('a refused expense is described in German words on a small phone',async({pa
  await parked.getByText('Ausgabe vergleichen und neu senden').click();
  for(const field of ['Notizen geändert','Zahler geändert','Positionen geändert','Bezahlter Betrag geändert'])await parked.getByText(field).click();
  await expect(parked).toContainText('Taxi 92,00 € · für Bootsfahrt · Alex 46,00 €, Jordan 46,00 €');
+ expect(await parked.innerText()).not.toMatch(/[{}"]|familyId|4600/);
+ expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p,pre')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
+});
+
+test('a refused expense is described in English words on a small phone',async({page,world})=>{
+ const {other,parked,get}=world;
+ other('trip',{foreignRate:.92},get().version);
+ other('event',{id:'trip',title:'Boat trip',date:'2026-05-02',kind:'activity',participants:[{id:'alex',weight:1},{id:'jordan',weight:1}]});
+ other('expense',ride({version:0}));
+ await world.offline();await page.setViewportSize({width:375,height:812});
+ await world.queue('expense',ride({title:'Harbour taxi',total:4600,entryTotal:5000,payers:[{familyId:'cedar',amount:4600}],lines:[{id:'l',label:'Taxi',amount:4600,splits:[{amount:4600,eventId:null,mode:'exact',weights:[],fixed:[],personFixed:[{personId:'alex',amount:1600},{personId:'jordan',amount:3000}]}]}]}),1);
+ other('expense',ride({notes:'Night fare'}),1);
+ await world.online();await expect(parked).toContainText('Your expense change clashed with a newer edit');
+ await parked.getByText('Review my change').click();
+ const words=(await parked.locator('details',{hasText:'Review my change'}).locator('pre').innerText()).split('\n');
+ for(const line of ['Title: Harbour taxi','Total: €46.00','Paid by: Cedar €46.00','Amount paid: $50.00','Exchange rate: 0.92','Status: Posted'])expect(words).toContain(line);
+ await parked.locator('details').evaluateAll(all=>all.forEach(details=>{(details as HTMLDetailsElement).open=true;}));
+ await expect(parked).toContainText('Boat trip');
+ // A picture for feedback covers all of it, also words that the app itself uses.
+ await expect(parked.locator('pre').first()).toBeVisible();await expect(parked.locator('pre:not([data-private])')).toHaveCount(0);
  expect(await parked.innerText()).not.toMatch(/[{}"]|familyId|4600/);
  expect(await parked.evaluateAll(cards=>cards.flatMap(card=>[card,...card.querySelectorAll('button,summary,p,pre')]).filter(e=>e.getBoundingClientRect().right>375||e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).display!=='inline').map(e=>e.textContent))).toEqual([]);
 });

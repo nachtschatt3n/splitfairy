@@ -115,7 +115,16 @@ describe('comparing refused changes in German',()=>{
   expect(html).not.toMatch(/entryTotal|&quot;|4000|posted/);
   // A record an older version stored may lack fields.
   expect(refused('expense',{id:'x',title:'Alt'},'save','rejected')).toContain('Titel: Alt');
-  setLanguage('en');expect(refused('expense',{id:'x',total:4000},'save','rejected')).toContain('&quot;total&quot;: 4000');
+  // Somebody left the trip: the shares cannot be worked out, but the amounts that were typed stay visible.
+  const left=expense([split({mode:'exact',personFixed:[{personId:'m',amount:300},{personId:'weg',amount:700}]}),split({mode:'families',fixed:[{familyId:'weg',amount:1000}]})]);
+  expect(refused('expense',left,'save','rejected')).toMatch(/Lässt sich nicht berechnen \(Mika 3,00 €, Nicht mehr auf dieser Reise 7,00 €\)[^]*· Nicht mehr auf dieser Reise 10,00 €/);
+  // English says the same, and shows no stored record either.
+  setLanguage('en');const english=refused('expense',queued,'save','rejected');
+  for(const text of ['Total: €40.00','Paid by: \nUlme €15.00','Status: Posted'])expect(english).toContain(text);
+  expect(english).not.toMatch(/entryTotal|&quot;|4000|posted/);
+  expect(refused('expense',left,'save','rejected')).toContain('Cannot be worked out (Mika €3.00, No longer on this trip €7.00)');
+  // A record this version cannot read is shown as stored, and can be discarded.
+  for(const broken of [{entryCurrency:'JPY',entryTotal:5,entryRate:1},{title:5},{lines:[{label:'x',amount:5}]},{lines:[null]}])expect(refused('expense',{...queued,...broken},'save','rejected')).toMatch(/Your expense change was not accepted.*Discard my local change/s);
  });
  it('adds up the parts of one share, per person and per family',()=>{
   const items=(...splits:any[])=>plain(describeExpense({...expense([split({})]),lines:[{id:'l',label:'Taxi',amount:1000,splits}]},trip).lines[1]).split(' · ').at(-1);

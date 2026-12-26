@@ -1,6 +1,6 @@
 # Progress
 
-Planned on 25 December 2026. The base is the released v1.2.0, commit `669510a`.
+Planned on 25 December 2026 and released on 26 December, see [metrics](metrics.json). The base was v1.2.0, commit `669510a`.
 
 | Part | Scope | Status |
 |---|---|---|
@@ -10,7 +10,7 @@ Planned on 25 December 2026. The base is the released v1.2.0, commit `669510a`.
 | Overview | Both in the overview of the administrator | Built and [reviewed](review-summary.md) |
 | Records | The texts that [decision 018](../../architecture/decisions/018-feedback-and-monitoring.md) names under "Consequences", and a test that compares the privacy text with the fields | Written and compared with the code in the reviews |
 | Feedback | The server drops positions in the code for Wise from feedback too. Until now only files named `wise-*` were left out, but that code is in the main file. Found while building P03 | Built and [reviewed](review-summary.md) |
-| CI, release | CI, the image build with its check for source maps, and the rollout | Open |
+| CI, release | CI, the image build with its check for source maps, and the rollout | Released. After the rollout the log had no warning, no error and no crash |
 
 ## Decided while building
 

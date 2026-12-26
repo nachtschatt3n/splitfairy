@@ -36,6 +36,11 @@ function shareTexts(rows:Expense['allocations'],trip:Trip,amount:(cents:number)=
  }
  return [...sums.values()].map(({of,cents})=>`${of} ${amount(cents)}`);
 }
+/** For shares that cannot be worked out, for example because somebody left the trip: the amounts that were typed, whoever they are for. */
+function typedShares(splits:Partial<Expense['lines'][number]['splits'][number]>[],trip:Trip,amount:(cents:number)=>string){
+ const typed=splits.flatMap(s=>[...(s.personFixed??[]),...(s.fixed??[]).map(f=>({...f,personId:null}))]) as Expense['allocations'];
+ return typed.length?`${t.unknownShares} (${shareTexts(typed,trip,amount).join(', ')})`:t.unknownShares;
+}
 /** Who carries what of a booking cost. An unchanged split keeps the recorded shares, as on the server. */
 function costShares(cost:any,trip:Trip):Expense['allocations']{
  if(cost.allocations)return cost.allocations;
@@ -46,9 +51,9 @@ function costRows(stay:any,trip:Trip):Row[]{
  const sent=stay.bookingExpense?(stay.bookingExpense.status==='posted'?stay.bookingExpense:undefined):linkedCost(stay,trip);
  if(!sent)return [[t.booking.cost,t.nothing]];
  const cost:any=withPaidKept(sent,trip.expenses.find(e=>e.id===sent.id)),paid=entryOf(cost);
- let shares:string;
- try{shares=lines(shareTexts(costShares(cost,trip),trip,cents=>formatCurrency(cents,trip.currency)));}
- catch{shares=t.unknownShares;}
+ const inTrip=(cents:number)=>formatCurrency(cents,trip.currency);let shares:string;
+ try{shares=lines(shareTexts(costShares(cost,trip),trip,inTrip));}
+ catch{shares=typedShares((cost.lines??[]).flatMap((l:any)=>l.splits??[]),trip,inTrip);}
  return [
   [t.booking.cost,paid?t.convertedFrom(formatCurrency(cost.total,trip.currency),formatCurrency(paid.total,paid.currency),number(paid.rate)):formatCurrency(cost.total,trip.currency)],
   [t.booking.paidBy,lines(cost.payers.map((p:any)=>`${name(trip.families,p.familyId)} ${formatCurrency(p.amount,trip.currency)}`))],
@@ -80,11 +85,11 @@ export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
  }
 }
 
-/** What each person or family carries of one item, or nothing where that cannot be worked out. */
+/** What each person or family carries of one item. */
 function itemShares(line:Expense['lines'][number],trip:Trip,amount:(cents:unknown)=>string){
  try{
   return shareTexts(allocateExpense({total:line.amount,payers:[{familyId:'-',amount:line.amount}],splits:line.splits},trip.people),trip,amount).join(', ');
- }catch{return t.unknownShares;}
+ }catch{return typedShares(line.splits,trip,amount);}
 }
 /** Everything a queued expense says, by the name of its field. Amounts are in the trip's currency unless they were paid in another. */
 export function describeExpense(v:any,trip:Trip):Record<string,Row>{

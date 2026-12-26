@@ -247,7 +247,7 @@ test('review regression C16 another tab sees trust only after successful snapsho
   };
  });
  await toggle(page).click();
- await expect(page.getByRole('alert')).toContainText('Snapshot full');
+ await expect(page.getByRole('alert')).toHaveText('This device has no room left. Your change was not kept.');
  await expect(toggle(otherTab)).not.toBeChecked();
  expect(await readLocalRecords(page,'snapshots')).toBe(0);
  await toggle(page).click();await expect(toggle(page)).toBeChecked();
