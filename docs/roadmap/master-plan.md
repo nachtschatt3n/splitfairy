@@ -25,7 +25,10 @@ Full commits and digests are in each release's `metrics.json`.
 | [v1.1.0](../releases/v1.1.0/plan.md) | D16, M06, H20, H21 | Ask who gets a reward or credit on a receipt ([decision 017](../architecture/decisions/017-rewards-and-credits.md)). Choose the picture of a trip. Require `OLLAMA_URL`. A `SECURITY.md`. | `98b60a0c` · `sha256:5fcd8ba6…` |
 | [v1.2.0](../releases/v1.2.0/plan.md) | P02, P04, P05 | Feedback with a number and a picture, an overview for the administrator, and request IDs in the log ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). | `669510a8` · `sha256:420df942…` |
 | [v1.3.0](../releases/v1.3.0/plan.md) | P03, P06, P07 | Crash reports with the line in the source and without an account. How the app is used, after a yes to one question ([decision 018](../architecture/decisions/018-feedback-and-monitoring.md)). | `f2d416a0` · `sha256:9fef32dd…` |
-| [v1.3.1](../releases/v1.3.1/plan.md) | L07, L08, H23 | A refused expense and a full device in English words, and an update of the library that serves the files. | `@C8@` · `sha256:@D8@…` |
+<<<<<<< HEAD
+| [v1.3.1](../releases/v1.3.1/plan.md) | L07, L08, H23 | A refused expense and a full device in English words, and an update of the library that serves the files. | `04b3d9e4` · `sha256:39e9aab0…` |
+=======
+>>>>>>> origin/main
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -39,8 +42,14 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
+<<<<<<< HEAD
 | [v1.4.0](../releases/v1.4.0/plan.md) | B22 | **Next.** An exchange rate from Wise, offered beside the typed one ([decision 019](../architecture/decisions/019-exchange-rate-from-wise.md)). |
 | Waits for a check | R04 | Fetching transactions from Wise with a key of each person. The operator said yes on 26 December 2026. Open: whether Wise gives a personal German account a read-only key. |
+=======
+| [v1.3.1](../releases/v1.3.1/plan.md) | L07, L08, H23 | **Next.** A refused expense and a full device in English words, and an update of the library that serves the files. |
+| Needs a decision | R04 | Fetching from Wise directly. The operator decides whether a credential is stored at all. |
+| Unscheduled | B22 | Fetch the exchange rate. Needs operator approval, because it calls an outside service. |
+>>>>>>> origin/main
 | Blocked | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). Needs a Duo simulator or device for its first step. Later versions have shipped, so it takes a later number once it is unblocked. |
 
 ## Lanes
