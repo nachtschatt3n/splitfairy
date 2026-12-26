@@ -31,15 +31,15 @@ export function watchErrors(expected:(error:unknown)=>boolean,running:string|nul
 
 /** The page, and the open forms with a name above it. `drawn` is what is being drawn now: a crash in it never gets as far as being shown. */
 let page:Screen='other',drawn:Screen|null=null,crashedAt:Screen|null=null,settling=false;
-const open:{screen:Screen}[]=[];
+let open:{screen:Screen;closed?:boolean}[]=[];
 const shown=()=>open.at(-1)?.screen??page;
 const visit=(screen:Screen)=>{if(screens.at(-1)!==screen)keep(screens,REPORT_LIMITS.screens,screen);};
 /** One form that replaces another in the same step does not pass through the page below. */
-function settle(){if(settling)return;settling=true;queueMicrotask(()=>{settling=false;if(crashedAt)return;drawn=null;visit(shown());});}
+function settle(){if(settling)return;settling=true;queueMicrotask(()=>{settling=false;if(crashedAt)return;open=open.filter(entry=>!entry.closed);drawn=null;visit(shown());});}
 export function drawing(screen:Screen){if(!crashedAt)drawn=screen;}
 export function showPage(screen:Screen){page=screen;settle();}
-/** A form is open until the returned function runs. */
-export function enterScreen(screen:Screen){const entry={screen};open.push(entry);settle();return()=>{open.splice(open.indexOf(entry),1);settle();};}
+/** A form is open until the returned function has run. It leaves a moment later: a crash closes the forms first and is noted after. */
+export function enterScreen(screen:Screen){const entry:{screen:Screen;closed?:boolean}={screen};open.push(entry);settle();return()=>{entry.closed=true;settle();};}
 /** The crash screen is shown. The report is about what was there before it. */
 export function noteCrash(error:unknown){noteError(error);if(crashedAt)return;crashedAt=drawn??shown();visit(crashedAt);visit('crash');}
 

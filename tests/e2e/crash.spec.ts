@@ -1,6 +1,6 @@
 import {test,expect,type Page,type Request} from '@playwright/test';
 import {CRASH_FIELDS} from '../../packages/domain/src/monitoring.js';
-import {createTrip,signInAsAdmin,tripList,unique} from './helpers.js';
+import {addFamily,addPerson,createTrip,iso,openExpenseForm,openSection,signInAsAdmin,tripList,unique} from './helpers.js';
 
 // Answers are changed by page.route, which does not see what a service worker asks for.
 test.use({serviceWorkers:'block'});
@@ -70,6 +70,17 @@ for(const [label,failure] of [['refused',429],['offline',null],['not answered','
  await page.unroute('**/api/v1/me');await page.unroute('**/api/v1/trips');
  await page.getByRole('button',{name:'Reload Splitfairy'}).click();
  await expect(page.getByLabel('Email address')).toBeVisible();
+});
+
+test('a crash in an open form names the form, not the page below it',async({page},info)=>{
+ test.setTimeout(120_000);const reports=watch(page);
+ await signInAsAdmin(page);await createTrip(page,unique(info,'Crash'),iso(0),iso(3));await openSection(page,'People');
+ await addFamily(page,'Cedar');await addPerson(page,'Robin','Cedar');await openSection(page,'Spend');
+ const form=await openExpenseForm(page);
+ // Drawing the form again writes an amount.
+ await page.evaluate(()=>{Number.prototype.toFixed=()=>{throw new RangeError('Synthetic private text 1234.56');};});
+ await form.getByRole('textbox').first().fill('12');await expect(page.getByRole('alert')).toContainText('Something went wrong.');
+ await expect.poll(()=>reports.length).toBe(1);await check(reports[0],{kind:'screen',class:'RangeError',screen:'newExpense'});
 });
 
 test('an update is installed while a crash report gets no answer',async({page})=>{

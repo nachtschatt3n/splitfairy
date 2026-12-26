@@ -63,6 +63,12 @@ describe('the trace in the browser',()=>{
   showPage('today');await later();drawing('plan');noteCrash(new RangeError(MARK));showPage('trips');await later();
   expect(technical()).toMatchObject({screen:'plan',screens:['today','plan','crash'],errors:[{class:'RangeError'}]});
  });
+ it('names an open form that crashes, although the crash closes it first',async()=>{
+  const {enterScreen,noteCrash,showPage,technical}=await load();
+  showPage('trips');const closeBelow=enterScreen('add'),close=enterScreen('newExpense');await later();
+  closeBelow();close();noteCrash(new RangeError(MARK));await later();
+  expect(technical()).toMatchObject({screen:'newExpense',screens:['newExpense','crash'],errors:[{class:'RangeError'}]});
+ });
  it('forgets everything when somebody else signs in, and keeps what was typed when a session ends',async()=>{
   const {feedbackDraft,keepDraft,noteError,showPage,technical,api:{bindAccount}}=await load();
   bindAccount('alice');showPage('today');await later();noteError(new Error());keepDraft({submission:'s',kind:'idea',text:MARK});
