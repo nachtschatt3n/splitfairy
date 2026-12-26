@@ -132,12 +132,13 @@ const turnedRate=(value:number)=>[0,1,2,3,4,5,6].map(places=>rounded(1/value,pla
 /**
  * The trip's rate for one currency. Until someone types here, the field shows the rate as it is now, and saving it does nothing.
  * It can be typed in either direction. Turning it round keeps what was typed, because a rate typed the wrong way is the reason to.
+ * A rate from Wise has a known direction, so that one is turned with the field.
  */
 function RateForm({trip,currency,save,busy,onTyped,onSaved}:{trip:Trip;currency:PaidCurrency;save:Save;busy:boolean;onTyped:()=>void;onSaved:()=>void}){
  const own=trip.currency??'EUR',current=tripRate(trip,currency),key=isExtra(currency)?currency:'foreignRate';
- const [typed,setTyped]=useState<{text:string;opened:Trip}|null>(null),[error,setError]=useState(''),[turned,setTurned]=useState(false);
+ const [typed,setTyped]=useState<{text:string;opened:Trip;/** The rate as Wise gave it. Turned round, the text would lose its last digit. */fetched?:number}|null>(null),[error,setError]=useState(''),[turned,setTurned]=useState(false);
  const rateText=typed?.text??rateField(turned&&current?turnedRate(current):current),entered=Number(rateText.trim().replace(',','.'));
- const value=typed?rateText.trim()?turned?inverse(entered):entered:null:current??null,valid=value!==null&&rate.safeParse(value).success;
+ const value=typed?typed.fetched??(rateText.trim()?turned?inverse(entered):entered:null):current??null,valid=value!==null&&rate.safeParse(value).success;
  const [one,worth]=turned?[own,currency]:[currency,own],rough=exampleRate(currency,own),example=number(turned?rounded(1/rough,2):rough);
  const send=async(next:number|null,opened:Trip)=>{
   setError('');
@@ -154,10 +155,10 @@ function RateForm({trip,currency,save,busy,onTyped,onSaved}:{trip:Trip;currency:
  return <form className="inline-form rate-form" aria-label={currency} onSubmit={submit}>
   <label>{t.trip.rateLabel(one,worth)}<input inputMode="decimal" value={rateText} onChange={e=>{setTyped({text:e.target.value,opened:typed?.opened??trip});setError('');onTyped();}} placeholder={example}/></label>
   {valid&&<p className="rate-example" role="status">{t.trip.rateExample(`100 ${currency}`,formatCurrency(convertCents(100_00,value),own))}</p>}
-  <RateOffer foreign={currency} own={own} onUse={found=>{setTyped({text:rateField(turned?turnedRate(found):found),opened:typed?.opened??trip});setError('');onTyped();}}/>
+  <RateOffer foreign={currency} own={own} onUse={found=>{setTyped({text:rateField(turned?turnedRate(found):found),opened:typed?.opened??trip,fetched:found});setError('');onTyped();}}/>
   {error&&<p className="form-error" role="alert">{error}</p>}
   <div className="rate-actions"><Button kind="secondary" type="submit" disabled={busy}>{rateText.trim()||current===undefined?t.trip.saveRate:t.trip.turnOff}</Button>
-   <button type="button" className="text-button" onClick={()=>{setTurned(!turned);setError('');}}>{t.trip.turnRound(worth,one)}</button>
+   <button type="button" className="text-button" onClick={()=>{if(typed?.fetched)setTyped({...typed,text:rateField(turned?typed.fetched:turnedRate(typed.fetched))});setTurned(!turned);setError('');}}>{t.trip.turnRound(worth,one)}</button>
    {current!==undefined&&!!rateText.trim()&&<button type="button" className="text-button" disabled={busy} onClick={()=>void send(null,trip)}>{t.trip.turnOff}</button>}</div>
  </form>;
 }
