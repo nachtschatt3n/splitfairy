@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {copyFileSync,existsSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
+import {copyFileSync,existsSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -34,6 +34,7 @@ describe('reading the feed',()=>{
   const found=read(activity({n:1,secondaryAmount:'USD, NZD'}),activity({n:2,primaryAmount:'about 5 EUR'}),activity({n:3,resource:{type:'TRANSFER',id:'3'}}),activity({n:4,resource:{type:'CARD_TRANSACTION',id:'x/4'}}),activity({n:5,secondaryAmount:'<positive>+ 5 EUR</positive>'}));
   expect(found).toEqual({rows:[],unread:5,skipped:0});
  });
+ it('counts a kind it does not know as not read, never as own money',()=>expect(read(activity({n:1,type:'BATCH_TRANSFER'}),activity({n:2,type:'NEW_KIND'}),activity({n:3,type:'BALANCE_INTEREST'}))).toEqual({rows:[],unread:2,skipped:1}));
  it('leaves out what is not completed, not in the days asked for, or between own balances, and takes a repeated entry once',()=>{
   expect(read(activity({n:1,status:'CANCELLED'}),activity({n:2,status:'IN_PROGRESS'}),activity({n:3,createdOn:'2026-10-23T00:00:00Z'}),activity({n:4,createdOn:'2026-09-16T23:59:59.999Z'}),activity({n:5,type:'INTERBALANCE',resource:{type:'BALANCE_TRANSACTION',id:'5'}}),activity({n:6}),activity({n:6}))).toMatchObject({rows:[{reference:'CARD-6',count:1}],unread:0,skipped:1});
  });
@@ -45,6 +46,11 @@ describe('a link and a row of the other source',()=>{
   const here=row('2026-10-05');
   for(const [date,found] of [['2026-10-05',1],['2026-10-04',1],['2026-10-10',1],['2026-10-11',0]] as const)expect(linksOf(here,[link(date)],[here])).toHaveLength(found);
   for(const other of [{amount:-501},{currency:'USD'},{reference:'CARD-2'}])expect(linksOf(here,[link('2026-10-05',other)],[here])).toEqual([]);
+ });
+ it('stay when a second expense is linked on the day of the other source',()=>{
+  const here=row('2026-10-05'),links=[link('2026-10-04',{id:'a'}),link('2026-10-05',{id:'b'})];expect(linksOf(here,links,[here]).map(l=>l.id)).toEqual(['a','b']);
+  // An equal booking months away is no rival.
+  expect(linksOf(here,links,[here,row('2026-12-20')]).map(l=>l.id)).toEqual(['a','b']);
  });
  it('need the same day when the list has two rows it could be',()=>{
   const first=row('2026-10-04'),second=row('2026-10-05'),links=[link('2026-10-04')];
@@ -158,6 +164,23 @@ describe('the routes',()=>{
   const dump=(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as {name:string}[]).map(({name})=>JSON.stringify(store.db.prepare(`SELECT * FROM "${name}"`).all())).join();
   expect(dump).not.toMatch(/MARKER|Blue Bay|CARD-1/);
   for(const file of readdirSync(dir,{recursive:true,withFileTypes:true}))if(file.isFile())expect(readFileSync(join(file.parentPath,file.name)).toString('latin1')).not.toMatch(/MARKER|Blue Bay/);
+ });
+ it('keep a key removed that was being checked meanwhile, and get one list at a time',async()=>{
+  await app.close();let go=()=>{};let held:Promise<void>|undefined;const wise=fake(normal);await start({wiseFetch:async(url:string,init:RequestInit)=>{await held;return wise.fetcher(url,init);}});
+  await save();const id=trip();held=new Promise(done=>{go=done;});
+  const saving=save('another-synthetic-key-1111'),first=call('POST','wise-rows',{tripId:id});await new Promise(done=>setTimeout(done,50));
+  expect((await call('POST','wise-rows',{tripId:id})).json()).toMatchObject({code:'KEY_BUSY',params:{minutes:1}});
+  expect((await call('DELETE','wise-key')).json().savedOn).toBeNull();go();
+  expect((await saving).json().code).toBe('KEY_MISSING');expect((await first).statusCode).toBe(200);expect((await call('GET','wise-key')).json().savedOn).toBeNull();
+ });
+ it('do not stop the server when the file is damaged',async()=>{
+  await app.close();writeFileSync(join(dir,KEY_FILE),'not a database '.repeat(400));await start();
+  expect((await call('GET','wise-key')).json()).toEqual({available:false,savedOn:null});expect((await call('GET','wise-links')).statusCode).toBe(200);
+  await app.close();await expect(createApp({store,dataDir:dir,adminEmail:admin.email,secret:'synthetic test configuration only',startWorker:false,sendMail:async()=>{},wiseKeySecret:'short'})).rejects.toThrow('32 characters');await start({wiseKeySecret:undefined});
+ });
+ it('forget the key of a former administrator also while switched off, and keep that of the present one',async()=>{
+  await save();await app.close();await start({wiseKeySecret:undefined});await app.close();await start();expect((await call('GET','wise-key')).json().savedOn).not.toBeNull();await app.close();
+  await start({adminEmail:ben.email,wiseKeySecret:undefined});await app.close();await start();expect((await call('GET','wise-key')).json().savedOn).toBeNull();
  });
  it('are off without a secret, and forget the key of a former administrator',async()=>{
   await save();await app.close();copyFileSync(join(dir,KEY_FILE),join(dir,'copy'));

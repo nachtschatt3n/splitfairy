@@ -19,8 +19,8 @@ export const rowKey=(row:Pick<WiseLink,'reference'|'date'|'amount'|'currency'>)=
  *  away counts too, unless the list holds another row it could belong to: then only the exact day does. */
 export function linksOf(row:WiseRow,links:WiseLink[],rows:WiseRow[]):WiseLink[]{
  const alike=(other:Pick<WiseLink,'reference'|'amount'|'currency'>)=>other.reference===row.reference&&other.amount===row.amount&&other.currency===row.currency;
- const exact=links.filter(l=>rowKey(l)===rowKey(row));
- return exact.length||rows.filter(alike).length>1?exact:links.filter(l=>alike(l)&&Math.abs(Date.parse(l.date)-Date.parse(row.date))<=5*86400_000);
+ const near=(a:{date:string},b:{date:string})=>Math.abs(Date.parse(a.date)-Date.parse(b.date))<=5*86400_000;
+ return links.filter(l=>rowKey(l)===rowKey(row)||alike(l)&&near(l,row)&&!rows.some(r=>alike(r)&&r.date!==row.date&&near(l,r)));
 }
 
 export const STATEMENT_COLUMNS=['TransferWise ID','Date','Date Time','Amount','Currency','Description','Payment Reference','Running Balance','Exchange From','Exchange To','Exchange Rate',

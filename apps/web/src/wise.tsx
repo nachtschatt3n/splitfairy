@@ -101,7 +101,7 @@ function WiseSheet({trip,email,onSignedOut,onClose}:CardProps&{onClose:()=>void}
  /** Rows from Wise replace those of a file and the other way round. An answer that a file has overtaken is dropped. */
  const fetchRows=async()=>{
   const turn=++picks.current,latest=()=>mine()&&turn===picks.current;startOver();
-  try{const found=await api.wiseRows(trip.id);if(latest()){setAll(false);setFile({...found,fetched:true});}}
+  try{const found=await api.wiseRows(trip.id);if(latest()){setAll(false);setFile({...found,fetched:true});return found;}}
   catch(reason){if(latest()&&!signedOut(reason))throw reason;}
  };
  const pick=async(chosen:File|undefined)=>{
@@ -150,7 +150,7 @@ function WiseSheet({trip,email,onSignedOut,onClose}:CardProps&{onClose:()=>void}
     <div className="wise-actions"><button type="button" className="text-button" disabled={busy} aria-label={t.unlinkLabel(l.reference,title)} onClick={()=>unlink(l)}>{t.unlink}</button></div>
     {error?.key===l.id&&<p className="form-error" role="alert">{failure(error.reason)}</p>}
    </li>;})}</ul>}
-  {links&&<Fetching get={fetchRows} mine={mine} signedOut={signedOut}/>}
+  {links&&<Fetching get={fetchRows} other={!!problem||!!file&&!file.fetched} mine={mine} signedOut={signedOut}/>}
   {links&&<>
    <h3>{t.choose}</h3>
    <p className="helper">{t.howTo}</p>
@@ -176,11 +176,12 @@ function WiseSheet({trip,email,onSignedOut,onClose}:CardProps&{onClose:()=>void}
 }
 
 /** A key of one's own and the button that uses it. Not shown to accounts that cannot have one. The key itself never enters React's state. */
-function Fetching({get,mine,signedOut}:{get:()=>Promise<void>;mine:()=>boolean;signedOut:(reason:unknown)=>boolean}){
- const [key,setKey]=useState<WiseKeyState|null>(null),[form,setForm]=useState(false),[busy,setBusy]=useState<'check'|'get'|'remove'|null>(null),[error,setError]=useState<unknown>(null),[done,setDone]=useState<'saved'|'removed'|null>(null);
+function Fetching({get,other,mine,signedOut}:{get:()=>Promise<{rows:unknown[];unread:number}|undefined>;/** A file has been chosen since. */other:boolean;mine:()=>boolean;signedOut:(reason:unknown)=>boolean}){
+ const [key,setKey]=useState<WiseKeyState|null>(null),[form,setForm]=useState(false),[busy,setBusy]=useState<'check'|'get'|'remove'|null>(null),[error,setError]=useState<unknown>(null),[done,setDone]=useState<{say:()=>string}|null>(null);
  const field=useRef<HTMLInputElement>(null),head=useRef<HTMLHeadingElement>(null);
  // An extra beside the file, so nothing is said when it cannot be loaded.
  useEffect(()=>{api.wiseKey().then(state=>{if(mine()&&state?.available===true)setKey(state);}).catch(()=>{});},[]);
+ useEffect(()=>{if(other){setError(null);setDone(null);}},[other]);
  if(!key)return null;
  const act=async(what:'check'|'get'|'remove',work:()=>Promise<void>)=>{
   if(busy)return;
@@ -190,26 +191,26 @@ function Fetching({get,mine,signedOut}:{get:()=>Promise<void>;mine:()=>boolean;s
  const submit=(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();const typed=field.current?.value.trim()??'',readOnly=new FormData(event.currentTarget).get('readOnly')==='on';
   void act('check',async()=>{
-   try{const saved=await api.saveWiseKey(typed,readOnly);if(!mine())return;setKey(saved);setForm(false);setDone('saved');head.current?.focus();}
+   try{const saved=await api.saveWiseKey(typed,readOnly);if(!mine())return;setKey(saved);setForm(false);setDone({say:()=>t.fetch.saved});head.current?.focus();}
    finally{if(field.current)field.current.value='';}
   });
  };
- const remove=()=>{if(window.confirm(t.fetch.confirmRemove))void act('remove',async()=>{const left=await api.removeWiseKey();if(!mine())return;setKey(left);setForm(false);setDone('removed');head.current?.focus();});};
+ const remove=()=>{if(window.confirm(t.fetch.confirmRemove))void act('remove',async()=>{const left=await api.removeWiseKey();if(!mine())return;setKey(left);setForm(false);setDone({say:()=>t.fetch.removed});head.current?.focus();});};
  return <section className="wise-fetch" aria-labelledby="wise-fetch">
   <h3 id="wise-fetch" ref={head} tabIndex={-1}>{t.fetch.title}</h3>
   {!key.savedOn&&<p className="helper">{t.fetch.lead}</p>}
   {form?<form className="form-stack" onSubmit={submit}>
-   <p className="helper">{t.fetch.where}</p><p className="helper">{t.fetch.risk}</p><p className="helper">{t.fetch.stored}</p>
-   <label>{t.fetch.key}<input ref={field} type="password" name="key" required autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"/></label>
+   <p className="helper">{t.fetch.where}</p><p className="helper">{t.fetch.risk}</p><p className="helper">{t.fetch.stored}</p><p className="helper">{t.fetch.check}</p>
+   <label>{t.fetch.key}<input ref={field} type="password" name="key" autoFocus required autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"/></label>
    <label className="check-label"><input type="checkbox" name="readOnly" required/> {t.fetch.readOnly}</label>
    <div className="wise-actions"><Button type="submit" busy={!!busy}>{t.fetch.save}</Button><button type="button" className="text-button" disabled={!!busy} onClick={()=>{setForm(false);setError(null);head.current?.focus();}}>{common.cancel}</button></div>
   </form>:key.savedOn?<>
    <p className="helper">{t.fetch.savedOn(fmt(key.savedOn))} {t.fetch.what}</p>
-   <Button kind="secondary" busy={!!busy} onClick={()=>void act('get',get)}>{t.fetch.get}</Button>
+   <Button kind="secondary" busy={!!busy} onClick={()=>void act('get',async()=>{const found=await get();if(found&&mine())setDone({say:()=>[t.fetch.got(found.rows.length),...found.unread?[t.fetch.unread(found.unread)]:[]].join(' ')});})}>{t.fetch.get}</Button>
    <div className="wise-actions"><button type="button" className="text-button" disabled={!!busy} onClick={()=>{setForm(true);setDone(null);setError(null);}}>{t.fetch.replace}</button><button type="button" className="text-button" disabled={!!busy} onClick={remove}>{t.fetch.remove}</button></div>
   </>:<Button kind="secondary" onClick={()=>{setForm(true);setDone(null);}}>{t.fetch.add}</Button>}
   {error!==null&&<p className="form-error" role="alert">{failure(error)}</p>}
-  <p className="helper" role="status">{busy==='check'?t.fetch.checking:busy==='get'?t.fetch.getting:done?t.fetch[done]:''}</p>
+  <p className="helper" role="status">{busy==='check'?t.fetch.checking:busy==='get'?t.fetch.getting:done?done.say():''}</p>
  </section>;
 }
 

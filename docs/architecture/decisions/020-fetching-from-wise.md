@@ -4,7 +4,7 @@
 
 ## What it does
 
-In the matching screen a person saves a key from Wise. A button then gets their completed card payments, cash withdrawals and transfers around the open trip, and shows them like the rows of a statement file. Nothing is fetched without that press. A link keeps the same fields as before.
+In the matching screen a person saves a key from Wise. A button then gets their completed card payments, cash withdrawals and transfers around the open trip, and shows them like the rows of a statement file. No transactions are shown or fetched for a trip without that press. A link keeps the same fields as before.
 
 ## Why only the administrator for now
 
@@ -23,11 +23,13 @@ The server enforces this. All other accounts see only the file.
 - **Backups.** The app's own backups do not contain the file. A copy of the whole volume does, encrypted, for as long as that copy exists. Keep the secret somewhere else.
 - **Removing** it deletes it here. It stays valid until it is deleted at Wise, and the app says so.
 - **It never comes back.** No answer, log line, error, report, picture or export contains it. A failed request is described in our own words, because the text of an error can repeat a header.
-- If the administrator changes, the key of the former one is deleted at the next start.
+- If the administrator changes, the key of the former one is deleted at the next start, also when the feature is switched off.
+- Switching it off by taking the secret away keeps the current administrator's encrypted key, but hides the button that removes it. Remove the key first, or delete `wise-keys.sqlite`.
+- If the file is damaged, the server starts without the feature and logs a warning. Delete the file and save the key again.
 
 ## What Wise is asked
 
-`GET /profiles`, once when a key is saved, and `GET /profiles/{id}/activities`. The answer to the first has a name, address and phone number. Only the kind and number of the account are read. The address is fixed in the code, redirects are refused, and a request has limits for time and size.
+When a key is saved, `GET /profiles` and the latest completed entry of `GET /profiles/{id}/activities`, which shows that the key can read payments. For a fetch, only the second, for the days below. The answer to the first has a name, address and phone number. Only the kind and number of the account are read. The address is fixed in the code, redirects are refused, and a request has limits for time and size.
 
 The personal account is used. Payments of a business account are not fetched.
 
@@ -44,13 +46,14 @@ Wise describes the amounts as display texts. Only exact known forms are read. Ev
 | Money out | The second amount if there is one: it left the balance. The first is then the amount in the shop. |
 | Money in | The first amount. It is marked as positive. |
 | Paid from several balances | Not read. Wise names the currencies but not the shares. |
-| Between own balances, interest, fees | Left out, as in a file. |
+| Between own balances, interest, cashback, own fees | Left out, as in a file. |
+| Any other kind | Counted as not read. |
 | Pending, cancelled | Left out. |
 | Direct debits | Not asked for. |
 
 These forms come from Wise's documentation and from another program of the operator that has read this feed for weeks.
 
-**The day** is the one in UTC. A statement can name the day before or after. So a link also belongs to a row with the same ID, amount and currency up to five days away, unless the list has two rows it could belong to.
+**The day** is the one in UTC. A statement can name the day before or after. So a link also belongs to a row with the same ID, amount and currency up to five days away, unless the list has another row within five days that it could belong to.
 
 **The ID** is written as in a statement, `CARD-` or `TRANSFER-` and the number. That both numbers are the same is expected and not confirmed. If they differ, a payment linked from a file is shown as not linked after a fetch. Nothing is lost, and its expense is not suggested again.
 

@@ -188,9 +188,9 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   * Fetching one's own transactions with a key of one's own (decision 020). For now only the administrator of this
   * installation may: a sign-in link from the administrator would otherwise open other people's bank data.
   */
- const keys=config.wiseKeySecret?new WiseKeys(config.dataDir,config.wiseKeySecret):undefined;
- if(keys)app.addHook('onClose',async()=>keys.close());
- const wise=wiseReader(config.wiseFetch),mayCheck=tries(10),mayFetch=tries(10),mayUseKey=(user:User)=>!!keys&&user.email.toLowerCase()===adminEmail;
+ let keys:WiseKeys|undefined;
+ app.addHook('onClose',async()=>keys?.close());
+ const wise=wiseReader(config.wiseFetch),mayCheck=tries(10),mayFetch=tries(10),removals=new Map<string,number>(),fetching=new Set<string>(),mayUseKey=(user:User)=>!!keys&&user.email.toLowerCase()===adminEmail;
  const keyUser=(request:FastifyRequest)=>{const user=sessionUser(request);if(!keys||!mayUseKey(user))throw new KeyError('KEY_OFF');return {user,keys};};
  const keyState=(user:User)=>mayUseKey(user)?{available:true,savedOn:keys!.savedOn(user.id)}:{available:false,savedOn:null};
  app.get('/api/v1/me/wise-key',async request=>keyState(sessionUser(request)));
@@ -199,18 +199,21 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   if(!body.success||!keyShape.test(body.data.key))throw new KeyError('KEY_SHAPE');
   if(!body.data.readOnly)throw new KeyError('KEY_READ_ONLY');
   mayCheck(user.id);
-  // The old key stays until the new one has worked.
-  const profile=await wise.check(body.data.key);
-  sessionUser(request);keys.save(user.id,{key:body.data.key,profile},localDay(config.timeZone));return keyState(user);
+  // The old key stays until the new one has worked. A key removed meanwhile, perhaps on another device, stays removed.
+  const removed=removals.get(user.id),profile=await wise.check(body.data.key);
+  sessionUser(request);if(removals.get(user.id)!==removed)throw new KeyError('KEY_MISSING');
+  keys.save(user.id,{key:body.data.key,profile},localDay(config.timeZone));return keyState(user);
  });
- app.delete('/api/v1/me/wise-key',async request=>{const {user,keys}=keyUser(request);keys.remove(user.id);return keyState(user);});
- app.post('/api/v1/me/wise-rows',{bodyLimit:2048},async(request,reply)=>{
+ app.delete('/api/v1/me/wise-key',async request=>{const {user,keys}=keyUser(request);keys.remove(user.id);removals.set(user.id,(removals.get(user.id)??0)+1);return keyState(user);});
+ app.post('/api/v1/me/wise-rows',{bodyLimit:2048},async request=>{
   const {user,keys}=keyUser(request),{tripId}=z.strictObject({tripId:z.string().min(1).max(100)}).parse(request.body);
-  config.store.role(user,tripId);await answers.enter(request,reply,config.store.answerSize(tripId));
-  const trip=config.store.getTrip(user,tripId),day=(iso:string,days:number)=>new Date(Date.parse(iso)+days*86_400_000).toISOString().slice(0,10);
+  // Only the two days are read, not the trip, which could be large.
+  const trip=config.store.tripDays(user,tripId),day=(iso:string,days:number)=>new Date(Date.parse(iso)+days*86_400_000).toISOString().slice(0,10);
   const from=day(trip.start,-14),to=day(trip.end,14);
-  const {key,profile}=keys.open(user.id);mayFetch(user.id);
-  return wise.rows(key,profile,from,to);
+  const {key,profile}=keys.open(user.id);
+  if(fetching.has(user.id))throw new KeyError('KEY_BUSY',{minutes:1});
+  mayFetch(user.id);fetching.add(user.id);
+  try{return await wise.rows(key,profile,from,to);}finally{fetching.delete(user.id);}
  });
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
@@ -517,7 +520,8 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
- const administrator=config.store.userByEmail(adminEmail);keys?.keepOnly(administrator?[administrator.id]:[]);
+ const administrator=config.store.userByEmail(adminEmail);
+ keys=WiseKeys.start(config.dataDir,config.wiseKeySecret,administrator?[administrator.id]:[],()=>app.log.warn('an optional file is damaged, and its feature is off'));
  const expireUsage=()=>{
   try{pruneUsage(config.store.db);}
   catch{app.log.warn('usage counter cleanup failed');}

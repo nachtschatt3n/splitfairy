@@ -183,6 +183,8 @@ export class Store{
  /** Admins create trips; with sign-up open, anyone signed in may (openSignup). */
  createTrip(user:User,name:string,start:string,end:string,theme:Trip['theme']='classic',openSignup=false,currency:Currency='EUR'):Trip{if(!CURRENCIES.includes(currency))throw new InputError('CURRENCY_UNSUPPORTED');if(!user.admin&&!openSignup)throw new AccessError();checkDates(start,end);if(!name.trim())throw new InputError('NAME_REQUIRED');const trip={...freshTrip(randomUUID(),name.trim(),start,end),theme,currency};this.db.prepare('INSERT INTO trips(id,data) VALUES(?,?)').run(trip.id,JSON.stringify(trip));this.db.prepare('INSERT INTO memberships(trip_id,email,role) VALUES(?,?,?)').run(trip.id,user.email.toLowerCase(),'organizer');recordUsage(this.db,'trip');return trip;}
  role(user:User,tripId:string):Role{const row=this.db.prepare('SELECT role FROM memberships WHERE trip_id=? AND email=?').get(tripId,user.email.toLowerCase()) as {role:Role}|undefined;if(!row||!ROLES.includes(row.role))throw new AccessError();return row.role;}
+ /** The first and last day of a trip, without reading the rest. */
+ tripDays(user:User,tripId:string){this.role(user,tripId);return this.db.prepare("SELECT json_extract(data,'$.start') start,json_extract(data,'$.end') end FROM trips WHERE id=?").get(tripId) as {start:string;end:string};}
  getTrip(user:User,tripId:string):Trip{this.role(user,tripId);const row=this.db.prepare('SELECT data FROM trips WHERE id=?').get(tripId) as {data:string}|undefined;if(!row)throw new AccessError();return readTrip(row.data);}
  expenseRevisions(user:User,tripId:string,expenseId:string){
   const trip=this.getTrip(user,tripId);

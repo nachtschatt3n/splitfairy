@@ -11,6 +11,8 @@ export type Activity=z.infer<typeof activitySchema>;
 
 /** What a group can have paid with, and how the statement names it. That the numbers are the same is what we expect, not something Wise states. */
 const PAYMENTS:Record<string,{resource:string;prefix:string}>={CARD_PAYMENT:{resource:'CARD_TRANSACTION',prefix:'CARD'},CASH_WITHDRAWAL:{resource:'CARD_TRANSACTION',prefix:'CARD'},TRANSFER:{resource:'TRANSFER',prefix:'TRANSFER'}};
+/** Between the person's own balances, or with Wise itself. A type that is in neither list counts as not read, so that no payment is missing unsaid. */
+const OWN=new Set(['INTERBALANCE','AUTO_CONVERSION','BALANCE_INTEREST','BALANCE_CASHBACK','BALANCE_ASSET_FEE','BALANCE_ADJUSTMENT','CARD_CASHBACK','CARD_ORDER','CARD_CHECK']);
 const AMOUNT=/^(\d{1,3}(?:,\d{3})+|\d{1,11})(?:\.(\d{1,2}))? ([A-Z]{3})$/;
 type Money={amount:number;currency:string;incoming:boolean};
 /** Wise calls these texts display only, so anything that is not exactly one known form is refused. */
@@ -36,7 +38,7 @@ export function readActivities(activities:Activity[],from:string,to:string):Fetc
   const date=new Date(activity.createdOn).toISOString().slice(0,10);
   if(activity.status!=='COMPLETED'||date<from||date>to)continue;
   const kind=PAYMENTS[activity.type];
-  if(!kind){skipped++;continue;}
+  if(!kind){if(OWN.has(activity.type))skipped++;else unread++;continue;}
   const first=readAmount(activity.primaryAmount??''),second=activity.secondaryAmount?readAmount(activity.secondaryAmount):null;
   // A second text without a number means that several balances paid, and it does not say how much each.
   if(activity.resource.type!==kind.resource||!/^\d{1,40}$/.test(activity.resource.id)||!first||(activity.secondaryAmount&&!second)||(second?.incoming&&!first.incoming)){unread++;continue;}
