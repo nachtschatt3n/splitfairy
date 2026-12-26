@@ -26,6 +26,7 @@ import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} 
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
 import {loggedRoute} from '../../../packages/domain/src/reports.js';
 import {KeyError,wiseReader,type Fetch} from './wise-fetch.js';
+import {errorCode} from './backup-schedule.js';
 import {WiseKeys,keyShape,tries} from './wise-keys.js';
 import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 import {announceFeedback,pruneFeedback,registerFeedback} from './feedback.js';
@@ -521,7 +522,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
  const administrator=config.store.userByEmail(adminEmail);
- keys=WiseKeys.start(config.dataDir,config.wiseKeySecret,administrator?[administrator.id]:[],()=>app.log.warn('an optional file is damaged, and its feature is off'));
+ keys=WiseKeys.start(config.dataDir,config.wiseKeySecret,administrator?[administrator.id]:[],error=>app.log.warn({reason:errorCode(error)},'an optional file cannot be used, and its feature is off'));
  const expireUsage=()=>{
   try{pruneUsage(config.store.db);}
   catch{app.log.warn('usage counter cleanup failed');}

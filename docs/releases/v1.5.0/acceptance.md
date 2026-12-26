@@ -10,7 +10,7 @@
 | A real key works, and its numbers match those of a real statement | Open. The operator tries it after the release |
 | The operator reads the German texts | Open |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
-| Independent code and security reviews approve the shipped tree | Open |
+| Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.5.0 in the install command | Met |
 | The tested image is the one that runs, with `WISE_KEY_SECRET` | Open |
 

@@ -25,7 +25,7 @@ The server enforces this. All other accounts see only the file.
 - **It never comes back.** No answer, log line, error, report, picture or export contains it. A failed request is described in our own words, because the text of an error can repeat a header.
 - If the administrator changes, the key of the former one is deleted at the next start, also when the feature is switched off.
 - Switching it off by taking the secret away keeps the current administrator's encrypted key, but hides the button that removes it. Remove the key first, or delete `wise-keys.sqlite`.
-- If the file is damaged, the server starts without the feature and logs a warning. Delete the file and save the key again.
+- If the file cannot be used, the server starts without the feature and logs a warning with a reason. Check the permissions and the free space and restart first. Only delete a file that is really damaged, and then save the key again. Until then a former administrator's key can still be in it, encrypted.
 
 ## What Wise is asked
 

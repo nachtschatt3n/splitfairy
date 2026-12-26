@@ -48,6 +48,8 @@ for(const w of Object.values(WORDS))test.describe(w.locale,()=>{
   await expect(world.dialog.getByLabel(w.all)).toHaveCount(0);await fits(page,'rows');expect(state.bodies).toEqual([['POST',{tripId:trip.id}]]);
   // A refusal says when to try again and takes nothing away but the list.
   state.refuse={code:'KEY_BUSY',params:{minutes:2}};await part.getByRole('button',{name:w.get}).click();await expect(part.getByRole('alert')).toContainText(w.busy);
+  // Removed on another device: the key is offered to be added again.
+  state.refuse={code:'KEY_MISSING'};await part.getByRole('button',{name:w.get}).click();await expect(part.getByRole('button',{name:w.add})).toBeVisible();
   // A file chosen instead takes the refusal away.
   await world.dialog.getByLabel(w.file).setInputFiles({name:'x.csv',mimeType:'text/csv',buffer:Buffer.from('not a statement')});await expect(world.dialog.locator('p.form-error')).toHaveCount(1);await expect(part.getByRole('alert')).toHaveCount(0);
  });

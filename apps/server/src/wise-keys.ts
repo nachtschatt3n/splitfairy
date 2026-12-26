@@ -20,7 +20,7 @@ export class WiseKeys{
   this.db=new DatabaseSync(file);
   try{
   // Without a second file beside it, and with removed keys overwritten.
-  this.db.exec('PRAGMA journal_mode=DELETE;PRAGMA secure_delete=ON;PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS wise_keys(user_id TEXT PRIMARY KEY,sealed BLOB NOT NULL,saved_on TEXT NOT NULL)');
+  this.db.exec('PRAGMA busy_timeout=5000;PRAGMA journal_mode=DELETE;PRAGMA secure_delete=ON;CREATE TABLE IF NOT EXISTS wise_keys(user_id TEXT PRIMARY KEY,sealed BLOB NOT NULL,saved_on TEXT NOT NULL)');
   }catch(error){this.db.close();throw error;}
   this.secret=Buffer.from(hkdfSync('sha256',secret,'splitfairy','wise-key:v1',32));
  }
@@ -42,14 +42,14 @@ export class WiseKeys{
  /** Keys of accounts that may no longer have one, such as a former administrator. */
  keepOnly(users:string[]){this.db.prepare(`DELETE FROM wise_keys WHERE user_id NOT IN (${users.map(()=>'?').join(',')||"''"})`).run(...users);}
  close(){this.db.close();}
- /** The keys at the start of the server. Without a secret, or when the file is damaged, there are none, and everything else works. */
- static start(dataDir:string,secret:string|undefined,users:string[],damaged:()=>void):WiseKeys|undefined{
+ /** The keys at the start of the server. Without a secret, or when the file cannot be used, there are none, and everything else works. */
+ static start(dataDir:string,secret:string|undefined,users:string[],failed:(error:unknown)=>void):WiseKeys|undefined{
   if(secret!==undefined&&secret.length<32)throw new Error(SHORT);
   if(!secret&&!existsSync(join(dataDir,KEY_FILE)))return undefined;
   let keys:WiseKeys|undefined;
   // Who lost the right to a key loses the key too, also while this is switched off. Any secret will do for that.
   try{keys=new WiseKeys(dataDir,secret??randomBytes(32).toString('hex'));keys.keepOnly(users);}
-  catch{damaged();keys?.close();return undefined;}
+  catch(error){failed(error);keys?.close();return undefined;}
   if(secret)return keys;
   keys.close();return undefined;
  }

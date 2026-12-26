@@ -186,7 +186,7 @@ function Fetching({get,other,mine,signedOut}:{get:()=>Promise<{rows:unknown[];un
  const act=async(what:'check'|'get'|'remove',work:()=>Promise<void>)=>{
   if(busy)return;
   setBusy(what);setError(null);setDone(null);
-  try{await work();}catch(reason){if(mine()&&!signedOut(reason))setError(reason);}finally{if(mine())setBusy(null);}
+  try{await work();}catch(reason){if(mine()&&!signedOut(reason)){setError(reason);if(reason instanceof ApiError&&reason.code==='KEY_MISSING')setKey(now=>now&&{...now,savedOn:null});}}finally{if(mine())setBusy(null);}
  };
  const submit=(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();const typed=field.current?.value.trim()??'',readOnly=new FormData(event.currentTarget).get('readOnly')==='on';
