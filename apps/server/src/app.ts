@@ -13,7 +13,7 @@ import {open,readFile,rm,stat} from 'node:fs/promises';
 import {heavy} from './deskew.js';
 import {z,ZodError} from 'zod';
 import {Store,AccessError,ConflictError,InputError,visibleTrip,TRIP_LIMIT} from './store.js';
-import {ROLES,CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
+import {ROLES,CURRENCIES,PAID_CURRENCIES,TRIP_THEMES,commandSchema,type Trip,type User,type Receipt} from '../../../packages/domain/src/model.js';
 import {processReceipt,claimReceipt,resetInterruptedReceipts,receiptPage,MAX_RECEIPT_PAGES} from './receipt.js';
 import {inviteEmail,signInEmail} from './mail.js';
 import {registerMcp} from './mcp.js';
@@ -29,6 +29,7 @@ import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 import {announceFeedback,pruneFeedback,registerFeedback} from './feedback.js';
 import {registerMonitoring} from './monitoring.js';
 import {shippedApp} from './source-lines.js';
+import {rateSource} from './rates.js';
 
 /** Sign-in, invitations and settings: the longest body their schemas allow is under 2 KB, with every character
  *  escaped. Routes that take more say so, and decide who is calling before they read it. */
@@ -45,10 +46,11 @@ const sha=(input:string)=>createHash('sha256').update(input).digest('hex');
 const emailSchema=z.string().trim().pipe(z.email()).transform(v=>v.toLowerCase());
 const inviteSchema=z.object({email:emailSchema,role:z.enum(ROLES).default('member')});
 const codeSchema=z.object({email:emailSchema,code:z.string().max(40).transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{6}$/)),name:z.string().trim().max(80).optional()});
+const ratePair=z.strictObject({from:z.enum(PAID_CURRENCIES),to:z.enum(PAID_CURRENCIES)}).refine(({from,to})=>from!==to);
 /** A refusal as the app and API read it: the English text, and the code the app translates it by. */
 const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
-export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** The folder of the build, with the app and its source maps. */dist?:string;/** The backup that is running, if any: nothing is written then that can wait. */backup?:()=>Promise<unknown>|undefined;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
+export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;/** Example quotes of Wise, for the exchange rate; empty turns it off. */ratesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** The folder of the build, with the app and its source maps. */dist?:string;/** The backup that is running, if any: nothing is written then that can wait. */backup?:()=>Promise<unknown>|undefined;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
 export async function createApp(config:Config):Promise<FastifyInstance>{
  const secure=process.env.NODE_ENV==='production'||!!config.secureCookies;
@@ -157,6 +159,13 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
    // Nominatim repeats the place's name at the start of the address; keep the address itself.
    return rows.slice(0,5).map(r=>{const name=r.name||r.display_name.split(',')[0];const address=r.display_name.startsWith(`${name}, `)?r.display_name.slice(name.length+2):r.display_name;return {name,address};});
   }catch{reply.status(502);return failed('ADDRESS_LOOKUP_FAILED');}
+ });
+ /** Today's exchange rate, offered beside a typed one. Nothing about the trip or the person goes out. */
+ const rateOf=config.ratesUrl?rateSource(config.ratesUrl):undefined;
+ app.get('/api/v1/rates',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async(request,reply)=>{
+  auth(request);const {from,to}=ratePair.parse(request.query);
+  if(!rateOf){chosen.add(request);reply.status(503);return failed('RATE_LOOKUP_OFF');}
+  try{return await rateOf(from,to);}catch{reply.status(502);return failed('RATE_LOOKUP_FAILED');}
  });
  app.get('/api/v1/me/tokens',async request=>config.store.listAccessTokens(sessionUser(request)));
  app.post('/api/v1/me/tokens',{config:{rateLimit:{max:20,timeWindow:'1 hour'}}},async(request,reply)=>{

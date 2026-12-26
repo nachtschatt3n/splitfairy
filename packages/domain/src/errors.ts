@@ -40,6 +40,8 @@ export const ERRORS={
  ITEM_NOT_FOUND:'Item not found',
  ADDRESS_LOOKUP_OFF:'Address lookup is not available',
  ADDRESS_LOOKUP_FAILED:'Address lookup failed; type the address instead',
+ RATE_LOOKUP_OFF:'This Splitfairy does not fetch exchange rates.',
+ RATE_LOOKUP_FAILED:'Wise did not give a rate. Try again later, or type the rate.',
  // Trip and members
  TRIP_ARCHIVED:'Trip is archived',
  TRIP_CURRENCY_UNSUPPORTED:'Unsupported trip currency',

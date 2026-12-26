@@ -42,7 +42,7 @@ Every answer under `/api/` carries a random `X-Request-Id`. An ID the client sen
 
 [Feedback](../security/privacy.md#feedback) lists the last requests of the sender with the ID of each one that failed. To find the line, open the report at `/account/reports`, unfold "Technical details" and search the log for the ID.
 
-The line replaces `request failed` of v1.1.0 and earlier, so change alert rules that match that `msg`. It also covers failures with a text of their own, such as `502` when an invitation could not be mailed or the places service does not answer, `503` when too much is going on at once and `507` when space runs out. While the server shuts down, or when the address lookup is switched off (an empty `PLACES_URL`), it can answer `503` with an ID that no line has.
+The line replaces `request failed` of v1.1.0 and earlier, so change alert rules that match that `msg`. It also covers failures with a text of their own, such as `502` when an invitation could not be mailed or the places service or Wise does not answer, `503` when too much is going on at once and `507` when space runs out. While the server shuts down, or when the address lookup is switched off (an empty `PLACES_URL`), it can answer `503` with an ID that no line has.
 
 When there are new reports, the hourly check sends the administrator one mail and writes `feedback mail sent` with their `count`. `feedback mail failed` means the next hour tries again. The first check runs one minute after a start.
 

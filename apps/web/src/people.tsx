@@ -10,6 +10,7 @@ import {api} from './api.js';
 import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,fmt,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
+import {RateOffer} from './rate-offer.js';
 import {rateField} from './paid-in.js';
 import {builtBy,builtLike} from './overlay.js';
 import {discardPhoto,cachedTrip,localDb,pendingFor,trusted,type Pending} from './offline.js';
@@ -153,6 +154,7 @@ function RateForm({trip,currency,save,busy,onTyped,onSaved}:{trip:Trip;currency:
  return <form className="inline-form rate-form" aria-label={currency} onSubmit={submit}>
   <label>{t.trip.rateLabel(one,worth)}<input inputMode="decimal" value={rateText} onChange={e=>{setTyped({text:e.target.value,opened:typed?.opened??trip});setError('');onTyped();}} placeholder={example}/></label>
   {valid&&<p className="rate-example" role="status">{t.trip.rateExample(`100 ${currency}`,formatCurrency(convertCents(100_00,value),own))}</p>}
+  <RateOffer foreign={currency} own={own} onUse={found=>{setTyped({text:rateField(turned?turnedRate(found):found),opened:typed?.opened??trip});setError('');onTyped();}}/>
   {error&&<p className="form-error" role="alert">{error}</p>}
   <div className="rate-actions"><Button kind="secondary" type="submit" disabled={busy}>{rateText.trim()||current===undefined?t.trip.saveRate:t.trip.turnOff}</Button>
    <button type="button" className="text-button" onClick={()=>{setTurned(!turned);setError('');}}>{t.trip.turnRound(worth,one)}</button>

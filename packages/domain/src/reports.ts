@@ -52,6 +52,7 @@ export const ROUTES=[
  'POST /api/v1/trips/:tripId/photos','GET /api/v1/trips/:tripId/photos/:photoId','DELETE /api/v1/trips/:tripId/photos/:photoId',
  'POST /api/v1/trips/:tripId/files','GET /api/v1/trips/:tripId/files/:fileId','DELETE /api/v1/trips/:tripId/files/:fileId',
  'GET /api/v1/places',
+ 'GET /api/v1/rates',
  'POST /api/v1/feedback','DELETE /api/v1/feedback/:submission',
  'GET /api/v1/admin/feedback','GET /api/v1/admin/feedback/:id/picture','PATCH /api/v1/admin/feedback/:id','DELETE /api/v1/admin/feedback/:id',
  'GET /api/v1/admin/crashes','DELETE /api/v1/admin/crashes/:id','GET /api/v1/admin/statistics',
