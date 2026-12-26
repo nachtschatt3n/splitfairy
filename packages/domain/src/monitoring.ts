@@ -114,7 +114,6 @@ export const daySchema=z.strictObject({
  browser:z.enum(BROWSERS),system:z.enum(SYSTEMS),
  /** The one the app is shown in, not those of the device. */
  language:z.enum(LANGUAGES),
- /** As an app, or in a tab of the browser. */
 }).refine(({pages,functions,starts})=>[pages,functions,starts].some(counts=>Object.keys(counts).length));
 export type DayReport=z.infer<typeof daySchema>;
 /** The privacy text names every one. */

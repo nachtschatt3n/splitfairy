@@ -1,6 +1,8 @@
 # Security review
 
-This covers the crash reports, and an earlier question that asked only about the size of the screen. The general question about how the app is used, its counting and its overview (P06, P07) are **not reviewed yet**.
+The crash reports were reviewed first, together with an earlier question about the size of the screen alone. The general question about how the app is used came later and was reviewed by itself.
+
+## Crash reports
 
 **Security approved** at pre-squash commit `48d04ac`, with three minor findings. **Privacy: changes required** there, and both **approved** at pre-squash commit `57f66e7`.
 
@@ -13,7 +15,18 @@ This covers the crash reports, and an earlier question that asked only about the
 | Low | After a no, an app still open on another device sends one more size. The server refuses it. | The privacy text says so. |
 | Low | Two texts did not say that feedback names the window size, and that a token can read the answer. | Corrected. |
 
-Confirmed:
+## How the app is used
+
+**Privacy: changes required** at pre-squash commit `de140be`, and **approved** with security at pre-squash commit `7bc4b79`.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| High | The question did not name everything that was counted: whether the app is installed was missing. | It is no longer counted. |
+| Low | The privacy text said that nothing that failed is counted. A change kept on the device counts before the server answers. | Corrected. |
+| Low | The setting showed the answers before the explanation. | The explanation comes first. |
+| Low | Some German and English sentences read badly. | The English ones are corrected. The German question stays as the operator approved it. |
+
+## Confirmed
 
 - **The open route.** The body, the memory, the rows and the cost of the lookup are limited. Forged addresses, line breaks and file names did not get through.
 - **What a crash says.** No message, account, address or trip in the request, the database or the log.

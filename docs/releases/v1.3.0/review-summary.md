@@ -1,8 +1,10 @@
 # Code review
 
-This covers the crash reports, and an earlier question that asked only about the size of the screen. The general question about how the app is used, its counting and its overview (P06, P07) are **not reviewed yet**.
+The crash reports were reviewed first, together with an earlier question about the size of the screen alone. The general question about how the app is used came later and was reviewed by itself.
 
-**Approved** at pre-squash commit `48d04ac`, with two minor findings. The corrections for all three reviews were **approved** at pre-squash commit `57f66e7`, with two minor findings. After that only documents changed.
+## Crash reports
+
+**Approved** at pre-squash commit `48d04ac`, with two minor findings. The corrections for all three reviews were **approved** at pre-squash commit `57f66e7`, with two minor findings.
 
 | Severity | Finding | Fix |
 |---|---|---|
@@ -10,5 +12,15 @@ This covers the crash reports, and an earlier question that asked only about the
 | Low | No test covered an answer that turns to no while a size is coming in. | Tested. |
 | Low | A flood of invented reports fills the memory until the next write, and a new real crash in that time leaves no trace. | Open, see the [follow-ups](improvements.md). |
 | Low | "Equal ones share a line" was not exact. | The text says "at the same position". |
+
+## How the app is used
+
+**Changes required** at pre-squash commit `de140be`, because of the first finding. The corrections were **approved** at pre-squash commit `7bc4b79`. After that one line of the [guide for the administrator](../../operations/analytics.md) and a comment were corrected.
+
+| Severity | Finding | Fix |
+|---|---|---|
+| High | It was counted whether the app is installed, and the question did not say so. | It is no longer counted. The operator had approved the question word for word. |
+| Low | A finished day was lost when the server refused it for the moment. | It waits when the answer says that nothing was taken. |
+| Low | After a rollback the counts stay on the device. | Open, see the [follow-ups](improvements.md). |
 
 Not covered by the reviews: the image build with its check for source maps, a real iPhone, and Firefox outside CI.

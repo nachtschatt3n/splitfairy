@@ -26,7 +26,7 @@ The last part of `/account/reports` shows what the devices of people counted who
 | Pages | How often a page or form was opened. |
 | Functions | How often something was finished, such as an expense typed in. An action without a connection counts when it is saved on the device. |
 | Start of the app | How often the first page took that long. A start is left out if somebody had to sign in first or the app was in the background. |
-| Devices | Days of use by browser, system, language, and app or browser page. |
+| Devices | Days of use by browser, system and language. |
 | Window sizes | Days of use for one combination of width, height, pixel ratio and phone, tablet or computer. |
 
 A day of use is one device on one day. 30 can be one phone on 30 days or 30 phones on one day. Nothing says which numbers belong to the same device, and there is no total of pages or functions.
