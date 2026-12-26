@@ -1,6 +1,6 @@
 # Code review
 
-**Changes required** at pre-squash commit `467d93d`, because of the first two findings. The corrections were **approved** at pre-squash commit `6d29e0e`. After that only documents changed.
+**Changes required** at pre-squash commit `467d93d`, because of the first two findings. The corrections were **approved** at pre-squash commit `6d29e0e`. After that documents changed, and two browser tests that still expected the old texts.
 
 | Severity | Finding | Fix |
 |---|---|---|

@@ -225,7 +225,7 @@ test('a dollar expense queued offline is kept with the reason when the rate went
  const parked=page.locator('.conflict');
  await expect(parked).toContainText('Your expense change was not accepted');
  await expect(parked).toContainText('not taking USD amounts');
- await expect(parked.locator('pre').first()).toContainText('"entryTotal": 7950');
+ for(const line of ['Title: Taxi','Total: €73.14','Amount paid: $79.50','Exchange rate: 0.92'])await expect(parked.locator('pre').first()).toContainText(line);
  // Nothing is dropped and nothing is re-converted: with a rate back, the same record goes through.
  trip.foreignRate=.8;trip.version++;
  await page.getByRole('button',{name:'Check for updates'}).click();
