@@ -115,7 +115,10 @@ describe('comparing refused changes in German',()=>{
   expect(html).not.toMatch(/entryTotal|&quot;|4000|posted/);
   // A record an older version stored may lack fields.
   expect(refused('expense',{id:'x',title:'Alt'},'save','rejected')).toContain('Titel: Alt');
-  setLanguage('en');expect(refused('expense',{id:'x',total:4000},'save','rejected')).toContain('&quot;total&quot;: 4000');
+  // English says the same, and shows no stored record either.
+  setLanguage('en');const english=refused('expense',queued,'save','rejected');
+  for(const text of ['Total: €40.00','Paid by: \nUlme €15.00','Status: Posted'])expect(english).toContain(text);
+  expect(english).not.toMatch(/entryTotal|&quot;|4000|posted/);
  });
  it('adds up the parts of one share, per person and per family',()=>{
   const items=(...splits:any[])=>plain(describeExpense({...expense([split({})]),lines:[{id:'l',label:'Taxi',amount:1000,splits}]},trip).lines[1]).split(' · ').at(-1);

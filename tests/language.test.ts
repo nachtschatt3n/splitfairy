@@ -211,7 +211,9 @@ describe('errors',()=>{
   const aborted=(message:string)=>Object.assign(new Error(message),{name:'AbortError'}),names=Dexie as unknown as Record<string,new(message:string)=>Error>;
   const full=()=>[aborted('QuotaExceededError '),new names.AbortError('QuotaExceededError'),new names.QuotaExceededError('no room'),new DOMException('no room','QuotaExceededError'),Object.assign(aborted('x'),{inner:new DOMException('no room','QuotaExceededError')})];
   const other=aborted('Transaction aborted');
-  expect(notKept(other)).toBe(other);expect(full().map(e=>errorText(notKept(e),'Failed'))).toEqual(full().map(e=>e.message));
+  expect(notKept(other)).toBe(other);for(const e of full())expect(errorText(notKept(e),'Failed')).toBe('This device has no room left. Your change was not kept.');
+  expect(errorText(JSON.parse(JSON.stringify(storedError(notKept(full()[0])))))).toBe('This device has no room left. Your change was not kept.');
+  expect(full().map(e=>errorText(e,'Failed'))).toEqual(full().map(e=>e.message));
   setLanguage('de');
   for(const e of full())expect(errorText(notKept(e),'Ging nicht')).toBe('Auf diesem Gerät ist kein Speicherplatz mehr frei. Deine Änderung wurde nicht gespeichert.');
   // Elsewhere the change may well be on the server, so nothing is said about it.
