@@ -25,6 +25,8 @@ import {localDay} from './day.js';
 import {CodedError,ERRORS,errorMessage,inputCode,type ErrorArgs,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {LANGUAGES} from '../../../packages/domain/src/language.js';
 import {loggedRoute} from '../../../packages/domain/src/reports.js';
+import {KeyError,wiseReader,type Fetch} from './wise-fetch.js';
+import {WiseKeys,keyShape,tries} from './wise-keys.js';
 import {listLinks,listSize,readLink,removeLink,saveLink} from './wise.js';
 import {announceFeedback,pruneFeedback,registerFeedback} from './feedback.js';
 import {registerMonitoring} from './monitoring.js';
@@ -50,7 +52,7 @@ const ratePair=z.strictObject({from:z.enum(PAID_CURRENCIES),to:z.enum(PAID_CURRE
 /** A refusal as the app and API read it: the English text, and the code the app translates it by. */
 const failed=<C extends ErrorCode>(code:C,...args:ErrorArgs<C>)=>({error:errorMessage(code,...args),code,...(args[0]?{params:args[0]}:{})});
 export type Mail=(to:string,subject:string,text:string,html?:string)=>Promise<void>;
-export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;/** Example quotes of Wise, for the exchange rate; empty turns it off. */ratesUrl?:string;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** The folder of the build, with the app and its source maps. */dist?:string;/** The backup that is running, if any: nothing is written then that can wait. */backup?:()=>Promise<unknown>|undefined;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
+export type Config={/** Default for the admin's sign-up switch (SIGNUP_OPEN); the admin can change it in the app. */signupOpen?:boolean;/** Canonical origin for all outbound links. */publicUrl?:string;trustedProxies?:string[];/** Time zone for sending reminders in the daytime. */timeZone?:string;/** Nominatim-compatible search for restaurant addresses; empty turns lookup off. */placesUrl?:string;/** Example quotes of Wise, for the exchange rate; empty turns it off. */ratesUrl?:string;/** Encrypts the Wise keys, 32 characters or more. Without it nobody can save one. */wiseKeySecret?:string;/** Only tests replace it. */wiseFetch?:Fetch;store:Store;adminEmail:string;secret:string;sendMail:Mail;dataDir:string;/** Where backups go; `backups` in the data folder by default. */backupDir?:string;/** The folder of the build, with the app and its source maps. */dist?:string;/** The backup that is running, if any: nothing is written then that can wait. */backup?:()=>Promise<unknown>|undefined;/** Free bytes on the volume of a folder; tests set it. */freeSpace?:(path:string)=>Promise<number>;startWorker?:boolean;secureCookies?:boolean;ollamaUrl?:string;ollamaModel?:string;logLevel?:string;/** Multiplies the per-IP sign-in limits; only the browser test server raises it. */authRateLimitFactor?:number};
 export function codeHash(secret:string,email:string,code:string){return createHmac('sha256',secret).update(`${email}:${code}`).digest('hex');}
 export async function createApp(config:Config):Promise<FastifyInstance>{
  const secure=process.env.NODE_ENV==='production'||!!config.secureCookies;
@@ -182,6 +184,34 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
   const saved=saveLink(config.store,user,link);reply.status(201);return saved;
  });
  app.delete('/api/v1/me/wise-links/:id',async request=>{removeLink(config.store,sessionUser(request),(request.params as {id:string}).id);return {ok:true};});
+ /*
+  * Fetching one's own transactions with a key of one's own (decision 020). For now only the administrator of this
+  * installation may: a sign-in link from the administrator would otherwise open other people's bank data.
+  */
+ const keys=config.wiseKeySecret?new WiseKeys(config.dataDir,config.wiseKeySecret):undefined;
+ if(keys)app.addHook('onClose',async()=>keys.close());
+ const wise=wiseReader(config.wiseFetch),mayCheck=tries(10),mayFetch=tries(10),mayUseKey=(user:User)=>!!keys&&user.email.toLowerCase()===adminEmail;
+ const keyUser=(request:FastifyRequest)=>{const user=sessionUser(request);if(!keys||!mayUseKey(user))throw new KeyError('KEY_OFF');return {user,keys};};
+ const keyState=(user:User)=>mayUseKey(user)?{available:true,savedOn:keys!.savedOn(user.id)}:{available:false,savedOn:null};
+ app.get('/api/v1/me/wise-key',async request=>keyState(sessionUser(request)));
+ app.put('/api/v1/me/wise-key',{bodyLimit:5120},async request=>{
+  const {user,keys}=keyUser(request),body=z.strictObject({key:z.string(),readOnly:z.boolean()}).safeParse(request.body);
+  if(!body.success||!keyShape.test(body.data.key))throw new KeyError('KEY_SHAPE');
+  if(!body.data.readOnly)throw new KeyError('KEY_READ_ONLY');
+  mayCheck(user.id);
+  // The old key stays until the new one has worked.
+  const profile=await wise.check(body.data.key);
+  sessionUser(request);keys.save(user.id,{key:body.data.key,profile},localDay(config.timeZone));return keyState(user);
+ });
+ app.delete('/api/v1/me/wise-key',async request=>{const {user,keys}=keyUser(request);keys.remove(user.id);return keyState(user);});
+ app.post('/api/v1/me/wise-rows',{bodyLimit:2048},async(request,reply)=>{
+  const {user,keys}=keyUser(request),{tripId}=z.strictObject({tripId:z.string().min(1).max(100)}).parse(request.body);
+  config.store.role(user,tripId);await answers.enter(request,reply,config.store.answerSize(tripId));
+  const trip=config.store.getTrip(user,tripId),day=(iso:string,days:number)=>new Date(Date.parse(iso)+days*86_400_000).toISOString().slice(0,10);
+  const from=day(trip.start,-14),to=day(trip.end,14);
+  const {key,profile}=keys.open(user.id);mayFetch(user.id);
+  return wise.rows(key,profile,from,to);
+ });
  const signupOpen=()=>{const v=config.store.setting('signup_open');return v===null?!!config.signupOpen:v==='true';};
  // Public: the sign-in screen says whether new people can sign up.
  app.get('/api/v1/config',async()=>({signupOpen:signupOpen()}));
@@ -487,6 +517,7 @@ export async function createApp(config:Config):Promise<FastifyInstance>{
  });
  await recoverPages(config.store,config.dataDir);
  config.store.reconcileAdmin(adminEmail);
+ const administrator=config.store.userByEmail(adminEmail);keys?.keepOnly(administrator?[administrator.id]:[]);
  const expireUsage=()=>{
   try{pruneUsage(config.store.db);}
   catch{app.log.warn('usage counter cleanup failed');}

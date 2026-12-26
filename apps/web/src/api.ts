@@ -3,6 +3,7 @@ import type {ErrorParams} from '../../../packages/domain/src/errors.js';
 import type {Language} from '../../../packages/domain/src/language.js';
 import {LOCAL_ERRORS,LocalError,unreachable} from './i18n/errors.js';
 import type {WiseLink,WiseLinkInput} from '../../../packages/domain/src/wise.js';
+import type {FetchedRows} from '../../../packages/domain/src/wise-activity.js';
 import {feedbackPaths,type FeedbackAnswer,type FeedbackInput,type Report,type ReportList} from '../../../packages/domain/src/reports.js';
 import {monitoringPaths,type CrashList,type StatisticsList} from '../../../packages/domain/src/monitoring.js';
 import {countFor} from './counting.js';
@@ -12,6 +13,8 @@ export type AccessToken={id:string;name:string;prefix:string;createdAt:string;la
 /** `code` and `params` are what a refusal is translated by (i18n/errors.ts). */
 export class ApiError extends Error{constructor(message:string,public status:number,public tripDenied=false,public code?:string,public params?:ErrorParams){super(message);}}
 const unreadable=()=>new ApiError(LOCAL_ERRORS.SERVER_UNREADABLE,503,false,'SERVER_UNREADABLE');
+/** `available`: this account may save a key. `savedOn`: the day it did. */
+export type WiseKeyState={available:boolean;savedOn:string|null};
 export type Invitation={id:string;tripId:string;tripName:string;role:string;expiresAt:string};
 let account='';
 export function bindAccount(id:string){account=id;traceOwner(id);countFor(id);}
@@ -72,6 +75,10 @@ export const api={
  createToken:(name:string)=>request<AccessToken&{token:string}>('/me/tokens',{method:'POST',body:JSON.stringify({name})}),
  revokeToken:(id:string)=>request<{ok:boolean}>(`/me/tokens/${id}`,{method:'DELETE'}),
  wiseLinks:()=>request<WiseLink[]>('/me/wise-links',{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
+ wiseKey:()=>request<WiseKeyState>('/me/wise-key',{headers:{'X-Splitfairy-Account':account},cache:'no-store'}),
+ saveWiseKey:(key:string,readOnly:boolean)=>request<WiseKeyState>('/me/wise-key',{method:'PUT',headers:{'X-Splitfairy-Account':account},body:JSON.stringify({key,readOnly})},40_000),
+ removeWiseKey:()=>request<WiseKeyState>('/me/wise-key',{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
+ wiseRows:(tripId:string)=>request<FetchedRows>('/me/wise-rows',{method:'POST',headers:{'X-Splitfairy-Account':account},body:JSON.stringify({tripId})},40_000),
  linkWise:(link:WiseLinkInput)=>request<WiseLink>('/me/wise-links',{method:'POST',headers:{'X-Splitfairy-Account':account},body:JSON.stringify(link)}),
  unlinkWise:(id:string)=>request<{ok:boolean}>(`/me/wise-links/${encodeURIComponent(id)}`,{method:'DELETE',headers:{'X-Splitfairy-Account':account}}),
  /** `owner` wrote it: whoever is signed in by now must not become its sender. */
