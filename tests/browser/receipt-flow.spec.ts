@@ -68,9 +68,12 @@ for(const viewport of [{name:'mobile',width:390,height:844},{name:'desktop',widt
   await page.getByRole('button',{name:'Review',exact:true}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByText('Totals match')).toBeVisible();
-  // Receipt date matches the only dinner, so food items start assigned to it; sunscreen is for everyone.
-  await expect(dialog.getByLabel('Assign item 1')).toHaveValue('dinner');
-  await dialog.getByLabel('Assign item 4').selectOption('');
+  // The only dinner that day is offered, not chosen. Everything was for it but the sunscreen, which both families share equally.
+  const plan=dialog.getByRole('combobox',{name:'For',exact:true});await expect(plan).toHaveValue('');await expect(dialog.getByText('Split equally between families')).toBeVisible();
+  for(const n of [1,2,3,5]){
+   await dialog.getByRole('group',{name:`Who shares item ${n}`}).getByRole('button',{name:'More…'}).click();
+   await dialog.getByLabel(`Assign item ${n}`).selectOption('dinner');
+  }
   await dialog.getByLabel('Paid by').selectOption('B');
   const summary=dialog.getByLabel('Totals by meal or activity');
   await expect(summary.getByText('Pasta night')).toBeVisible();
@@ -91,9 +94,9 @@ for(const viewport of [{name:'mobile',width:390,height:844},{name:'desktop',widt
   await expect(page.getByText('Receipt inbox')).toHaveCount(0);
   await shot(page,`${viewport.name}-expenses`);
   await page.getByRole('button',{name:viewport.name==='mobile'?'Settle':'Balances'}).click();
-  // Weber paid 15.47. Each item is split separately to the cent: Clara's dinner items 0.43+0.33+1.50-0.09=2.17, plus Clara 2.56 and Luca 1.28 of the sunscreen = 6.01.
+  // Weber paid 15.47. Each item is split separately to the cent: Clara's dinner items 0.43+0.33+1.50-0.09=2.17, plus half of the sunscreen, 4.48 = 6.65.
   await expect(page.getByText('pays Weber')).toBeVisible();
-  await expect(page.locator('.transfer-row')).toContainText('€6.01');
+  await expect(page.locator('.transfer-row')).toContainText('€6.65');
   await shot(page,`${viewport.name}-balances`);
  });
 }
@@ -301,15 +304,14 @@ test('review regression D07 lost confirmation and double tap keep a single poste
  expect(trip.expenses).toHaveLength(1);
 });
 
-test('review regression D08 correcting the date clears the suggested meal until assigned',async({page})=>{
+test('review regression D08 correcting the date changes no split, and no meal is filled in',async({page})=>{
  await mount(page,{trusted:false});
  await page.getByRole('button',{name:'Expenses'}).click();
  await page.getByRole('button',{name:'Review',exact:true}).click();
  const dialog=page.getByRole('dialog');
  await dialog.getByLabel('Date',{exact:true}).fill('2026-10-04');
  const confirm=dialog.getByRole('button',{name:'Confirm expense'});
- await expect(confirm).toBeDisabled();
- await dialog.getByRole('button',{name:'Apply to all'}).click();
+ await expect(dialog.getByRole('combobox',{name:'For',exact:true})).toHaveValue('');
  await expect(confirm).toBeEnabled();
 });
 

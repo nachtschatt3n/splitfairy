@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
+import {enteredAs,withEntered} from '../../../packages/domain/src/spread.js';
 import {STATISTICS_LIMITS,type AppWindow,type StatisticKind} from '../../../packages/domain/src/monitoring.js';
 import {answered,rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
 import {photoOf,removePhotos} from '../../../packages/domain/src/trip-picture.js';
@@ -598,7 +599,9 @@ export class Store{
    if(receipt.status!==next.status||receipt.expenseId!==next.expenseId){Object.assign(receipt,next);receipt.version++;}
   }
   if(old)this.recordRevision(tripId,old,actor);
-  return {...recorded,allocations,authorId:old?.authorId??actor.id};
+  // How the split was entered is kept only while it is true. An older app or an assistant that leaves it out loses nothing.
+  const entered=unchanged?old:enteredAs(e,trip);
+  return withEntered({...recorded,allocations,authorId:old?.authorId??actor.id},entered);
  }
  /** Carries out an answer about two saved expenses (decision 016) and says what it did, or nothing if it was already
   *  given. The client names the expenses and writes the notes of a merge; everything else is the server's own. */
@@ -707,7 +710,7 @@ export class Store{
      if(command.entity==='transport'&&(trip.legs??[]).some(l=>l.transportId===value.id))throw new InputError('TRANSPORT_IN_USE');
      if(command.entity==='event'&&trip.expenses.some(e=>e.status!=='void'&&e.lines.some(l=>l.splits.some(s=>s.eventId===value.id))))throw new InputError('EVENT_HAS_EXPENSE');
      // Voided expenses do not hold a plan back; they keep their split as a general one.
-     if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){if(!changed)this.recordRevision(tripId,e,actor);sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed)e.version++;}
+     if(command.entity==='event')for(const e of trip.expenses){let changed=false;for(const l of e.lines)for(const sp of l.splits)if(sp.eventId===value.id){if(!changed)this.recordRevision(tripId,e,actor);sp.eventId=null;delete sp.eventVersion;changed=true;}if(changed){if(e.split&&e.split.eventId===value.id){e.split.eventId=null;delete e.split.eventVersion;}e.version++;}}
      list.splice(index,1);
      if(command.entity==='event')for(const item of trip.shopping)if(item.eventId===value.id){item.eventId=null;item.version++;}
      if(command.entity==='stay'||command.entity==='event')removePhotos(trip,photoOf(value.id));

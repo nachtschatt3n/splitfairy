@@ -31,18 +31,20 @@ async function review(page:Page,over:Record<string,unknown>={}){
  const dialog=page.getByRole('dialog');
  await expect(dialog.getByText('Totals match')).toBeVisible();
  return {trip,writes,dialog,rate:dialog.getByLabel('Paid in USD, at a rate of'),confirm:dialog.getByRole('button',{name:'Confirm expense'}),
-  // Birch paid, everyone shares, except the soda, which was Birch's own.
+  // Birch paid, the families share equally, except the soda, which was Birch's own.
   assign:async()=>{
    await dialog.getByLabel('Paid by').selectOption('birch');
-   await dialog.getByRole('button',{name:'Apply to all'}).click();
    await dialog.getByRole('group',{name:'Who shares item 2'}).getByRole('button',{name:'Only Birch'}).click();
   }};
 }
-const line=(label:string,amount:number,weights=EVERYONE)=>({id:expect.any(String),label,amount,splits:[{amount,eventId:null,weights,fixed:[],personFixed:[]}]});
+const line=(label:string,amount:number,weights:unknown[])=>({id:expect.any(String),label,amount,splits:[{amount,eventId:null,weights,fixed:[],personFixed:[]}]});
+/** An item that follows the receipt. Its parts are checked for all of them together. */
+const follows=(label:string,amount:number)=>({id:expect.any(String),label,amount,whole:true,splits:[{amount,eventId:null,weights:[],fixed:expect.any(Array),personFixed:[]}]});
 /** The whole command, so a field that is added, dropped or changed fails the test. */
 const posted=(total:number,[burger,soda,coupon,tax]:number[],reading={})=>[{mutationId:expect.any(String),entity:'expense',action:'save',expectedVersion:0,value:{
  id:expect.any(String),title:'Bluebird Diner',date:'2026-03-03',category:'food',total,payers:[{familyId:'birch',amount:total}],
- lines:[line('Burger',burger),line('Soda',soda,BIRCH),line('Coupon',coupon),line('Sales tax',tax)],
+ lines:[follows('Burger',burger),line('Soda',soda,BIRCH),follows('Coupon',coupon),follows('Sales tax',tax)],
+ split:{amount:burger+coupon+tax,eventId:null,mode:'families',weights:[],fixed:expect.any(Array),personFixed:[]},
  notes:'',receiptIds:['r1'],status:'posted',version:0,...reading}}];
 
 test('H17 a dollar receipt on a euro trip is prefilled, shown converted and posted to the cent',async({page})=>{
@@ -52,7 +54,7 @@ test('H17 a dollar receipt on a euro trip is prefilled, shown converted and post
  await expect(rate).toHaveValue('0.9375');
  await expect(dialog.getByText('That is €20.26 at 0.9375.')).toBeVisible();
  await expect(dialog.getByText('Items $21.61 · Receipt $21.61')).toBeVisible();
- await expect(confirm).toBeDisabled();
+ await expect(confirm).toBeEnabled();
  await assign();
  await confirm.click();
  await expect.poll(()=>writes.length).toBe(1);

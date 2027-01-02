@@ -216,21 +216,23 @@ describe('turning a scanned dollar receipt into an expense',()=>{
   for(const bad of ['0','-1','abc','1e3'])
    expect(reviewSummary({...build(),rate:bad},trip).problems.join(' ')).toContain('rate used to turn');
  });
- it('refuses an amount fixed per family inside a custom split',()=>{
+ it('converts a split by family inside one item',()=>{
   const draft=build();
   const items=draft.items.map((item,index)=>index===0
    ?{...item,target:CUSTOM,custom:{mode:'families' as const,weights:[],fixed:[{familyId:'f1',amount:500}],personFixed:[],people:1}}
    :item);
-  expect(reviewSummary({...draft,items},trip).problems.join(' ')).toContain('fixes an amount per family or per person');
+  expect(reviewSummary({...draft,items},trip).problems).toEqual([]);
+  const [line]=expenseFromDraft({...draft,items},trip,'r',key).lines,[split]=line.splits;
+  expect([...split.fixed,...split.personFixed].reduce((n,f)=>n+f.amount,0)).toBe(line.amount);
  });
- it('refuses an amount fixed per PERSON inside a custom split',()=>{
-  // The shape the split editor actually produces for "exact" and "adjust" is personFixed, not
-  // fixed. A guard that only looked at `fixed` would let real user-entered amounts straight through.
+ it('converts an amount fixed per PERSON together with the rest of its item',()=>{
   const draft=build();
   const items=draft.items.map((item,index)=>index===0
-   ?{...item,target:CUSTOM,custom:{mode:'exact' as const,weights:[],fixed:[],personFixed:[{personId:'p1',amount:500}],people:1}}
+   ?{...item,target:CUSTOM,custom:{mode:'exact' as const,weights:[],fixed:[],personFixed:[{personId:'p1',amount:995}],people:1}}
    :item);
-  expect(reviewSummary({...draft,items},trip).problems.join(' ')).toContain('fixes an amount per family or per person');
+  expect(reviewSummary({...draft,items},trip).problems).toEqual([]);
+  const [line]=expenseFromDraft({...draft,items},trip,'r',key).lines,[split]=line.splits;
+  expect([...split.fixed,...split.personFixed].reduce((n,f)=>n+f.amount,0)).toBe(line.amount);
  });
  it('catches a mismatch that conversion would have hidden',()=>{
   // $10.00 of items against a $10.01 total. Both convert to the same 400 trip cents at this rate,

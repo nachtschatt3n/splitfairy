@@ -98,13 +98,13 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  const sheet=page.getByRole('dialog');
  await expect(sheet.getByRole('status')).toContainText('Totals match');
  await shot(page,testInfo,'receipt-review-top');
- // Two meals that day, so nothing is pre-assigned: send everything to dinner, then sunscreen to everyone.
- await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'Everyone'})).toHaveAttribute('aria-pressed','false');
- await expect(sheet.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
- const dinnerId=await sheet.getByLabel('Assign every item to').locator('option',{hasText:'Sardine dinner'}).getAttribute('value');
- await sheet.getByLabel('Assign every item to').selectOption(dinnerId!);await sheet.getByRole('button',{name:'Apply to all'}).click();
- await expect(sheet.getByLabel('Assign item 1')).toHaveValue(dinnerId!);
- await sheet.getByLabel('Assign item 4').selectOption('');
+ // It starts like an expense typed by hand, and could be confirmed at once. The whole receipt is for the dinner, except the sunscreen.
+ await expect(sheet.getByRole('group',{name:'Who shares item 1'}).getByRole('button',{name:'As above'})).toHaveAttribute('aria-pressed','true');
+ await expect(sheet.getByText('Split equally between families')).toBeVisible();await expect(sheet.getByRole('button',{name:'Confirm expense'})).toBeEnabled();
+ const plan=sheet.getByRole('combobox',{name:'For',exact:true}),dinnerId=await plan.locator('option',{hasText:'Sardine dinner'}).getAttribute('value');await plan.selectOption(dinnerId!);
+ const more=async(n:number)=>{await sheet.getByRole('group',{name:`Who shares item ${n}`}).getByRole('button',{name:'More…'}).click();};
+ await more(4);await sheet.getByLabel('Assign item 4').selectOption({label:'Custom split…'});await expect(sheet.locator('.receipt-item-split').getByRole('button',{name:'By family'})).toHaveAttribute('aria-pressed','true');
+ await more(2);
  // One family only: the summary counts that family's people (Ben); then back to dinner.
  await sheet.getByLabel('Assign item 2').selectOption({label:'Only Weber'});
  await expect(sheet.getByLabel('Totals by meal or activity')).toContainText('Only Weber');
@@ -113,7 +113,7 @@ test('organizer plans a trip, splits a receipt, settles up and switches trips',a
  await expect(sheet.getByLabel('Totals by meal or activity').locator('.assignment-row',{hasText:'Only Ana'})).toContainText('1 person');
  // Custom split: the same editor as a new expense, here exact amounts for two people.
  await sheet.getByLabel('Assign item 2').selectOption({label:'Custom split…'});
- const editor=sheet.locator('.receipt-item-split');
+ const editor=sheet.locator('.receipt-item-split').first();
  await expect(editor.getByRole('group',{name:'Split options'})).toBeVisible();
  await editor.getByRole('button',{name:'Exact amounts',exact:true}).click();
  const item2=Number((await sheet.getByLabel('Amount for item 2').inputValue()).replace(',','.'));

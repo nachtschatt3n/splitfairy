@@ -178,7 +178,9 @@ for(const trusted of [true,false])test.describe(trusted?'personal device':'share
   await world.open();
   await page.getByRole('button',{name:'Review',exact:true}).click();
   const review=page.getByRole('dialog');
-  await review.getByLabel('Paid by').selectOption({label:'Cedar'});await review.getByRole('button',{name:'Everyone',exact:true}).click();
+  await review.getByLabel('Paid by').selectOption({label:'Cedar'});
+  // The dinner was typed as shared equally by both people.
+  await review.getByRole('button',{name:'Other split options'}).click();await review.getByRole('button',{name:'Equally',exact:true}).click();
   await review.getByRole('button',{name:'Confirm expense'}).click();
   await expect(question(page)).toContainText('The receipt stays in the inbox.');
   await question(page).getByRole('button',{name:'One payment: save and compare'}).click();

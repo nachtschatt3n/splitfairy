@@ -1,4 +1,4 @@
-# v1.5.0 candidate: fetching transactions from Wise
+# v1.5.0: fetching transactions from Wise
 
 R04, for the administrator of an installation. Builds on v1.4.0. The rules are in [decision 020](../../architecture/decisions/020-fetching-from-wise.md), the gates in the [acceptance](acceptance.md).
 

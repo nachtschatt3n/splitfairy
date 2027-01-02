@@ -10,6 +10,8 @@ Amounts can also be paid in GBP, CHF, CAD, AUD, SEK, NOK, DKK, PLN or CZK. The t
 
 Historical family amounts come from allocations persisted on the expense. Metadata and payer-only edits preserve existing allocations. Changes to a split or total are validated against the new allocation and previewed in the browser. The prior expense version is saved in `expense_revisions` and available from the expense detail view to members with access to the trip.
 
+One split for several items is divided once and then spread over them as fixed amounts ([decision 021](decisions/021-one-split-for-a-receipt.md)).
+
 A missing posted allocation blocks statements, repayment and archiving. An organizer can save unchanged amounts, payers and split to recover missing shares from the immediately preceding matching posted revision. Inspect the history and retain a backup first. If verification fails, stop and compare a known-good backup. Never reconstruct old shares from current family membership.
 
 A stay and its booking cost use one command and one database transaction. The server checks both versions and the author's permission. Clearing a linked cost voids the expense and unlinks it. Unchanged retries reuse the mutation ID. Posted and void expenses cannot return to draft. Repayment mutation evidence survives normal retry-history pruning.

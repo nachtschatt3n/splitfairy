@@ -9,34 +9,36 @@ trip.people=[{id:'a1',name:'Ana',familyId:'A',weight:1,version:1},{id:'a2',name:
 trip.events=[{id:'dinner',title:'Pasta night',date:'2026-10-02',kind:'dinner',owner:'',notes:'',participants:[{id:'a1',weight:1},{id:'b1',weight:1}],version:3},{id:'hike',title:'Hike',date:'2026-10-03',kind:'activity',owner:'',notes:'',participants:[],version:1}];
 const receipt:Receipt={id:'r',status:'review',merchant:'Coop',date:'2026-10-02',total:1250,items:[{label:'Pasta',amount:400},{label:'Sunscreen',amount:900},{label:'Bottle deposit',amount:-50}],error:null,version:2,authorId:'u'};
 let n=0;const key=()=>`k${n++}`;
+/** A review in which somebody has chosen the dinner for every item. */
+const forDinner=()=>{const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);for(const item of draft.items)item.target='dinner';return draft;};
 describe('receipt review draft',()=>{
  it('parses European and dotted amounts strictly',()=>{expect(parseCents('4,99')).toBe(499);expect(parseCents('-0.5')).toBe(-50);expect(parseCents('4.999')).toBeNull();expect(parseCents('abc')).toBeNull();});
- it('pre-assigns items to the only meal on the receipt date',()=>{const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);expect(draft.items.every(i=>i.target==='dinner')).toBe(true);expect(draft.total).toBe('12.50');});
+ it('never chooses the only meal on the receipt date by itself',()=>{const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);expect(draft.items.every(i=>i.target==='')).toBe(true);expect(draft.total).toBe('12.50');});
  it('summarises totals per assignment and reconciles with the receipt',()=>{
-  const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);draft.payer='B';draft.items[1].target='';
+  const draft=forDinner();draft.payer='B';draft.items[1].target='';
   const summary=reviewSummary(draft,trip);
   expect(summary.ready).toBe(true);expect(summary.difference).toBe(0);
-  expect(summary.groups).toEqual([{target:'',name:'General · everyone',people:3,amount:900,items:1},{target:'dinner',name:'Pasta night',people:2,amount:350,items:2}]);
+  expect(summary.groups).toEqual([{target:'',name:'As above',people:3,amount:900,items:1},{target:'dinner',name:'Pasta night',people:2,amount:350,items:2}]);
  });
  it('blocks confirmation on mismatch, bad amounts and events nobody joins',()=>{
-  const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);draft.items[0].amount='3.00';draft.items[1].amount='x';draft.items[2].target='hike';
+  const draft=forDinner();draft.items[0].amount='3.00';draft.items[1].amount='x';draft.items[2].target='hike';
   const summary=reviewSummary(draft,trip);
   expect(summary.ready).toBe(false);
   expect(summary.problems.join(' ')).toMatch(/amount like/);expect(summary.problems.join(' ')).toMatch(/Hike has nobody/);
  });
  it('builds a balanced expense that the domain can allocate',()=>{
-  const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);draft.payer='B';draft.items[1].target='';
+  const draft=forDinner();draft.payer='B';draft.items[1].target='';
   const expense=expenseFromDraft(draft,trip,'r',key);
   expect(expense).toMatchObject({title:'Coop',date:'2026-10-02',total:1250,payers:[{familyId:'B',amount:1250}],receiptIds:['r'],status:'posted'});
   expect(expense.lines[0].splits[0]).toMatchObject({eventId:'dinner',eventVersion:3,weights:trip.events[0].participants});
   const allocations=allocateExpense({total:expense.total,payers:expense.payers,splits:expense.lines.flatMap(l=>l.splits)},trip.people);
   expect(allocations.reduce((s,a)=>s+a.amount,0)).toBe(1250);
   const byFamily=(f:string)=>allocations.filter(a=>a.familyId===f).reduce((s,a)=>s+a.amount,0);
-  // Pasta night (350) split Ana/Ben; sunscreen (900) split Ana 1, Leo .5, Ben 1.
-  expect(byFamily('A')).toBe(175+360+180);expect(byFamily('B')).toBe(175+360);
+  // Pasta night (350) split Ana/Ben; sunscreen (900) equally between the families.
+  expect(byFamily('A')).toBe(175+450);expect(byFamily('B')).toBe(175+450);
  });
  it('charges an item to one family only, split among its people',()=>{
-  const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);draft.payer='B';
+  const draft=forDinner();draft.payer='B';
   draft.items[1].target=familyTarget('A');
   const summary=reviewSummary(draft,trip);
   expect(summary.ready).toBe(true);
@@ -50,7 +52,7 @@ describe('receipt review draft',()=>{
   expect(byFamily('A')).toBe(175+900);expect(byFamily('B')).toBe(175);
  });
  it('charges an item to one person, or to a custom split from the split editor',()=>{
-  const draft=draftFromReceipt(receipt,trip,'2026-10-04',key);draft.payer='B';
+  const draft=forDinner();draft.payer='B';
   draft.items[1].target=personTarget('a2');
   let summary=reviewSummary(draft,trip);
   expect(summary.groups.find(g=>g.target===personTarget('a2'))).toMatchObject({name:'Only Leo',people:1,amount:900});
@@ -69,13 +71,14 @@ describe('receipt review draft',()=>{
  });
 });
 
-it('D08 requires a valid date, deliberate sharing and bounded integer extractions',()=>{
+it('D08 requires a valid date and bounded integer extractions',()=>{
  for(const date of ['','2026-02-31']){
   const draft=draftFromReceipt({...receipt,date},trip,receipt.date,key);
   expect(draft.date).toBe('');
   expect(reviewSummary(draft,trip).problems).toContain('Choose a date.');
   draft.date=receipt.date;
-  expect(reviewSummary(draft,trip).ready).toBe(false);
+  // Nothing else is missing: the items follow the split of the receipt.
+  expect(reviewSummary(draft,trip).ready).toBe(true);
  }
  for(const amount of [100_000_001,-100_000_001,1.1]){
   const draft=draftFromReceipt({...receipt,total:amount,items:[{label:'Bread',amount}]},trip,receipt.date,key);

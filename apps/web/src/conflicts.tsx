@@ -1,5 +1,6 @@
 import {answerError,errorText} from './i18n/errors.js';
 import {useState} from 'react';
+import {replan} from '../../../packages/domain/src/spread.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
 import {describeExpense,describeItem,differences,propose} from './compare.js';
@@ -112,8 +113,6 @@ function ReviewExpense({command,trip,refresh}:{command:Command;trip:Trip;refresh
 
 /** What was paid, under the same three names for every currency. */
 const stated=<E extends Pick<ExpenseInput,'entryCurrency'|'entryTotal'|'entryRate'|'paid'>>(e:E)=>{const paid=entryOf(e);return {...e,entryCurrency:paid?.currency,entryTotal:paid?.total,entryRate:paid?.rate};};
-/** Who shares, whatever the order. */
-const joining=(rows:{id:string;weight:number}[])=>rows.filter(p=>p.weight>0).map(p=>`${p.id} ${p.weight}`).sort().join();
 function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof expenseSchema.parse>;command:Command;trip:Trip;refresh:()=>void}){
  const [title,setTitle]=useState(draft.title),[error,setError]=useState('');
  const current=trip.expenses.find(e=>e.id===draft.id);
@@ -129,18 +128,12 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
  // From a version that does not know this currency, with another amount: the server cannot tell what was paid.
  if(current?.paid&&next.paid===undefined&&!next.entryCurrency&&next.total!==current.total)reason=t.paidUnknown(current.paid.currency);
  let regrouped=false;
- for(const line of next.lines)for(const split of line.splits){
-  if(!split.eventId)continue;
-  const event=trip.events.find(e=>e.id===split.eventId);
-  if(!event){reason=t.planRemoved;continue;}
-  if(joining(event.participants)!==joining(split.weights))regrouped=true;
-  split.eventVersion=event.version;split.weights=event.participants;
- }
+ try{const plans=replan(next,trip);regrouped=plans.regrouped;if(plans.removed)reason=t.planRemoved;}catch{reason=t.checkTotals;}
  let allocations:ReturnType<typeof allocateExpense>=[];
  try{allocations=allocateExpense({...next,splits:next.lines.flatMap(l=>l.splits)},trip.people);}
  catch{reason=t.checkTotals;}
  // A credit on a receipt is stored as fixed amounts for families, worked out from who shared the items then. Only the review can do that again.
- if(!reason&&regrouped&&next.lines.some(l=>l.amount<0&&l.splits.some(s=>s.fixed.length)))
+ if(!reason&&regrouped&&next.lines.some(l=>l.amount<0&&!l.whole&&l.splits.some(s=>s.fixed.length)))
   reason=!current&&trip.receipts.some(r=>r.status==='review'&&next.receiptIds.includes(r.id))?t.reviewAgain:t.enterAgain;
  const resubmit=async()=>{
   if(!trusted()||!confirm(t.askSubmit))return;

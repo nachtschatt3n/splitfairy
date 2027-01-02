@@ -13,7 +13,7 @@ const EN={
  closed:(c:string)=>`This trip is not taking ${c} amounts`,noRate:'This trip has no exchange rate for GBP',history:'View history',version:'Version 1 · posted · €119.93 · paid in GBP',
  stay:'Add stay',stayPayer:'Paid by (optional)',stayName:'Name',cost:(c:string)=>`Booking cost (optional) · ${c}`,recorded:'Booking cost: €50.78 (paid in CHF: CHF 47.35)',
  review:'Review',question:(sign:string)=>`The receipt shows “${sign}”. Which currency is this?`,typedBefore:'These amounts were typed in an older version. Which currency are they in?',noSign:'The receipt does not show a currency. Which one is it?',other:'Another currency',unclear:'currency unclear',readAs:'The scan read GBP (British Pound).',chose:(c:string)=>`You chose ${c}.`,chooseIt:'Choose the currency of the receipt.',
- total:(c:string)=>`Receipt total (${c})`,printed:'Printed in',rate:(c:string)=>`Paid in ${c}, at a rate of`,all:'Apply to all',confirm:'Confirm expense',match:'Totals match',date:'Date',
+ total:(c:string)=>`Receipt total (${c})`,printed:'Printed in',rate:(c:string)=>`Paid in ${c}, at a rate of`,confirm:'Confirm expense',match:'Totals match',date:'Date',
  name:'What was it?',clash:'Your expense change clashed with a newer edit',compare:'Compare and resubmit expense',submit:'Submit reviewed expense',refused:'Your expense change was not accepted',retry:'Retry unchanged',compareServer:'Compare with the server',saveMine:'Save my version',settingsClash:'Your trip change clashed with a newer edit',
  paidUnknown:'your change does not say how much',changed:['Changed amount paid','Changed exchange rate'],
 };
@@ -24,7 +24,7 @@ const DE:typeof EN={
  closed:c=>`Diese Reise nimmt keine Beträge in ${c} an`,noRate:'Für GBP ist auf dieser Reise kein Wechselkurs hinterlegt',history:'Verlauf anzeigen',version:'Version 1 · eingetragen · 119,93 € · bezahlt in GBP',
  stay:'Unterkunft hinzufügen',stayPayer:'Bezahlt von (optional)',stayName:'Name',cost:c=>`Buchungskosten (optional) · ${c}`,recorded:'Buchungskosten: 50,78 € (bezahlt in CHF: 47,35 CHF)',
  review:'Prüfen',question:sign=>`Auf dem Beleg steht „${sign}“. Welche Währung ist das?`,typedBefore:'Diese Beträge wurden in einer älteren Version eingegeben. In welcher Währung sind sie?',noSign:'Auf dem Beleg steht keine Währung. Welche ist es?',other:'Andere Währung',unclear:'Währung unklar',readAs:'Gelesen als GBP (Britisches Pfund).',chose:c=>`Du hast ${c} gewählt.`,chooseIt:'Wähle die Währung des Belegs.',
- total:c=>`Summe des Belegs (${c})`,printed:'Währung auf dem Beleg',rate:c=>`Bezahlt in ${c}, zum Kurs`,all:'Für alle übernehmen',confirm:'Ausgabe bestätigen',match:'Die Summen stimmen',date:'Datum',
+ total:c=>`Summe des Belegs (${c})`,printed:'Währung auf dem Beleg',rate:c=>`Bezahlt in ${c}, zum Kurs`,confirm:'Ausgabe bestätigen',match:'Die Summen stimmen',date:'Datum',
  name:'Wofür war das?',clash:'Ausgabe: Jemand anderes hat inzwischen auch etwas geändert',compare:'Ausgabe vergleichen und neu senden',submit:'Geprüfte Ausgabe senden',refused:'Ausgabe: Deine Änderung wurde nicht angenommen',retry:'Unverändert noch einmal senden',compareServer:'Mit dem Server vergleichen',saveMine:'Meine Version speichern',settingsClash:'Reiseeinstellungen: Jemand anderes hat inzwischen auch etwas geändert',
  paidUnknown:'deine Änderung sagt nicht, wie viel',changed:['Bezahlter Betrag geändert','Wechselkurs geändert'],
 };
@@ -115,7 +115,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
 
   await expect(page.locator('.receipt-row')).toContainText(german?/249,00\sSEK/:/SEK\s249\.00/);
   await page.getByRole('button',{name:w.review,exact:true}).click();
-  await expect(dialog.getByLabel(w.total('SEK'))).toHaveValue(local('249.00'));await dialog.getByRole('combobox',{name:w.payer,exact:true}).selectOption('elm');await dialog.getByRole('button',{name:w.all}).click();
+  await expect(dialog.getByLabel(w.total('SEK'))).toHaveValue(local('249.00'));await dialog.getByRole('combobox',{name:w.payer,exact:true}).selectOption('elm');
   await expect(dialog.getByText(w.match)).toBeVisible();await expect(dialog.getByText(german?/^Das sind 21,74\s€ zum Kurs 0,0873\.$/:'That is €21.74 at 0.0873.')).toBeVisible();await fits(page,'receipt');
   await dialog.getByRole('button',{name:w.confirm}).click();await expect(dialog).toHaveCount(0);
   await expect.poll(()=>world.trip().expenses[1]?.lines.map(l=>l.amount)).toEqual([1392,784,-2]);expect(world.trip().expenses[1]).toMatchObject({total:2174,paid:{currency:'SEK',total:24900,rate:.0873}});expect(balance()).toBe(-64);
@@ -188,7 +188,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
   await page.getByRole('button',{name:w.review,exact:true}).click();
   const question=dialog.getByRole('group',{name:w.question('$')});
   await expect(question.getByRole('button')).toHaveText([/^USD/,/^CAD/,/^AUD/]);await expect(question.getByLabel(w.other)).toHaveValue('');
-  await expect(dialog.getByLabel(w.printed)).toHaveCount(0);await expect(dialog.getByText(w.chooseIt)).toBeVisible();await dialog.getByRole('button',{name:w.all}).click();await expect(confirm).toBeDisabled();
+  await expect(dialog.getByLabel(w.printed)).toHaveCount(0);await expect(dialog.getByText(w.chooseIt)).toBeVisible();await expect(confirm).toBeDisabled();
   expect(await dialog.innerText()).not.toMatch(/€\d|\d\s€|\(\)/);await fits(page,'question');
   await question.getByRole('button',{name:/^CAD/}).press('Enter');await expect(question).toHaveCount(0);
   await expect(dialog.getByLabel(w.printed)).toHaveValue('CAD');await expect(dialog.getByLabel(w.printed)).toBeFocused();
@@ -202,7 +202,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
   world.settings({rates:{SEK:.0873}});world.put(trip=>{trip.receipts.push(scanned({date:'',reading:{printed:'none',total:2000,items:[{label:'Bread',amount:2000}],pages:1}}));});
   await world.open('spend');const {dialog}=world;await page.getByRole('button',{name:w.review,exact:true}).click();
   const question=dialog.getByRole('group',{name:w.noSign});await expect(question.getByRole('button')).toHaveText([/^EUR/,/^SEK/]);
-  await question.getByRole('button',{name:/^EUR/}).click();await dialog.getByLabel(w.date,{exact:true}).fill('2026-03-04');await dialog.getByRole('button',{name:w.all}).click();
+  await question.getByRole('button',{name:/^EUR/}).click();await dialog.getByLabel(w.date,{exact:true}).fill('2026-03-04');
   await dialog.getByRole('button',{name:w.confirm}).click();await expect(dialog).toHaveCount(0);
   await expect.poll(()=>world.trip().expenses[0]?.total).toBe(2000);expect(entryOf(world.trip().expenses[0])).toBeUndefined();expect(world.state.sent.at(-1)!.value).toMatchObject({paid:null});
  });
@@ -214,7 +214,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
   const review=async()=>{await page.getByRole('button',{name:w.review,exact:true}).click();await expect(dialog.getByText(w.match)).toBeVisible();};
   const stored=()=>page.evaluate(async id=>{const path='/apps/web/src/offline.ts';return (await import(path)).receiptDraftStorage(id,'r1',1).load();},id) as Promise<any>;
   await review();await expect(dialog.getByLabel(w.total('GBP'))).toHaveValue(local('87.65'));await expect(dialog.getByText(w.readAs)).toBeVisible();
-  await expect(dialog.locator('.review-problems')).toContainText(w.closed('GBP'));await dialog.getByRole('button',{name:w.all}).click();await expect(confirm).toBeDisabled();
+  await expect(dialog.locator('.review-problems')).toContainText(w.closed('GBP'));await expect(confirm).toBeDisabled();
   await dialog.getByLabel('Name',{exact:true}).fill('Pie night');await fits(page,'closed receipt');
   // v0.19.0 reads `draft` alone and would call the pounds euros, so it finds an empty one there.
   await expect.poll(async()=>(await stored())?.foreign?.title).toBe('Pie night');
@@ -262,7 +262,7 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
  test('an open review follows a corrected trip rate until someone types one',async({page,world})=>{
   world.settings({rates:{GBP:1.7}});world.put(trip=>{trip.receipts.push(scanned({reading:{printed:'£',currency:'GBP',total:4000,items:[{label:'Pie',amount:4000}],pages:1}}));});
   await world.open('spend');const {dialog}=world,rate=dialog.getByLabel(w.rate('GBP')),open=()=>page.getByRole('button',{name:w.review,exact:true}).click();
-  await open();await dialog.getByRole('button',{name:w.all}).click();await expect(rate).toHaveValue(local('1.7'));
+  await open();await expect(rate).toHaveValue(local('1.7'));
   world.settings({rates:{GBP:1.17}});await world.online();await expect(rate).toHaveValue(local('1.17'));
   // The same for the one kept on the device.
   world.settings({rates:{GBP:1.18}});await page.reload();await open();await expect(rate).toHaveValue(local('1.18'));
