@@ -50,6 +50,10 @@ Four new tables, no migration.
 
 **D17** decides how a split of the whole receipt is stored and comes first. **D18** and **D19** use it and both change the review screen, so they run one after the other. **D20** needs D17 only.
 
+## v1.7.0
+
+**B26** needs D17 and D18 from v1.6.0, which take the first split of a receipt from one place.
+
 ## Later
 
 - J01 needs Xcode 27.1 or later with its Duo simulator, or a device, and blocks J02–06.

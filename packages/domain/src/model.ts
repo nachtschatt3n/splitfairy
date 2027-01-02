@@ -144,7 +144,7 @@ export const splitSchema=z.object({amount:money,eventId:id.nullable().default(nu
 export const MAX_EXPENSE_RECEIPTS=10;
 /** `whole`: the item follows the split of the whole expense. `credit`: how a credit was answered. Both, and the `split` of an
  *  expense, only say how it was entered, so that it can be edited the same way. The amounts are always in `splits`. */
-export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:list(splitSchema,100),whole:z.literal(true).optional(),credit:z.enum(['shared','payer']).optional()});
+export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:money,splits:list(splitSchema,100),whole:z.literal(true).optional(),credit:z.enum(['shared','payer','own']).optional()});
 /**
  * `total`, `payers`, `lines` and the derived allocations are ALWAYS trip-currency cents: the ledger
  * never holds mixed currencies, so balances and settle-up stay exact. `entryCurrency` records what
@@ -153,7 +153,7 @@ export const lineSchema=z.object({id,label:z.string().min(1).max(300),amount:mon
  * `paid` is the same statement for the currencies outside the EUR/USD pair. A command may send null to
  * say that nothing foreign was paid; null is never stored. Read either spelling with `entryOf`.
  */
-export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),split:splitSchema.optional(),notes:z.string().max(2000).default(''),receiptIds:list(id,MAX_EXPENSE_RECEIPTS).default([]),status:z.enum(['draft','posted','void']),
+export const expenseSchema=z.object({id,title:z.string().trim().min(1).max(160),date:z.iso.date(),category:z.enum(['food','activity','transport','stay','other']),total:money,payers:list(z.object({familyId:id,amount:money}),100,1),lines:list(lineSchema,500,1),split:splitSchema.extend({fixed:list(z.object({familyId:id,amount:money}),100).default([])}).optional(),notes:z.string().max(2000).default(''),receiptIds:list(id,MAX_EXPENSE_RECEIPTS).default([]),status:z.enum(['draft','posted','void']),
  entryCurrency:z.enum(CURRENCIES).optional(),entryTotal:money.optional(),entryRate:rate.optional(),
  paid:z.object({currency:z.enum(EXTRA_CURRENCIES),total:money,rate}).nullable().optional(),version})
  .superRefine((expense,ctx)=>{

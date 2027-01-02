@@ -13,7 +13,7 @@ import {rateExample,rateField} from './paid-in.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
 import {convertCents,entryCurrencies,entryFields,entryOf,sameExpenseSplit,money as validCents,rate,tripRate,type Currency,type Expense,type ExpenseInput,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
-import {ItemsSplit,draftFromExpense,resolveDraft,splitActions} from './receipt-split.js';
+import {ItemsSplit,draftFromExpense,lineId,resolveDraft,splitActions} from './receipt-split.js';
 import {expenseFromDraft,reviewSummary} from './receipt-draft.js';
 import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {WiseMark} from './wise.js';
@@ -126,7 +126,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
    const resolved=resolveDraft(several.draft,several.splits,trip),missing=reviewSummary(resolved,trip).problems[0];
    if(missing)return {error:missing};
    try{
-    const {lines,split:entered}=expenseFromDraft(resolved,trip,'',item=>item?.key??''),made={...expense,lines};
+    const {lines,split:entered}=expenseFromDraft(resolved,trip,'',lineId),made={...expense,lines};
     if(!sameExpenseSplit(expense,made))return {total,entryTotal:typedTotal,payers,lines,split:entered,allocations:allocateExpense({total,payers,splits:lines.flatMap(l=>l.splits)},trip.people),changed:true};
    }catch(error){return {error:errorText(error,t.couldNotRecalculate)};}
   }
@@ -147,6 +147,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
   }catch(error){return {error:errorText(error,t.couldNotRecalculate)};}
  };
  const candidate=editing?changes():null;
+ const moved=(expense.allocations??[]).some(a=>a.personId&&trip.people.some(p=>p.id===a.personId&&p.familyId!==a.familyId));
  // Who in each family owes what (family-level amounts, e.g. "by family", have no person).
  const perPerson=trip.people.map(p=>({name:p.name,familyId:p.familyId,amount:(expense.allocations??[]).filter(a=>a.personId===p.id).reduce((n,a)=>n+a.amount,0)})).filter(p=>p.amount);
  const shares=trip.families.map(f=>({id:f.id,amount:shareOf(expense,f.id)})).filter(s=>s.amount);
@@ -213,6 +214,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
     return <ItemsSplit trip={trip} draft={resolved} splits={several.splits} summary={reviewSummary(resolved,trip)} actions={splitActions(trip,several.draft,several.splits,next=>setSeveral({...next,touched:true}))}/>;})()}
    {!split&&<p className="helper">{expense.receiptIds.length?(stated&&!takes(stated.currency)?t.receiptNoRate(stated.currency):t.receiptItems):t.severalItems}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
+   {candidate&&'changed' in candidate&&candidate.changed&&candidate.allocations!==expense.allocations&&moved&&<p className="helper">{t.familiesToday}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}
    {question.matches.length?asking(read,'expense'):<Button type="submit" disabled={busy||!candidate||'error' in candidate}>{common.saveChanges} <ArrowRight size={17}/></Button>}
    <Button kind="ghost" onClick={()=>setEditing(false)}>{common.cancel}</Button>

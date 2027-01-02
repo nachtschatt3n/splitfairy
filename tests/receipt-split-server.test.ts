@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {Store} from '../apps/server/src/store.js';
 import {WHOLE,draftFromReceipt,expenseFromDraft,storedReview,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
-import {draftFromExpense,resolveDraft,startSplit,type Splits} from '../apps/web/src/receipt-split.js';
+import {draftFromExpense,lineId,resolveDraft,startSplit,type Splits} from '../apps/web/src/receipt-split.js';
 import {command,currencyTrip,organizer,scanned,sent} from './support/currency-trip.js';
 import {missing} from './support/tools.js';
 /** D17 and D19 on the server, and for the release a rollback goes back to. */
@@ -51,6 +51,15 @@ describe('the split kept beside the items',()=>{
   const e=w.build({...w.draft,plan:'meal'}),event=w.trip().events[0];
   w.save('event',{...event,participants:[{id:'ben',weight:1}]},event.version);
   expect(()=>w.post(e)).toThrow();
+ });
+ it.each([['renamed',['ana','ben'],551],['joined by somebody else',['ana','ben','leo'],734]] as const)('an older receipt for a plan that was %s can be changed',(_,people,cedar)=>{
+  const w=world(),join=(ids:readonly string[])=>ids.map(id=>({id,weight:1}));w.save('event',{id:'meal',title:'Meal',date:'2026-03-03',kind:'dinner',participants:join(['ana','ben']),version:0});
+  const {split:_s,...old}=w.build({...w.draft,plan:'meal'});w.post({...old,lines:old.lines.map(({whole:_w,...l})=>({...l,splits:l.splits.map(x=>({...x,personFixed:[]}))}))});
+  const event=w.trip().events[0];w.save('event',{...event,title:'Late meal',participants:join(people)},event.version);
+  const saved=w.trip().expenses[0],{draft,splits}=draftFromExpense(saved,w.trip());
+  draft.items[1]={...draft.items[1],target:'family:elm',kept:undefined};
+  w.post({...sent(saved),...expenseFromDraft(resolveDraft(draft,splits,w.trip()),w.trip(),'r1',lineId),id:saved.id,version:1});
+  expect(w.trip().expenses[0].version).toBe(2);expect(w.owed()).toEqual([cedar,1001-cedar]);
  });
 });
 describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE}, run from its own code`,{timeout:30_000},()=>{

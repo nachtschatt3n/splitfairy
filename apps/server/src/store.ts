@@ -3,7 +3,7 @@ import {z} from 'zod';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
-import {describesItems,withEntered} from '../../../packages/domain/src/spread.js';
+import {enteredAs,withEntered} from '../../../packages/domain/src/spread.js';
 import {STATISTICS_LIMITS,type AppWindow,type StatisticKind} from '../../../packages/domain/src/monitoring.js';
 import {answered,rememberBoth,similar} from '../../../packages/domain/src/duplicates.js';
 import {photoOf,removePhotos} from '../../../packages/domain/src/trip-picture.js';
@@ -600,7 +600,7 @@ export class Store{
   }
   if(old)this.recordRevision(tripId,old,actor);
   // How the split was entered is kept only while it is true. An older app or an assistant that leaves it out loses nothing.
-  const entered=unchanged?old:describesItems(e,trip.people)?e:{lines:e.lines.map(({whole:_,...line})=>line)};
+  const entered=unchanged?old:enteredAs(e,trip);
   return withEntered({...recorded,allocations,authorId:old?.authorId??actor.id},entered);
  }
  /** Carries out an answer about two saved expenses (decision 016) and says what it did, or nothing if it was already

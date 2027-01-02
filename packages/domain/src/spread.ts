@@ -1,6 +1,6 @@
 import {allocateExpense} from './accounting.js';
 import {CodedError} from './errors.js';
-import type {Expense,ExpenseInput,Split} from './model.js';
+import type {Expense,ExpenseInput,Split,Trip} from './model.js';
 /** One split for many items (decision 021): the amount is divided once, as for an expense typed by hand, and then spread over the items. */
 type Person={id:string;familyId:string};
 type Whole=Pick<Split,'amount'|'weights'|'fixed'|'personFixed'>;
@@ -44,13 +44,59 @@ export function spread(amounts:number[],whole:Whole,people:Person[]):Pick<Split,
   return {fixed,personFixed};
  });
 }
+/** Whether the parts of a split are those its option makes, so that its name does not promise something else. */
+function fitsMode({mode,eventId,amount,weights,fixed,personFixed}:Split):boolean{
+ const shared=weights.some(w=>w.weight>0),even=(list:number[])=>Math.max(...list)-Math.min(...list);
+ if(eventId)return !mode&&shared&&!fixed.length&&!personFixed.length;
+ switch(mode){
+  case 'equal':return shared&&!fixed.length&&!personFixed.length&&!even(weights.map(w=>w.weight));
+  case 'percent':case 'shares':return shared&&!fixed.length&&!personFixed.length;
+  case 'exact':return !weights.length&&!fixed.length&&personFixed.reduce((n,p)=>n+p.amount,0)===amount;
+  case 'adjust':return !fixed.length;
+  case 'families':return !weights.length&&!personFixed.length&&fixed.length>0&&even(fixed.map(f=>f.amount))<=1;
+  default:return false;
+ }
+}
 /** Whether the split kept beside the items still says what the items that follow it say. */
-export function describesItems(expense:Pick<ExpenseInput,'lines'|'split'>,people:Person[]):boolean{
+export function describesItems(expense:Pick<ExpenseInput,'lines'|'split'>,{people,families}:Pick<Trip,'people'|'families'>):boolean{
  const {split}=expense,splits=expense.lines.filter(l=>l.whole).flatMap(l=>l.splits);
+ if(split&&(!fitsMode(split)||split.fixed.some(f=>!families.some(x=>x.id===f.familyId))))return false;
  if(!split||!splits.length||splits.reduce((n,s)=>n+s.amount,0)!==split.amount)return false;
  if(splits.some(s=>(s.eventId??null)!==(split.eventId??null)||s.eventVersion!==split.eventVersion||split.eventId&&JSON.stringify(s.weights)!==JSON.stringify(split.weights)))return false;
  const text=(list:Whole[])=>[...owed(list,people)].filter(([,r])=>r.amount).map(([key,r])=>`${key} ${r.amount}`).sort().join();
  try{return text(splits)===text([split]);}catch{return false;}
+}
+/** The line with its note on a credit only as far as that is true. An assistant may send back an old one with other shares. */
+function checked<L extends Expense['lines'][number]>(line:L,expense:Pick<ExpenseInput,'lines'|'payers'>,people:Person[]):L{
+ const {credit,...rest}=line,only=line.splits.length===1?line.splits[0]:undefined;
+ if(!credit)return line;
+ const byFamily=!!only&&!only.eventId&&!only.weights.length&&!only.personFixed.length,single=byFamily&&only.fixed.length===1?only.fixed[0].familyId:undefined;
+ const forPayer=expense.payers.some(p=>p.familyId===single);
+ const others=()=>{const sums=new Map<string,number>();for(const r of owed(expense.lines.filter(l=>!l.credit).flatMap(l=>l.splits),people).values())sums.set(r.familyId,(sums.get(r.familyId)??0)+r.amount);return [...sums].some(([id,cents])=>cents>0&&id!==single);};
+ const true_=line.amount<0&&!line.whole&&(credit==='own'||byFamily&&(credit==='payer'?forPayer:!(forPayer&&others())));
+ return true_?line:rest as L;
+}
+/** What of a new split is kept about how it was entered. */
+export function enteredAs(expense:Pick<ExpenseInput,'lines'|'split'|'payers'>,trip:Pick<Trip,'people'|'families'>):Pick<Expense,'lines'|'split'>{
+ const lines=expense.lines.map(line=>checked(line,expense,trip.people)).map(({whole,...line}):Expense['lines'][number]=>whole&&!line.credit?{...line,whole}:line),{split}=expense;
+ return describesItems({lines,split},trip)?{lines,split}:{lines:lines.map(({whole:_,...line})=>line)};
+}
+/** The same expense for the plans as they are now: who joins them may have changed since it was entered. Changes `next`. */
+export function replan(next:Pick<ExpenseInput,'lines'|'split'>,trip:Pick<Trip,'people'|'events'>):{removed:boolean;regrouped:boolean}{
+ const joining=(rows:{id:string;weight:number}[])=>rows.filter(p=>p.weight>0).map(p=>`${p.id} ${p.weight}`).sort().join();
+ let removed=false,regrouped=false;
+ for(const split of [...next.lines.flatMap(l=>l.splits),...(next.split?[next.split]:[])]){
+  if(!split.eventId)continue;
+  const event=trip.events.find(e=>e.id===split.eventId);
+  if(!event){removed=true;continue;}
+  if(joining(event.participants)!==joining(split.weights))regrouped=true;
+  split.eventVersion=event.version;split.weights=event.participants;
+ }
+ const following=next.lines.filter(l=>l.whole);
+ // The items share one split of the plan, worked out from who joined it then.
+ if(!removed&&regrouped&&next.split?.eventId&&following.length)
+  spread(following.map(l=>l.amount),next.split,trip.people).forEach((part,i)=>{following[i].splits=[{...following[i].splits[0],...part}];});
+ return {removed,regrouped};
 }
 /** The expense without, or with other, notes on how its split was entered. */
 export function withEntered<E extends Pick<Expense,'lines'|'split'>>(expense:E,from?:Pick<Expense,'lines'|'split'>):E{

@@ -1,11 +1,12 @@
 import {describe,expect,it} from 'vitest';
 import {allocateExpense} from '../packages/domain/src/accounting.js';
 import {sameExpenseSplit,SPLIT_MODES,type Expense,type Receipt,type Trip} from '../packages/domain/src/model.js';
-import {describesItems,spread} from '../packages/domain/src/spread.js';
+import {describesItems,enteredAs,replan,spread} from '../packages/domain/src/spread.js';
 import {payerCredit} from '../packages/domain/src/credits.js';
 import {freshTrip} from '../apps/server/src/store.js';
-import {CREDIT_PAYER,CREDIT_SHARED,CUSTOM,WHOLE,creditLine,draftFromReceipt,expenseFromDraft,familyTarget,restoreReview,reviewSummary,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
-import {draftFromExpense,resolveDraft,splitActions,type Splits} from '../apps/web/src/receipt-split.js';
+import {CREDIT_PAYER,CREDIT_SHARED,CUSTOM,WHOLE,creditLine,draftFromReceipt,expenseFromDraft,familyTarget,personTarget,restoreReview,reviewSummary,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {draftFromExpense,lineId,resolveDraft,splitActions,type Splits} from '../apps/web/src/receipt-split.js';
+import {describeExpense} from '../apps/web/src/compare.js';
 import {compileSplit,describeSplit,initialSplit,type SplitState} from '../apps/web/src/split.js';
 import {money} from '../apps/web/src/common.js';
 /** A receipt is split like an expense typed by hand (D17-20). */
@@ -34,7 +35,7 @@ const edit=(expense:Expense,change:(a:ReturnType<typeof splitActions>)=>void)=>{
  change(splitActions(trip,now.draft,now.splits,next=>{now=next;}));
  const resolved=resolveDraft(now.draft,now.splits,trip);
  expect(reviewSummary(resolved,trip).problems).toEqual([]);
- return {...expense,...expenseFromDraft(resolved,trip,'r',item=>item?.key??'')};
+ return {...expense,...expenseFromDraft(resolved,trip,'r',lineId)};
 };
 
 describe('D17 one split for all items',()=>{
@@ -53,7 +54,7 @@ describe('D17 one split for all items',()=>{
      expect(line.amount).toBe(amounts[i]);expect(parts.reduce((s,p)=>s+p,0)).toBe(amounts[i]);
      expect(parts.every(p=>Math.sign(p)===Math.sign(amounts[i]))).toBe(true);
     });
-    expect(describesItems(e,trip.people)).toBe(true);
+    expect(describesItems(e,trip)).toBe(true);
    }
   }
  });
@@ -111,8 +112,9 @@ describe('D19 after confirming',()=>{
   const weights=trip.people.map(p=>({id:p.id,weight:p.weight})),split=(amount:number,w=weights)=>({amount,eventId:null,weights:w,fixed:[],personFixed:[]});
   const old={...save(draftFromReceipt(receipt([101,101,500]),trip,'',key)),split:undefined,lines:[{id:'1',label:'A',amount:101,splits:[split(101)]},{id:'2',label:'B',amount:101,splits:[split(101)]},{id:'3',label:'C',amount:500,splits:[split(500,[{id:'e',weight:1},{id:'f',weight:1}])]}]} as Expense;
   const opened=draftFromExpense(old,trip);
-  expect(opened.draft.items.map(i=>i.target)).toEqual([familyTarget('F4'),familyTarget('F4'),''].map((_,i)=>opened.draft.items[i].target));
-  const moved=edit(old,a=>a.target('3',familyTarget('F1')));
+  // Most of the amount was for one family, so that is what opens as the split of all.
+  expect(opened.draft.items.map(i=>[i.target,!!i.kept])).toEqual([[CUSTOM,true],[CUSTOM,true],['',true]]);
+  const moved=edit(old,a=>a.target('line:3',familyTarget('F1')));
   expect(moved.lines[0].splits).toEqual(old.lines[0].splits);expect(moved.lines[1].splits).toEqual(old.lines[1].splits);
   const even=edit(old,a=>a.allAsAbove()),all=draftFromExpense({...old,lines:old.lines.slice(0,2)},trip);
   expect(even.lines.every(l=>l.whole)).toBe(true);expect(all.draft.items.every(i=>i.target===''&&i.kept)).toBe(true);
@@ -146,6 +148,71 @@ it('D20 every option adds up in another currency, for the receipt and for one it
   const total=amounts.reduce((s,a)=>s+a,0);
   expect(e.total).toBe(Math.round(total*.92));expect(e.entryTotal).toBe(total);
   expect(allocateExpense({total:e.total,payers:e.payers,splits:e.lines.flatMap(l=>l.splits)},trip.people).reduce((s,r)=>s+r.amount,0)).toBe(e.total);
-  expect(describesItems(e,trip.people)).toBe(true);
+  expect(describesItems(e,trip)).toBe(true);
  }
+});
+
+describe('what the reviews found',()=>{
+ const weights=(...ids:string[])=>ids.map(id=>({id,weight:1}));
+ const part=(amount:number,ids:string[],more={})=>({amount,eventId:null,weights:weights(...ids),fixed:[],personFixed:[],...more});
+ /** As an older version saved it: no notes on how the split was entered. */
+ const older=(lines:[label:string,split:ReturnType<typeof part>][],more:Partial<Expense>={})=>{
+  const total=lines.reduce((s,[,x])=>s+x.amount,0),e={id:'x',title:'Old',date:'2026-10-02',category:'food',total,payers:[{familyId:'F4',amount:total}],lines:lines.map(([label,split],i)=>({id:`l${i}`,label,amount:split.amount,splits:[split]})),notes:'',receiptIds:['r'],status:'posted',version:1,authorId:'u',...more};
+  return {...e,allocations:allocateExpense({total,payers:e.payers,splits:lines.map(([,x])=>x)},trip.people)} as unknown as Expense;
+ };
+ it('keeps a credit for another family, person or plan out of the goods, and with them',()=>{
+  for(const target of [familyTarget('F2'),personTarget('g'),'dinner']){
+   const draft=draftFromReceipt(receipt([6000,4000],{total:7000}),trip,'',key);draft.items[1].target=personTarget('a');
+   draft.items.push({...creditLine('c1','Gift','-10.00'),target,needsTarget:false},{...creditLine('c2','Reward','-20.00'),target:CREDIT_SHARED,needsTarget:false});
+   const e=save(draft),opened=draftFromExpense(e,trip);expect(e.lines[2].credit).toBe('own');
+   expect(sameExpenseSplit(e,edit(e,a=>a.whole(opened.splits[WHOLE]))),target).toBe(true);
+   expect(edit(e,a=>a.allAsAbove()).lines[2].splits).toEqual(e.lines[2].splits);
+  }
+ });
+ it('recognises such a credit of an older version by what was read from the receipt',()=>{
+  const old=older([['Food',part(6000,['a','e'])],['Gift',part(-1000,['e'])]]),seen={...trip,receipts:[receipt([6000],{credits:{pages:1,lines:[{label:'Gift',amount:1000}]}})]} as Trip;
+  expect(draftFromExpense(old,seen).draft.items.map(i=>!!i.credit)).toEqual([false,true]);expect(draftFromExpense(old,trip).draft.items.map(i=>!!i.credit)).toEqual([false,false]);
+ });
+ it('takes an older plan as it is now, and divides again only when other people join it',()=>{
+  const plan=(amount:number)=>part(amount,['a','e','g'],{eventId:'dinner',eventVersion:2}),old=older([['A',plan(1000)],['B',plan(500)],['C',plan(300)]]);
+  const renamed=edit(old,a=>a.target('line:l2',personTarget('g')));
+  expect(renamed.lines.slice(0,2).map(l=>l.splits[0])).toEqual([1000,500].map(n=>({...plan(n),eventVersion:3})));
+  const opened=draftFromExpense(older([['A',part(1000,['a','e'],{eventId:'dinner',eventVersion:2})]]),trip);
+  expect(opened.draft).toMatchObject({plan:'dinner'});expect(opened.draft.items[0].kept).toBeUndefined();
+  expect(save(opened.draft).lines[0].splits[0]).toMatchObject({eventVersion:3,weights:trip.events[0].participants});
+ });
+ it('counts the items of an untouched older receipt as like the receipt',()=>{
+  const {draft}=draftFromExpense(older([['A',part(1000,['a','e'])],['B',part(500,['a','e'])]]),trip);
+  expect(reviewSummary(resolveDraft(draft,{},trip),trip)).toMatchObject({following:2,followed:1500});
+ });
+ it('names every item in a comparison by its own split',()=>{
+  const draft=draftFromReceipt(receipt([6000,400],{total:5400}),trip,'',key);draft.items[1].target=familyTarget('F2');
+  draft.items.push({...creditLine('c','Reward','-10.00'),target:CREDIT_PAYER,needsTarget:false});
+  const rows=describeExpense(save(draft),trip).lines[1].split('\n');
+  expect(rows).toHaveLength(3);expect(rows[0]).toContain('equally by family');expect(rows[1]).not.toContain('by family');expect(rows[2]).toContain('Four');expect(rows[2]).not.toContain('equally by family');
+ });
+ it('does not keep an option or a credit that the amounts do not bear out',()=>{
+  const base=save(draftFromReceipt(receipt([1000]),trip,'',key)),allElm=[{familyId:'F2',amount:1000}];
+  const lines=[{...base.lines[0],splits:[{...part(1000,[]),fixed:allElm}]}];
+  for(const split of [{...part(1000,['a','e']),mode:'equal' as const,fixed:allElm},{...part(1000,[]),fixed:allElm},{...part(1000,['a']),mode:'families' as const,fixed:allElm}])expect(enteredAs({...base,lines,split},trip).split).toBeUndefined();
+  expect(enteredAs({...base,lines,split:{...part(1000,[]),mode:'families',fixed:allElm}},trip).split).toBeDefined();
+  const credit=(mark:'shared'|'payer'|'own',fixed:{familyId:string;amount:number}[],amount=-300)=>enteredAs({...base,lines:[...base.lines,{id:'c',label:'C',amount,splits:[{...part(amount,[]),fixed}],credit:mark}]},trip).lines[1].credit;
+  const payer=[{familyId:'F4',amount:-300}],all=['F4','F2','F1'].map(familyId=>({familyId,amount:-100}));
+  expect([credit('payer',payer),credit('shared',payer),credit('payer',all),credit('shared',all),credit('own',payer,300)]).toEqual(['payer',undefined,undefined,'shared',undefined]);
+ });
+ it('still protects a credit of the payer that is marked as following',()=>{
+  const e=save(draftFromReceipt(receipt([1000]),trip,'',key));e.lines[0]={...e.lines[0],whole:undefined};
+  e.lines.push({id:'c',label:'C',amount:-100,whole:true,splits:[{...part(-100,[]),fixed:[{familyId:'F4',amount:-100}]}]});
+  expect(payerCredit({...e,payers:[{familyId:'F4',amount:900}]},[{familyId:'F2',amount:900}])).toBe('F4');
+ });
+ it('takes any line ID a client may have chosen',()=>{
+  const old=older([['A',part(1000,['a','e'])],['B',part(300,['g'],{mode:'equal'})]]);old.lines[0].id='constructor';old.lines[1].id='whole';
+  const next=edit(old,a=>a.target('line:constructor',CUSTOM));expect(next.lines.map(l=>l.id)).toEqual(['constructor','whole']);expect(next.lines[1].splits).toEqual(old.lines[1].splits);
+ });
+ it('divides waiting items again for the people who join their plan by then',()=>{
+  const e=save({...draftFromReceipt(receipt([1001,500,-100]),trip,'',key),plan:'dinner'}),later={...trip,events:[{...trip.events[0],version:4,participants:weights('e','g')}]} as Trip;
+  const same=structuredClone(e);expect(replan(same,{...trip,events:[{...trip.events[0],version:9}]})).toEqual({removed:false,regrouped:false});expect(owed(same.lines.flatMap(l=>l.splits),1401)).toEqual({a:467,e:467,g:467});
+  expect(replan(e,later)).toEqual({removed:false,regrouped:true});expect(owed(e.lines.flatMap(l=>l.splits),1401)).toEqual({e:701,g:700});expect(describesItems(e,later)).toBe(true);
+  expect(replan(structuredClone(e),{...trip,events:[]}).removed).toBe(true);
+ });
 });

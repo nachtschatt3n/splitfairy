@@ -45,6 +45,8 @@ const paying=(payers:unknown):string[]=>{
 export function payerCredit(expense:Pick<Expense,'receiptIds'|'payers'|'lines'>,payers:ExpenseInput['payers']):string|undefined{
  const before=paying(expense.payers);
  if(!expense.receiptIds?.length||before.join()===paying(payers).join())return;
- return before.find(id=>expense.lines.some(line=>line.amount<0&&!line.whole&&line.splits.every(split=>
+ // A discount goes along with the items it belongs to. It is not a credit, even if one family carries all of them.
+ const goods=expense.lines.some(line=>line.whole&&line.amount>0),discount=(line:Expense['lines'][number])=>!!line.whole&&goods;
+ return before.find(id=>expense.lines.some(line=>line.amount<0&&!discount(line)&&line.splits.every(split=>
   (split.fixed??[]).reduce((n,f)=>n+(f.familyId===id?f.amount:0),0)===split.amount)));
 }

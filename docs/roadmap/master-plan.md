@@ -42,6 +42,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 | Version | Features | Scope |
 |---|---|---|
 | [v1.6.0](../releases/v1.6.0/plan.md) | D17–20 | **Next.** A receipt is split like any other expense, in the review and afterwards. |
+| v1.7.0 | B26 | Planned. Each trip has a normal split that new expenses and receipts start with. |
 | Waits for Wise | R04 | Fetching with a key for people other than the administrator. |
 | Waits for a tool | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). A Duo simulator exists since Xcode 27.1; it has to be installed for the first step. Later versions have shipped, so it takes a later number. |
 

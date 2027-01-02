@@ -1,5 +1,5 @@
 import {useState,type ReactNode} from 'react';
-import type {Expense,Split,Trip} from '../../../packages/domain/src/model.js';
+import {receiptCredits,type Expense,type Split,type Trip} from '../../../packages/domain/src/model.js';
 import {formatCurrency} from './currency.js';
 import {fmt,money} from './common.js';
 import {CREDIT_PAYER,CREDIT_SHARED,CUSTOM,KEPT,WHOLE,familyTarget,parseCents,personTarget,targetName,type CustomSplit,type DraftItem,type ReceiptDraft,type reviewSummary} from './receipt-draft.js';
@@ -19,13 +19,26 @@ export function resolveDraft(draft:ReceiptDraft,splits:Splits,trip:Trip):Receipt
   const who=new Set([...split.weights.filter(w=>w.weight>0).map(w=>w.id),...split.personFixed.map(f=>f.personId),...trip.people.filter(p=>split.fixed.some(f=>f.familyId===p.familyId)).map(p=>p.id)]);
   return {...split,people:who.size};
  };
- const followed=draft.items.reduce((n,i)=>n+(i.credit||i.target||i.kept?0:parseCents(i.amount)??0),0);
+ const followed=draft.items.reduce((n,i)=>n+(i.credit||i.target?0:parseCents(i.amount)??0),0);
  return {...draft,whole:compiled(splits[WHOLE]??startSplit(trip),followed),items:draft.items.map(item=>item.target!==CUSTOM?item
   :{...item,custom:splits[item.key]?compiled(splits[item.key],parseCents(item.amount)??0):{error:t.finishSplit}})};
 }
 
 const ratio=(s:Split)=>JSON.stringify([s.eventId??'',s.mode??'',s.weights.filter(w=>w.weight).map(w=>`${w.id} ${w.weight}`).sort()]);
+/** A credit by family amounts: for the payer, or shared. */
 const credited=(line:Expense['lines'][number])=>line.amount<0&&!line.whole&&line.splits.length===1&&line.splits.every(s=>!s.eventId&&!s.mode&&!s.weights.length&&!s.personFixed?.length&&s.fixed.length);
+/** Keeps a client's line IDs apart from other names in the editor's state. */
+const LINE='line:';
+export const lineId=(item?:DraftItem)=>item?.key.slice(LINE.length)??'';
+/** The recorded splits for the plans as they are now, or nothing if other people join one since. The server takes a plan only as it is. */
+function current(splits:Split[],trip:Trip):Split[]|undefined{
+ const now=splits.map(split=>{
+  if(!split.eventId)return split;
+  const event=trip.events.find(e=>e.id===split.eventId);
+  return event&&JSON.stringify(event.participants)===JSON.stringify(split.weights)?{...split,eventVersion:event.version}:undefined;
+ });
+ return now.every(s=>!!s)?now:undefined;
+}
 /** A saved expense as a draft, in the trip's currency. Items keep the split they have until somebody changes it. In an
  *  expense from before v1.6.0 the split most of the amount has becomes the one for all. */
 export function draftFromExpense(expense:Expense,trip:Trip):{draft:ReceiptDraft;splits:Splits}{
@@ -39,19 +52,25 @@ export function draftFromExpense(expense:Expense,trip:Trip):{draft:ReceiptDraft;
  const behind=expense.split??most?.[1].split,plan=behind?.eventId??'';
  splits[WHOLE]=behind&&!plan?initialSplit(trip,trip.people,behind):startSplit(trip);
  let payer=expense.payers[0]?.familyId??'';
+ // Before v1.6.0 a credit for somebody in particular was stored like a discount. The receipt still says which one it was.
+ const printed=trip.receipts.filter(r=>expense.receiptIds.includes(r.id)).flatMap(receiptCredits);
+ const own=(line:Expense['lines'][number])=>line.credit==='own'||!expense.split&&!line.credit&&!line.whole&&line.amount<0&&printed.some(c=>c.label.trim()===line.label||Math.abs(c.amount)===-line.amount);
  const items=expense.lines.map((line):DraftItem=>{
-  const item={key:line.id,label:line.label,amount:money(line.amount)},[split]=line.splits;
-  if(credited(line)){
+  const item={key:LINE+line.id,label:line.label,amount:money(line.amount)},[split]=line.splits;
+  if(line.credit!=='own'&&credited(line)){
    const only=split.fixed.length===1&&payers.has(split.fixed[0].familyId);
    if(line.credit!=='shared'&&only){payer=split.fixed[0].familyId;return {...item,target:CREDIT_PAYER,credit:true};}
    return {...item,target:CREDIT_SHARED,credit:true};
   }
-  const kept=line.splits;
+  if(own(line)){
+   const kept=current(line.splits,trip),plan=line.splits.length===1?line.splits[0].eventId:null;
+   return {...item,target:plan??KEPT,credit:true,...(kept||!plan?{kept:kept??line.splits}:{})};
+  }
+  const now=current(line.splits,trip),kept=now??line.splits,keep=now?{kept:now}:{};
   if(line.whole&&expense.split)return {...item,target:''};
   if(kept.length!==1)return {...item,target:KEPT,kept};
-  if(most&&!split.fixed.length&&!split.personFixed?.length&&ratio(split)===most[0])return {...item,target:'',kept};
-  // The server takes a plan only with the people who join it now.
-  if(split.eventId)return {...item,target:split.eventId};
+  if(most&&!split.fixed.length&&!split.personFixed?.length&&ratio(split)===most[0])return {...item,target:'',...keep};
+  if(split.eventId)return {...item,target:split.eventId,...keep};
   if(!split.mode&&!split.fixed.length&&!split.personFixed?.length){
    const ids=split.weights.filter(w=>w.weight).map(w=>w.id),person=ids.length===1&&trip.people.find(p=>p.id===ids[0]);
    if(person)return {...item,target:personTarget(person.id),kept};
@@ -59,7 +78,7 @@ export function draftFromExpense(expense:Expense,trip:Trip):{draft:ReceiptDraft;
    if(family)return {...item,target:familyTarget(family.id),kept};
   }
   if(!restates(trip,trip.people,split))return {...item,target:KEPT,kept};
-  splits[line.id]=initialSplit(trip,trip.people,split,'shares');
+  splits[item.key]=initialSplit(trip,trip.people,split,'shares');
   return {...item,target:CUSTOM,kept};
  });
  return {draft:{title:expense.title,date:expense.date,category:expense.category,payer,total:money(expense.total),currency:trip.currency??'EUR',plan,items},splits};
@@ -77,7 +96,7 @@ export function splitActions(trip:Trip,draft:ReceiptDraft,splits:Splits,change:S
    change({draft:{...draft,items:target?items:released(items)},splits:target===CUSTOM&&!splits[key]?{...splits,[key]:startSplit(trip)}:splits});
   },
   custom:(key:string,state:SplitState)=>change({draft:{...draft,items:draft.items.map(({kept,...item})=>kept&&item.key!==key?{...item,kept}:item)},splits:{...splits,[key]:state}}),
-  allAsAbove:()=>change({draft:{...draft,items:draft.items.map(({kept:_,...item})=>item.credit?item:{...item,target:''})},splits}),
+  allAsAbove:()=>change({draft:{...draft,items:draft.items.map(({kept,...item})=>item.credit?{...item,...(kept?{kept}:{})}:{...item,target:''})},splits}),
  };
 }
 type Actions=ReturnType<typeof splitActions>;
@@ -91,7 +110,7 @@ export function WholeSplit({trip,draft,splits,summary,actions}:Common){
  const even=state.mode==='families'&&trip.families.every(f=>state.families.includes(f.id));
  const events=[...trip.events].sort((a,b)=>a.date.localeCompare(b.date));
  return <div className="receipt-whole">
-  <label>{spend.for}<select value={plan} onChange={e=>actions.plan(e.target.value)}><option value="">{spend.generalExpense}</option>{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.participants.length?`${e.title} · ${fmt(e.date)}`:spend.nobodyJoining(e.title)}</option>)}</select></label>
+  <label>{spend.for}<select value={plan} onChange={e=>actions.plan(e.target.value)}><option value="">{spend.generalExpense}</option>{plan&&!events.some(e=>e.id===plan)&&<option value={plan} disabled>{t.removedEvent}</option>}{events.map(e=><option key={e.id} value={e.id} disabled={!e.participants.length}>{e.participants.length?`${e.title} · ${fmt(e.date)}`:spend.nobodyJoining(e.title)}</option>)}</select></label>
   {plan?<p className="helper">{spend.sharedByPlan}</p>
    :open||'error' in compiled?<SplitEditor trip={trip} people={trip.people} total={total} currency={draft.currency} value={state} onChange={next=>{setOpen(true);actions.whole(next);}}/>
    :<div className="split-summary"><span><strong>{even?spend.splitBetweenFamilies:describeOne(trip,{amount:total,eventId:null,...compiled},true)}</strong>{even&&total!==0&&<small>{(Math.abs(total)%Math.max(1,families)?spend.aboutEach:spend.each)(common.families(families),formatCurrency(Math.round(Math.abs(total)/Math.max(1,families)),draft.currency))}</small>}</span><button type="button" className="text-button" onClick={()=>setOpen(true)}>{spend.otherSplits}</button></div>}
@@ -130,5 +149,5 @@ export function ItemsSplit(props:Common){
    <ItemTarget item={item} n={i+1} trip={trip} draft={draft} actions={props.actions}/>
    <ItemEditor {...props} item={item} legend={t.howSplit(item.label,i+1)}/>
   </div>)}
-  {draft.items.filter(i=>i.credit).map(item=><div className="receipt-item fixed-item" key={item.key}><span>{item.label}<small>{item.target===CREDIT_SHARED?t.everyoneLess:t.onlyLess(trip.families.find(f=>f.id===draft.payer)?.name??'')}</small></span><b>{formatCurrency(parseCents(item.amount)??0,draft.currency)}</b></div>)}</div></>;
+  {draft.items.filter(i=>i.credit).map(item=><div className="receipt-item fixed-item" key={item.key}><span>{item.label}<small>{item.target===CREDIT_SHARED?t.everyoneLess:item.target===CREDIT_PAYER?t.onlyLess(trip.families.find(f=>f.id===draft.payer)?.name??''):item.kept?.map(s=>splitWho(trip,s,true)).join(', ')??targetName(trip,item.target)}</small></span><b>{formatCurrency(parseCents(item.amount)??0,draft.currency)}</b></div>)}</div></>;
 }

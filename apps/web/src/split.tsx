@@ -42,7 +42,7 @@ export function describeSplit(trip:Trip,e:Expense,start=false){
   const shown=sorted.slice(0,2).map(([who,amount])=>`${who} ${formatCurrency(amount,trip.currency)}`).join(', ');
   return t.items(e.lines.length,sorted.length>2?t.more(shown,sorted.length-2):shown);
  }
- const s=e.split??(e.lines[0]?.splits.length===1?e.lines[0].splits[0]:null);
+ const [line]=e.lines,s=e.split&&line?.whole?e.split:line?.splits.length===1?line.splits[0]:null;
  return s?describeOne(trip,s,start):say.custom;
 }
 /** How one split is made. */

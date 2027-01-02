@@ -50,6 +50,8 @@ export const t=messages({
  totalChange:(before:string,after:string)=>`Total ${before} → ${after}`,
  paidChange:(before:string,after:string)=>`Paid ${before} → ${after}`,
  shareChange:(before:string,after:string)=>`Share ${before} → ${after}`,
+ /** Somebody in this expense belongs to another family than when it was saved. */
+ familiesToday:'Somebody has changed families since this expense was saved. With a new split, all of it counts for the families as they are today.',
  noChange:'No amounts change with this split.',
  // Repayments.
  differentFamilies:'Choose two different families.',
@@ -113,6 +115,7 @@ export const t=messages({
  totalChange:(before,after)=>`Summe ${before} → ${after}`,
  paidChange:(before,after)=>`Bezahlt ${before} → ${after}`,
  shareChange:(before,after)=>`Anteil ${before} → ${after}`,
+ familiesToday:'Seit dem Speichern dieser Ausgabe hat jemand die Familie gewechselt. Mit einer neuen Aufteilung zählt alles für die Familien, wie sie heute sind.',
  noChange:'Mit dieser Aufteilung ändern sich keine Beträge.',
  differentFamilies:'Wähle zwei verschiedene Familien.',
  aboveZero:'Gib einen Betrag über null ein.',

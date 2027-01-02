@@ -6,6 +6,15 @@ Use IDs in the [master plan](master-plan.md). Block promotion on unauthorized di
 
 A receipt is split like any other expense, in the review and afterwards (D17–20). See the [plan](../releases/v1.6.0/plan.md).
 
+## Then: v1.7.0
+
+**B26 The normal split of a trip.** Approved by the operator on 2 January 2027.
+
+- A setting for each trip: equally between the families (as now), equally for each person, or by shares, where a child counts half.
+- New expenses typed by hand, receipts and expenses added by an assistant without a split all start with it. Any other split can still be chosen.
+- Only organizers change it. Saved expenses stay as they are, and trips without the setting behave as before.
+- A receipt review that is already open keeps its split.
+
 ## Open, not code
 
 | ID | Item | Target |

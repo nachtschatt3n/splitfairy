@@ -186,7 +186,7 @@ function withOnlyFamily(draft:ReceiptDraft,trip:Trip):DraftItem[]{
  const {items}=draft;
  if(asksForCredits(trip))return items;
  const canShare=shareable(items.filter(i=>!i.credit),draft,trip);
- const counts=({target,needsTarget}:DraftItem)=>!!target&&!needsTarget&&(target===CREDIT_SHARED?canShare:target===CREDIT_PAYER||target===CUSTOM||sharers(trip,target).some(p=>p.weight>0));
+ const counts=({target,needsTarget,kept}:DraftItem)=>!!kept||!!target&&!needsTarget&&(target===CREDIT_SHARED?canShare:target===CREDIT_PAYER||target===CUSTOM||sharers(trip,target).some(p=>p.weight>0));
  return items.map(i=>i.credit&&!counts(i)?{...i,target:CREDIT_PAYER,needsTarget:false}:i);
 }
 export function reviewSummary(draft:ReceiptDraft,trip:Trip){
@@ -227,8 +227,9 @@ export function reviewSummary(draft:ReceiptDraft,trip:Trip){
  if(total===null)problems.push(t.enterTotal);
  else if(items.every(i=>(parseCents(i.amount)??0)===0))problems.push(t.nothingOnIt);
  else if(difference!==0)problems.push((difference!>0?t.below:t.above)(formatCurrency(Math.abs(difference!),draft.currency)));
- const followers=goods.filter(follows);
- if(followers.length&&!draft.plan&&'error' in whole)problems.push(whole.error);
+ // Also those that still have their recorded split: on the screen they are like the receipt.
+ const followers=goods.filter(i=>!i.target);
+ if(followers.some(follows)&&!draft.plan&&'error' in whole)problems.push(whole.error);
  for(const item of unfinished)problems.push(t.itemProblem(item.label.trim(),item.custom&&'error' in item.custom?item.custom.error:t.finishSplit));
  const empty=emptyTargets.filter(g=>!g.target.startsWith(`${CUSTOM}:`));
  if(empty.length)problems.push(t.nobodyShares(list(empty.map(g=>g.name))));
@@ -271,7 +272,7 @@ export function expenseFromDraft(draft:ReceiptDraft,trip:Trip,receiptId:string,m
  credits.forEach((item,i)=>splits.set(item,item.target===CREDIT_PAYER?fixed(off[i],[{familyId:draft.payer,amount:off[i]}])
   :item.target===CREDIT_SHARED?fixed(off[i],shares[shared.findIndex(s=>s.item===item)]):lineSplit(item,parseCents(item.amount)!,off[i],trip)));
  const lines=items.map((item):Expense['lines'][number]=>{
-  const own=splits.get(item)!,credit=item.target===CREDIT_SHARED?'shared':item.target===CREDIT_PAYER?'payer':undefined;
+  const own=splits.get(item)!,credit=item.target===CREDIT_SHARED?'shared':item.target===CREDIT_PAYER?'payer':item.credit?'own':undefined;
   return {id:makeId(item),label:item.label.trim(),amount:sumOf(own.map(s=>s.amount)),splits:own,...(follows(item)?{whole:true as const}:{}),...(credit?{credit}:{})};
  });
  const entry=summary.foreign&&draft.currency?{currency:draft.currency,total:summary.total!,rate:summary.rate!}:undefined;
