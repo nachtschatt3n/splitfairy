@@ -7,10 +7,10 @@ import {fits,plain,test,type World} from '../support/currency-world.js';
 
 // D16: a reward or gift card on a receipt. The review asks who gets it, against the real server code. The cents are those of the release plan.
 const EN={review:'Review',question:'Reward, €20.00. Rossi paid. Who gets the €20.00 off?',everyone:'Everyone pays less',only:(f:string)=>`Only ${f} pays less`,pays:(a:string)=>`Weber pays ${a}`,choose:'Choose who gets the €20.00 off.',
- name:'Discount or credit',add:'Add −€20.00 as a line',use:'Use €85.00 as the total',not:'Not a credit: remove it',hint:'Enter what was actually charged or paid.',credits:'Credits',credit:'Credit 1',confirm:'Confirm expense',payer:'Paid by',total:'Receipt total (EUR)',more:'More…',all:'Apply to all',match:'Totals match',
+ name:'Discount or credit',add:'Add −€20.00 as a line',use:'Use €85.00 as the total',not:'Not a credit: remove it',hint:'Enter what was actually charged or paid.',credits:'Credits',credit:'Credit 1',confirm:'Confirm expense',payer:'Paid by',total:'Receipt total (EUR)',more:'More…',match:'Totals match',
  shared:'€34.00',mine:'€42.00',edit:'Edit',open:'Open Marina Market',save:'Save changes',locked:'This expense has a credit for Rossi only. To change who paid, void the expense and review the receipt again.'};
 const DE:typeof EN={review:'Prüfen',question:'Reward, 20,00 €. Rossi hat bezahlt. Wer spart die 20,00 €?',everyone:'Alle zahlen weniger',only:f=>`Nur ${f} zahlt weniger`,pays:a=>`Weber zahlt ${a}`,choose:'Wähle aus, wer die 20,00 € spart.',
- name:'Rabatt oder Gutschrift',add:'−20,00 € als Position hinzufügen',use:'85,00 € als Summe übernehmen',not:'Keine Gutschrift: entfernen',hint:'Gib an, was tatsächlich abgebucht oder bezahlt wurde.',credits:'Gutschriften',credit:'Gutschrift 1',confirm:'Ausgabe bestätigen',payer:'Bezahlt von',total:'Summe des Belegs (EUR)',more:'Mehr…',all:'Für alle übernehmen',match:'Die Summen stimmen',
+ name:'Rabatt oder Gutschrift',add:'−20,00 € als Position hinzufügen',use:'85,00 € als Summe übernehmen',not:'Keine Gutschrift: entfernen',hint:'Gib an, was tatsächlich abgebucht oder bezahlt wurde.',credits:'Gutschriften',credit:'Gutschrift 1',confirm:'Ausgabe bestätigen',payer:'Bezahlt von',total:'Summe des Belegs (EUR)',more:'Mehr…',match:'Die Summen stimmen',
  shared:'34,00 €',mine:'42,00 €',edit:'Bearbeiten',open:'Marina Market öffnen',save:'Änderungen speichern',locked:'Diese Ausgabe enthält eine Gutschrift nur für Rossi. Um zu ändern, wer bezahlt hat, storniere die Ausgabe und prüfe den Beleg erneut.'};
 
 /** Rossi with Ana and Leo, Weber with Ben, and Keller, who is on the trip but not on the receipt. */
@@ -24,6 +24,7 @@ function prepare(world:World,receipt:Record<string,unknown>={},plan=true){
 const start=async(page:Page,world:World,w=EN)=>{
  await world.open('spend');await page.locator('.receipt-row').getByRole('button',{name:w.review,exact:true}).click();
  await expect(world.dialog.locator('.receipt-fields')).toBeVisible();
+ const plan=world.dialog.locator('.receipt-whole select').first();if(await plan.locator('option[value=picnic]').count())await plan.selectOption('picnic');
 };
 const group=(world:World,w=EN)=>world.dialog.getByRole('group',{name:w.credits,exact:true});
 const owed=(world:World)=>{const {allocations}=world.trip().expenses[0];return ['cedar','elm','fir'].map(id=>allocations.reduce((n,a)=>n+(a.familyId===id?a.amount:0),0));};
@@ -84,9 +85,8 @@ for(const [language,locale,w] of [['English','en-GB',EN],['German','de-DE',DE]] 
  });
 });
 
-test('follows the payer and the items, and "Apply to all" does not answer it',async({page,world})=>{
+test('follows the payer and the items, and the split of the receipt does not answer it',async({page,world})=>{
  prepare(world);await start(page,world);const {dialog}=world,credits=group(world),only=credits.getByRole('button',{name:/^Only/}),everyone=credits.getByRole('button',{name:'Everyone pays less'});
- await dialog.getByLabel('Assign every item to').selectOption('picnic');await dialog.getByRole('button',{name:'Apply to all'}).click();
  await expect(credits.locator('[aria-pressed=true]')).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Confirm expense'})).toBeDisabled();
  await dialog.getByRole('group',{name:'Who shares item 2'}).getByRole('button',{name:'Only Rossi'}).click();
  await expect(everyone).toContainText('Weber pays €31.18');await expect(only).toContainText('Weber pays €38.52');

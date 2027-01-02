@@ -12,7 +12,9 @@ import {formatCurrency} from './currency.js';
 import {rateExample,rateField} from './paid-in.js';
 import {SplitEditor,compileSplit,describeSplit,initialSplit,splitWho,type SplitState} from './split.js';
 import {ArrowRight,Pencil,RotateCcw} from 'lucide-react';
-import {convertCents,entryCurrencies,entryFields,entryOf,money as validCents,rate,tripRate,type Currency,type Expense,type ExpenseInput,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,entryCurrencies,entryFields,entryOf,sameExpenseSplit,money as validCents,rate,tripRate,type Currency,type Expense,type ExpenseInput,type PaidCurrency,type Payment,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {ItemsSplit,draftFromExpense,resolveDraft,splitActions} from './receipt-split.js';
+import {expenseFromDraft,reviewSummary} from './receipt-draft.js';
 import {Question,beside,useQuestion,type Leads} from './twice.js';
 import {WiseMark} from './wise.js';
 import {useNewItem} from './new-item.js';
@@ -31,7 +33,7 @@ export function readEntry(tripCurrency:Currency,entryCurrency:PaidCurrency,rateT
 /** Whoever added it or an organizer. What is only queued on this device has no author yet: it is the user's own. */
 export const canChange=(trip:Trip,user:Pick<User,'id'>|null|undefined,role:string,item:{authorId?:string})=>!trip.archived&&role!=='viewer'&&(role==='organizer'||(!!user&&(item.authorId??user.id)===user.id));
 
-/** A single-line, single-split expense (not from a receipt) can be edited completely, split options included; anything richer keeps its split. */
+/** A single-line, single-split expense (not from a receipt) can be edited completely, split options included. Of anything richer the split can be changed, but not the amounts. */
 function simpleSplit(e:Expense){const split=e.lines.length===1&&e.lines[0].splits.length===1?e.lines[0].splits[0]:null;return split&&!e.receiptIds.length?split:null;}
 
 export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClose,onCompare,onOpen}:{trip:Trip;user:Pick<User,'id'>|null|undefined;expense:Expense;editable:boolean;save:Save;busy:boolean;onClose:()=>void}&Leads){
@@ -46,6 +48,8 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
  const [amount,setAmount]=useState(recordedAmount),[payer,setPayer]=useState(expense.payers[0]?.familyId??'');
  const [eventId,setEventId]=useState(split?.eventId??''),[splitState,setSplitState]=useState<SplitState>(()=>initialSplit(trip,trip.people,split));
  const [originalSplit,setOriginalSplit]=useState(splitState);
+ // The items of a receipt and the split behind them. Until something is chosen there, the recorded split stays as it is.
+ const [several,setSeveral]=useState(()=>({...draftFromExpense(expense,trip),touched:false}));
  const [editSplit,setEditSplit]=useState(false),[editPayers,setEditPayers]=useState(!singlePayer);
  const sign=Math.sign(expense.total)||1,currency=trip.currency??'EUR';
  // An expense is edited in the currency it was paid in. The currency and rate are editable, so an
@@ -85,7 +89,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
   setAmount(recordedAmount());setPayer(expense.payers[0]?.familyId??'');setContributions(initialContributions());
   setEntryCurrency(stated?.currency??currency);setRates({});
   const original=initialSplit(trip,trip.people,split);
-  setEventId(split?.eventId??'');setSplitState(original);setOriginalSplit(original);setEditSplit(false);setEditPayers(!singlePayer);
+  setEventId(split?.eventId??'');setSplitState(original);setOriginalSplit(original);setEditSplit(false);setEditPayers(!singlePayer);setSeveral({...draftFromExpense(expense,trip),touched:false});
   setOpened(expense);setEditing(true);
  };
  // Use the same candidate for the inline preview and for the submitted command.
@@ -118,7 +122,15 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
   const credited=payersChanged&&payerCredit(expense,payers);
   if(credited)return {error:payerHasCredit(familyName(trip,credited))};
   if((payersChanged||total!==expense.total)&&(!payers.length||payers.reduce((n,row)=>n+row.amount,0)!==total))return {error:t.contributionsMustBe(formatCurrency(Math.abs(total),currency))};
-  if(!recalculate)return {total,entryTotal:typedTotal,payers,lines:expense.lines,allocations:expense.allocations,changed:payersChanged};
+  if(!split&&several.touched){
+   const resolved=resolveDraft(several.draft,several.splits,trip),missing=reviewSummary(resolved,trip).problems[0];
+   if(missing)return {error:missing};
+   try{
+    const {lines,split:entered}=expenseFromDraft(resolved,trip,'',item=>item?.key??''),made={...expense,lines};
+    if(!sameExpenseSplit(expense,made))return {total,entryTotal:typedTotal,payers,lines,split:entered,allocations:allocateExpense({total,payers,splits:lines.flatMap(l=>l.splits)},trip.people),changed:true};
+   }catch(error){return {error:errorText(error,t.couldNotRecalculate)};}
+  }
+  if(!recalculate)return {total,entryTotal:typedTotal,payers,lines:expense.lines,split:expense.split,allocations:expense.allocations,changed:payersChanged};
   const event=trip.events.find(item=>item.id===eventId);
   if(eventId&&!event?.participants.length)return {error:t.choosePlan};
   const compiled=event?{weights:event.participants,fixed:[],personFixed:[]}:compileSplit(splitState,trip.people,total,trip);
@@ -143,7 +155,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
   if(!editable||!candidate||'error' in candidate)return;
   const {allocations:_a,authorId:_b,entryCurrency:_c,entryRate:_d,entryTotal:_e,paid,...value}=expense,fields=entryFields(entry?{...entry,total:candidate.entryTotal}:undefined);
   return {...value,title:title.trim()||expense.title,date,category,notes:notes.trim(),
-   total:candidate.total,payers:candidate.payers,lines:candidate.lines,
+   total:candidate.total,payers:candidate.payers,lines:candidate.lines,split:'split' in candidate?candidate.split:undefined,
    // Left out, the server would take the recorded one as still true. Null says it no longer is.
    ...(paid?{paid:null}:{}),...fields};
  };
@@ -169,7 +181,7 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
    <dl className="facts"><div><dt>{t.amount}</dt><dd>{formatCurrency(expense.total,trip.currency)}</dd></div>{stated&&<div><dt>{t.paidIn(stated.currency)}</dt><dd>{formatCurrency(stated.total,stated.currency)} <small>{t.atRate(number(stated.rate))}</small></dd></div>}<div><dt>{common.date}</dt><dd>{fmt(expense.date)}</dd></div><div><dt>{spend.paidBy}</dt><dd>{list(expense.payers.map(p=>`${familyName(trip,p.familyId)}${expense.payers.length>1?` ${formatCurrency(p.amount,trip.currency)}`:''}`))}</dd></div><div><dt>{spend.category}</dt><dd>{spend.categories[expense.category]}</dd></div><div className="wide"><dt>{t.split}</dt><dd>{describeSplit(trip,expense,true)}</dd></div></dl>
    {expense.notes&&<p className="event-notes expense-notes">{expense.notes}</p>}
    <WiseMark tripId={trip.id} expenseId={expense.id}/>
-   {expense.lines.length>1&&<div className="detail-block"><h3>{t.items}</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{l.splits.map(s=>splitWho(trip,s,true)).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
+   {expense.lines.length>1&&<div className="detail-block"><h3>{t.items}</h3>{expense.lines.map(l=><div className="detail-row" key={l.id}><span>{l.label}<small>{(l.whole&&expense.split?[expense.split]:l.splits).map(s=>splitWho(trip,s,true)).join(', ')}</small></span><b>{formatCurrency(l.amount,trip.currency)}</b></div>)}</div>}
    {expense.status!=='void'&&<div className="detail-block"><h3>{t.whoPays}</h3>{shares.map(s=>{const members=perPerson.filter(p=>p.familyId===s.id);return <div className="detail-row" key={s.id}><span>{familyName(trip,s.id)}{members.length>0&&<small>{members.map(m=>`${m.name} ${formatCurrency(m.amount,trip.currency)}`).join(' · ')}</small>}</span><b>{formatCurrency(s.amount,trip.currency)}</b></div>;})}</div>}
    {expense.version>1&&<RevisionHistory key={JSON.stringify([trip.id,expense.id,expense.version])} trip={trip} expenseId={expense.id}/>}
    {expense.status==='void'&&asking(()=>withStatus('posted'),'restore')}
@@ -197,6 +209,8 @@ export function ExpenseSheet({trip,user,expense:latest,editable,save,busy,onClos
      <SplitEditor trip={trip} people={trip.people} total={entry?convertCents(sign*(expenseCents(amount)??0),entry.rate):sign*(expenseCents(amount)??0)} value={splitState} onChange={setSplitState}/>
      <Button kind="ghost" onClick={()=>{setSplitState(initialSplit(trip,trip.people,null,'shares'));setEditSplit(true);}}>{t.useShares}</Button>
     </>}</>}
+   {!split&&(()=>{const resolved=resolveDraft(several.draft,several.splits,trip);
+    return <ItemsSplit trip={trip} draft={resolved} splits={several.splits} summary={reviewSummary(resolved,trip)} actions={splitActions(trip,several.draft,several.splits,next=>setSeveral({...next,touched:true}))}/>;})()}
    {!split&&<p className="helper">{expense.receiptIds.length?(stated&&!takes(stated.currency)?t.receiptNoRate(stated.currency):t.receiptItems):t.severalItems}</p>}
    {candidate&&'error' in candidate&&<p className="form-error" role="alert">{candidate.error}</p>}
    {candidate&&'changed' in candidate&&candidate.changed&&<ExpenseChangePreview trip={trip} before={expense} after={candidate}/>}

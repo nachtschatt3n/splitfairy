@@ -45,6 +45,6 @@ const paying=(payers:unknown):string[]=>{
 export function payerCredit(expense:Pick<Expense,'receiptIds'|'payers'|'lines'>,payers:ExpenseInput['payers']):string|undefined{
  const before=paying(expense.payers);
  if(!expense.receiptIds?.length||before.join()===paying(payers).join())return;
- return before.find(id=>expense.lines.some(line=>line.amount<0&&line.splits.every(split=>
+ return before.find(id=>expense.lines.some(line=>line.amount<0&&!line.whole&&line.splits.every(split=>
   (split.fixed??[]).reduce((n,f)=>n+(f.familyId===id?f.amount:0),0)===split.amount)));
 }

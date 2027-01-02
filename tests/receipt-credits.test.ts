@@ -24,7 +24,8 @@ function world(over:Partial<Trip>={}):Trip{
 const scan=(over:Partial<Receipt>={}):Receipt=>({id:'r',status:'review',merchant:'Marina Market',date:'2026-03-03',total:8500,items:[{label:'Goods',amount:9630},{label:'Tax',amount:870}],
  credits:{lines:[{label:'Reward',amount:2000}],pages:1},error:null,version:1,authorId:'u',...over});
 let count=0;const key=()=>`k${++count}`;
-const open=(trip:Trip,receipt=scan())=>draftFromReceipt(receipt,trip,'',key);
+/** A review in which somebody has chosen the picnic for every item. */
+const open=(trip:Trip,receipt=scan())=>{const draft=draftFromReceipt(receipt,trip,'',key);return {...draft,items:draft.items.map(i=>i.credit||!trip.events.length?i:{...i,target:'meal'})};};
 const give=(draft:ReceiptDraft,...targets:string[]):ReceiptDraft=>{let i=0;return {...draft,items:draft.items.map(item=>item.credit?{...item,target:targets[i++]??targets.at(-1)!,needsTarget:false}:item)};};
 const line=(draft:ReceiptDraft,label:string)=>draft.items.find(i=>i.label===label)!;
 const change=(draft:ReceiptDraft,label:string,patch:Partial<DraftItem>):ReceiptDraft=>({...draft,items:draft.items.map(i=>i.label===label?{...i,...patch}:i)});
@@ -35,12 +36,12 @@ const bears=(draft:ReceiptDraft,trip:Trip)=>shares(build(draft,trip),trip);
 afterEach(()=>setLanguage('en'));
 
 describe('a credit on a receipt',()=>{
- it('is asked about and never gets the meal of the day',()=>{
-  const trip=world(),draft=open(trip),credit=line(draft,'Reward');
-  expect(draft.items.map(i=>[i.label,i.amount,i.target])).toEqual([['Goods','96.30','meal'],['Tax','8.70','meal'],['Reward','-20.00','']]);
+ it('is asked about, and no item gets the meal of the day by itself',()=>{
+  const trip=world(),draft=draftFromReceipt(scan(),trip,'',key),credit=line(draft,'Reward');
+  expect(draft.items.map(i=>[i.label,i.amount,i.target])).toEqual([['Goods','96.30',''],['Tax','8.70',''],['Reward','-20.00','']]);
   const summary=reviewSummary(draft,trip);
   expect(summary).toMatchObject({ready:false,difference:0,unanswered:[credit.key],problems:['Choose who gets the €20.00 off.']});
-  expect(summary.groups.map(g=>g.name)).toEqual(['Picnic']);
+  expect(summary.groups.map(g=>g.name)).toEqual(['As above']);
   expect(()=>build(draft,trip)).toThrow('Choose who gets the €20.00 off.');
   setLanguage('de');expect(reviewSummary(draft,trip).problems.map(p=>p.replace(/\s/g,' '))).toEqual(['Wähle aus, wer die 20,00 € spart.']);
  });
@@ -178,8 +179,8 @@ describe('drafts on the device',()=>{
   const receipt=scan({credits:undefined}),draft=open(trip,receipt),old={...draft,items:[...draft.items,{key:'d',label:'Discount',amount:'-20.00',target:''}]};
   const back=restoreReview(copy({draft:old,splits:{}}),open(trip,receipt),receipt);
   expect(back).toEqual(old);expect(reviewSummary(back,trip)).toMatchObject({ready:true,unanswered:[]});
-  // Everyone on the trip, Keller too, as it was: 20.00 by the weights 1, 0.5, 1 and 1, person by person.
-  expect(bears(back,trip)).toEqual([6300-858,4200-571,-571]);
+  // It follows the receipt, which starts with the same for every family, Keller too.
+  expect(bears(back,trip)).toEqual([6300-667,4200-667,-666]);
  });
 });
 

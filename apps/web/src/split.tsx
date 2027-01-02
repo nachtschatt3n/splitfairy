@@ -35,13 +35,19 @@ export function describeSplit(trip:Trip,e:Expense,start=false){
  // A receipt with many items: say what it was for, e.g. "13 items · for Eggslut breakfast" or "13 items · for breakfast, everyone".
  if(e.lines.length>1){
   const groups=new Map<string,number>();
-  for(const l of e.lines){const who=l.splits.length===1?splitWho(trip,l.splits[0]):t.who.custom;groups.set(who,(groups.get(who)??0)+l.amount);}
+  if(e.split&&e.lines.every(l=>l.whole))return t.items(e.lines.length,describeOne(trip,e.split));
+  for(const l of e.lines){const who=l.whole&&e.split?splitWho(trip,e.split):l.splits.length===1?splitWho(trip,l.splits[0]):t.who.custom;groups.set(who,(groups.get(who)??0)+l.amount);}
   const sorted=[...groups].sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
   if(sorted.length===1)return t.items(e.lines.length,sorted[0][0]);
   const shown=sorted.slice(0,2).map(([who,amount])=>`${who} ${formatCurrency(amount,trip.currency)}`).join(', ');
   return t.items(e.lines.length,sorted.length>2?t.more(shown,sorted.length-2):shown);
  }
- const s=e.lines[0]?.splits.length===1?e.lines[0].splits[0]:null;if(!s)return say.custom;
+ const s=e.split??(e.lines[0]?.splits.length===1?e.lines[0].splits[0]:null);
+ return s?describeOne(trip,s,start):say.custom;
+}
+/** How one split is made. */
+export function describeOne(trip:Trip,s:Split,start=false):string{
+ const say=start?t.start:t.who;
  if(s.eventId)return splitWho(trip,s,start);
  const people=common.people(new Set([...s.weights.map(w=>w.id),...(s.personFixed??[]).map(f=>f.personId)]).size);
  switch(s.mode){

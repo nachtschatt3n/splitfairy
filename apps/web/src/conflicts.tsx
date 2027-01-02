@@ -1,5 +1,6 @@
 import {answerError,errorText} from './i18n/errors.js';
 import {useState} from 'react';
+import {spread} from '../../../packages/domain/src/spread.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {entryOf,expenseSchema,withPaidKept,type Command,type ExpenseInput,type Trip,type TripView} from '../../../packages/domain/src/model.js';
 import {describeExpense,describeItem,differences,propose} from './compare.js';
@@ -136,11 +137,18 @@ function ExpenseProposal({draft,command,trip,refresh}:{draft:ReturnType<typeof e
   if(joining(event.participants)!==joining(split.weights))regrouped=true;
   split.eventVersion=event.version;split.weights=event.participants;
  }
+ const plan=next.split?.eventId?trip.events.find(e=>e.id===next.split!.eventId):undefined,following=next.lines.filter(l=>l.whole);
+ if(next.split&&plan){
+  next.split.eventVersion=plan.version;next.split.weights=plan.participants;
+  // The items share one split of the plan, worked out from who joined it then.
+  if(regrouped)try{spread(following.map(l=>l.amount),next.split,trip.people).forEach((part,i)=>{following[i].splits=[{...following[i].splits[0],...part}];});}
+  catch{reason=t.checkTotals;}
+ }
  let allocations:ReturnType<typeof allocateExpense>=[];
  try{allocations=allocateExpense({...next,splits:next.lines.flatMap(l=>l.splits)},trip.people);}
  catch{reason=t.checkTotals;}
  // A credit on a receipt is stored as fixed amounts for families, worked out from who shared the items then. Only the review can do that again.
- if(!reason&&regrouped&&next.lines.some(l=>l.amount<0&&l.splits.some(s=>s.fixed.length)))
+ if(!reason&&regrouped&&next.lines.some(l=>l.amount<0&&!l.whole&&l.splits.some(s=>s.fixed.length)))
   reason=!current&&trip.receipts.some(r=>r.status==='review'&&next.receiptIds.includes(r.id))?t.reviewAgain:t.enterAgain;
  const resubmit=async()=>{
   if(!trusted()||!confirm(t.askSubmit))return;

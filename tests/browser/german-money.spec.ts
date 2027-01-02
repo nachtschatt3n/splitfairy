@@ -77,11 +77,10 @@ test('a dollar receipt is checked in German, and proposed names are stored in Ge
  await expect(dialog.getByRole('heading',{name:'Beleg prüfen'})).toBeVisible();await expect(dialog.getByLabel('Name')).toHaveValue('Beleg');
  await expect(dialog.getByText('Differenz 1,78')).toBeVisible();await fits(page,'receipt');
  await dialog.getByRole('button',{name:'Verkaufssteuer hinzufügen'}).click();await dialog.getByLabel('Betrag für Position 4 in USD').fill('1,78');
- await expect(dialog.getByText('Die Summen stimmen')).toBeVisible();await expect(dialog.getByRole('button',{name:'Ausgabe bestätigen'})).toBeDisabled();
- await dialog.getByRole('button',{name:'Für alle übernehmen'}).click();
+ await expect(dialog.getByText('Die Summen stimmen')).toBeVisible();await expect(dialog.getByRole('button',{name:'Ausgabe bestätigen'})).toBeEnabled();
  // A custom split is not finished yet; what is missing follows the language while the receipt is open.
  await dialog.getByRole('group',{name:'Wer teilt Position 2'}).getByRole('button',{name:'Mehr…'}).click();await dialog.getByLabel('Position 2 zuordnen').selectOption('custom');
- await dialog.getByRole('button',{name:'Niemand',exact:true}).first().click();
+ await dialog.locator('.receipt-item-split').getByRole('button',{name:'Gleichmäßig',exact:true}).click();await dialog.getByRole('button',{name:'Niemand',exact:true}).first().click();
  const missing=dialog.locator('.review-problems');await expect(missing).toHaveText('Soda: Wähle mindestens eine Person.');await fits(page,'custom split');
  const speak=(language:string)=>page.evaluate(async language=>{const path='/apps/web/src/language.ts';(await import(path)).setLanguage(language);},language);
  await speak('en');await expect(missing).toHaveText('Soda: Choose at least one person.');await speak('de');await expect(missing).toHaveText('Soda: Wähle mindestens eine Person.');
