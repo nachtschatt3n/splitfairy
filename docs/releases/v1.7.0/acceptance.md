@@ -9,7 +9,7 @@
 | A client that does not send the setting leaves it alone | Passed locally. The same file |
 | The setting works in both languages at 375 px and in landscape | Passed locally. `tests/browser/normal-split.spec.ts` |
 | Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
-| Independent code and security reviews approve the shipped tree | Open |
+| Independent code and security reviews approve the shipped tree | Approved. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.7.0 in the install command | Done |
 | The tested image is the one that runs | Open |
 

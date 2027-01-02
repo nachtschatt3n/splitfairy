@@ -215,3 +215,9 @@ it('knows which items on screen come from a queued change, also when a form rebu
  expect(builtBy(builtLike({...shown.expenses[0]},shown.expenses[0]))).toBe(mine.mutationId);
  expect(builtBy({...shown.expenses[0]})).toBeUndefined();
 });
+it('shows the normal split in a comparison, and keeps none for the usual one',()=>{
+ const rows=(mode:string)=>JSON.stringify(changed(command('trip',{normalSplit:mode},get().version-1)));
+ expect(rows('equal')).toContain('Equally for each person');expect(rows('equal')).toContain('Equally between families');
+ const shown=overlay(get(),[command('trip',{normalSplit:'equal'},get().version)]);expect(shown.normalSplit).toBe('equal');
+ expect('normalSplit' in overlay(shown,[command('trip',{normalSplit:'families'},get().version)])).toBe(false);
+});

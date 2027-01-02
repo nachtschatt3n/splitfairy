@@ -198,6 +198,7 @@ export const t=messages({
  signOutOffline:'Zum sicheren Abmelden brauchst du eine Verbindung.',
  activity:description=>{
   if(Object.hasOwn(ANSWERED,description))return ANSWERED[description][1];
+  if(description==='changed the normal split')return 'hat die übliche Aufteilung geändert';
   const photos=/^combined (\d+) receipt photos into one receipt$/.exec(description);if(photos)return `hat ${photos[1]} Fotos zu einem Beleg zusammengefügt`;
   const [action,entity,...more]=description.split(' ');return !more.length&&Object.hasOwn(DID,action)&&Object.hasOwn(WHAT,entity)?DID[action](WHAT[entity]):description;
  },

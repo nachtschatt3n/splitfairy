@@ -84,7 +84,7 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
    {showNotes?<label>{common.notesOptional}<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder={t.notesExample} autoFocus/></label>
     :<button type="button" className="text-button add-note" onClick={()=>setShowNotes(true)}><Plus size={15}/> {t.addNote}</button>}
    {eventId?<p className="helper">{t.sharedByPlan}</p>
-    :showSplit||split.mode!=='families'&&'error' in compileSplit(split,trip.people,total,trip)?<SplitEditor trip={trip} people={trip.people} total={total} value={split} onChange={setSplit}/>
+    :showSplit||split.mode!=='families'&&'error' in compileSplit(split,trip.people,total,trip)?<SplitEditor trip={trip} people={trip.people} total={total} value={split} onChange={next=>{setShowSplit(true);setSplit(next);}}/>
     :<div className="split-summary"><span><strong>{split.mode==='families'?t.splitBetweenFamilies:describeOne(trip,{amount:total,eventId:null,weights:[],fixed:[],personFixed:[],...compileSplit(split,trip.people,total,trip)},true)}</strong>{split.mode==='families'&&<small>{Number.isSafeInteger(total)&&total?(Math.abs(total)%Math.max(1,trip.families.length)?t.aboutEach:t.each)(common.families(trip.families.length),formatCurrency(Math.round(Math.abs(total)/trip.families.length),trip.currency)):common.families(trip.families.length)}</small>}</span><button type="button" className="text-button" onClick={()=>setShowSplit(true)}>{t.otherSplits}</button></div>}
    <details className="advanced"><summary>{t.severalOrRefund} <ChevronDown size={16}/></summary>
     <label className="check-label"><input type="checkbox" checked={refund} onChange={e=>setRefund(e.target.checked)}/> {t.isRefund}</label>

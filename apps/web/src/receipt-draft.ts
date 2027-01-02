@@ -104,7 +104,7 @@ const asked=(item:DraftItem):DraftItem=>{
  *  of a foreign draft saved while the trip had none, counts as not typed. `allowed` is what the stored place may hold. */
 export function restoreDraft(saved:ReceiptDraft,fresh:ReceiptDraft,allowed:readonly string[]=CURRENCIES):ReceiptDraft{
  const currency=allowed.includes(saved.currency)?saved.currency:fresh.currency,{rate,...rest}=saved;
- return {...rest,items:rest.items.map(asked),currency,...(typeof rate==='string'&&parseRate(rate)!==null?{rate}:{})};
+ return {...rest,start:normalSplit({normalSplit:saved.start}),items:rest.items.map(asked),currency,...(typeof rate==='string'&&parseRate(rate)!==null?{rate}:{})};
 }
 /** A review as it is kept on the device. v0.19.0 replaces a currency it does not know with the trip's and keeps
  *  the amounts, which would turn £40.00 into €40.00. So for it, a review in another currency is an empty one,
@@ -120,7 +120,7 @@ export function restoreReview(saved:ReceiptReviewState,fresh:ReceiptDraft,receip
  if(!receiptReading(receipt))return restoreDraft(saved.draft,fresh);
  // Written by a version that could not show the reading and called every amount the trip's currency. Whoever typed
  // some there copied them off the paper or converted them first. Only a person can say, so the review asks.
- const {rate:_,...was}=saved.draft,kept={...was,items:was.items.map(asked)},untouched=!kept.items.length&&!kept.total.trim();
+ const {rate:_,...was}=saved.draft,kept={...was,start:normalSplit({normalSplit:was.start}),items:was.items.map(asked)},untouched=!kept.items.length&&!kept.total.trim();
  return untouched?{...kept,currency:fresh.currency,total:fresh.total,items:fresh.items}:{...kept,currency:''};
 }
 /** Correcting the currency by hand. The scan reads what it believes was printed, but it can be
