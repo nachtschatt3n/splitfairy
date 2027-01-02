@@ -54,7 +54,14 @@ export function draftFromExpense(expense:Expense,trip:Trip):{draft:ReceiptDraft;
  let payer=expense.payers[0]?.familyId??'';
  // Before v1.6.0 a credit for somebody in particular was stored like a discount. The receipt still says which one it was.
  const printed=trip.receipts.filter(r=>expense.receiptIds.includes(r.id)).flatMap(receiptCredits);
- const own=(line:Expense['lines'][number])=>line.credit==='own'||!expense.split&&!line.credit&&!line.whole&&line.amount<0&&printed.some(c=>c.label.trim()===line.label||Math.abs(c.amount)===-line.amount);
+ const own=(line:Expense['lines'][number])=>line.credit==='own'||!expense.split&&!line.credit&&!line.whole&&given.has(line.id);
+ // Each one stands for a single line: by its name first, then by its amount. The rest are discounts.
+ const given=new Set<string>(),negative=expense.lines.filter(l=>l.amount<0),open=new Set(printed);
+ for(const same of [(c:typeof printed[number],l:typeof negative[number])=>c.label.trim()===l.label&&Math.abs(c.amount)===-l.amount,(c:typeof printed[number],l:typeof negative[number])=>c.label.trim()===l.label,(c:typeof printed[number],l:typeof negative[number])=>Math.abs(c.amount)===-l.amount])
+  for(const line of [...negative.filter(credited),...negative.filter(l=>!credited(l))]){
+   const match=given.has(line.id)?undefined:[...open].find(c=>same(c,line));
+   if(match){open.delete(match);given.add(line.id);}
+  }
  const items=expense.lines.map((line):DraftItem=>{
   const item={key:LINE+line.id,label:line.label,amount:money(line.amount)},[split]=line.splits;
   if(line.credit!=='own'&&credited(line)){

@@ -49,7 +49,7 @@ export function describeSplit(trip:Trip,e:Expense,start=false){
 export function describeOne(trip:Trip,s:Split,start=false):string{
  const say=start?t.start:t.who;
  if(s.eventId)return splitWho(trip,s,start);
- const people=common.people(new Set([...s.weights.map(w=>w.id),...(s.personFixed??[]).map(f=>f.personId)]).size);
+ const people=common.people(new Set([...s.weights.map(w=>w.id),...(s.personFixed??[]).filter(f=>f.amount).map(f=>f.personId)]).size);
  switch(s.mode){
   case 'equal':return say.equal(people);
   case 'exact':return say.exact(people);

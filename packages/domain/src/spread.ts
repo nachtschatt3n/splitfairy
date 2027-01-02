@@ -47,6 +47,8 @@ export function spread(amounts:number[],whole:Whole,people:Person[]):Pick<Split,
 /** Whether the parts of a split are those its option makes, so that its name does not promise something else. */
 function fitsMode({mode,eventId,amount,weights,fixed,personFixed}:Split):boolean{
  const shared=weights.some(w=>w.weight>0),even=(list:number[])=>Math.max(...list)-Math.min(...list);
+ const once=(ids:string[])=>new Set(ids).size===ids.length;
+ if(!once(weights.map(w=>w.id))||!once(fixed.map(f=>f.familyId))||!once(personFixed.map(f=>f.personId)))return false;
  if(eventId)return !mode&&shared&&!fixed.length&&!personFixed.length;
  switch(mode){
   case 'equal':return shared&&!fixed.length&&!personFixed.length&&!even(weights.map(w=>w.weight));
@@ -67,34 +69,45 @@ export function describesItems(expense:Pick<ExpenseInput,'lines'|'split'>,{peopl
  try{return text(splits)===text([split]);}catch{return false;}
 }
 /** The line with its note on a credit only as far as that is true. An assistant may send back an old one with other shares. */
-function checked<L extends Expense['lines'][number]>(line:L,expense:Pick<ExpenseInput,'lines'|'payers'>,people:Person[]):L{
+function checked<L extends Expense['lines'][number]>(line:L,expense:Pick<ExpenseInput,'payers'>,bearers:Map<string,number>):L{
  const {credit,...rest}=line,only=line.splits.length===1?line.splits[0]:undefined;
  if(!credit)return line;
  const byFamily=!!only&&!only.eventId&&!only.weights.length&&!only.personFixed.length,single=byFamily&&only.fixed.length===1?only.fixed[0].familyId:undefined;
+ // A part below one cent may have been rounded away.
+ const borne=[...bearers.values()].reduce((n,c)=>n+c,0);
  const forPayer=expense.payers.some(p=>p.familyId===single);
- const others=()=>{const sums=new Map<string,number>();for(const r of owed(expense.lines.filter(l=>!l.credit).flatMap(l=>l.splits),people).values())sums.set(r.familyId,(sums.get(r.familyId)??0)+r.amount);return [...sums].some(([id,cents])=>cents>0&&id!==single);};
- const true_=line.amount<0&&!line.whole&&(credit==='own'||byFamily&&(credit==='payer'?forPayer:!(forPayer&&others())));
+ const true_=line.amount<0&&!line.whole&&(credit==='own'||byFamily&&(credit==='payer'?forPayer:!(forPayer&&[...bearers].some(([id,cents])=>id!==single&&cents*-line.amount>=borne))));
  return true_?line:rest as L;
+}
+/** The families that bear some of the goods, or nobody if that cannot be worked out. */
+function goodsBearers(lines:Expense['lines'],people:Person[]):Map<string,number>{
+ const sums=new Map<string,number>();
+ try{for(const r of owed(lines.filter(l=>!l.credit).flatMap(l=>l.splits),people).values())sums.set(r.familyId,(sums.get(r.familyId)??0)+r.amount);}catch{return new Map();}
+ return new Map([...sums].filter(([,cents])=>cents>0));
 }
 /** What of a new split is kept about how it was entered. */
 export function enteredAs(expense:Pick<ExpenseInput,'lines'|'split'|'payers'>,trip:Pick<Trip,'people'|'families'>):Pick<Expense,'lines'|'split'>{
- const lines=expense.lines.map(line=>checked(line,expense,trip.people)).map(({whole,...line}):Expense['lines'][number]=>whole&&!line.credit?{...line,whole}:line),{split}=expense;
+ // Once for the expense: for every credit it would take seconds on a long receipt.
+ const bearers=expense.lines.some(l=>l.credit==='shared')?goodsBearers(expense.lines,trip.people):new Map<string,number>();
+ const lines=expense.lines.map(line=>checked(line,expense,bearers)).map(({whole,...line}):Expense['lines'][number]=>whole&&!line.credit?{...line,whole}:line),{split}=expense;
  return describesItems({lines,split},trip)?{lines,split}:{lines:lines.map(({whole:_,...line})=>line)};
 }
 /** The same expense for the plans as they are now: who joins them may have changed since it was entered. Changes `next`. */
 export function replan(next:Pick<ExpenseInput,'lines'|'split'>,trip:Pick<Trip,'people'|'events'>):{removed:boolean;regrouped:boolean}{
  const joining=(rows:{id:string;weight:number}[])=>rows.filter(p=>p.weight>0).map(p=>`${p.id} ${p.weight}`).sort().join();
- let removed=false,regrouped=false;
+ let removed=false,regrouped=false,reordered=false;
  for(const split of [...next.lines.flatMap(l=>l.splits),...(next.split?[next.split]:[])]){
   if(!split.eventId)continue;
   const event=trip.events.find(e=>e.id===split.eventId);
   if(!event){removed=true;continue;}
   if(joining(event.participants)!==joining(split.weights))regrouped=true;
+  // The cent left over goes by the order.
+  if(JSON.stringify(event.participants)!==JSON.stringify(split.weights))reordered=true;
   split.eventVersion=event.version;split.weights=event.participants;
  }
  const following=next.lines.filter(l=>l.whole);
  // The items share one split of the plan, worked out from who joined it then.
- if(!removed&&regrouped&&next.split?.eventId&&following.length)
+ if(!removed&&reordered&&next.split?.eventId&&following.length)
   spread(following.map(l=>l.amount),next.split,trip.people).forEach((part,i)=>{following[i].splits=[{...following[i].splits[0],...part}];});
  return {removed,regrouped};
 }

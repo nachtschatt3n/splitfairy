@@ -200,6 +200,36 @@ describe('what the reviews found',()=>{
   const payer=[{familyId:'F4',amount:-300}],all=['F4','F2','F1'].map(familyId=>({familyId,amount:-100}));
   expect([credit('payer',payer),credit('shared',payer),credit('payer',all),credit('shared',all),credit('own',payer,300)]).toEqual(['payer',undefined,undefined,'shared',undefined]);
  });
+ it('does not count a family twice in the name of a split',()=>{
+  const base=save(draftFromReceipt(receipt([900]),trip,'',key)),lines=[{...base.lines[0],splits:[{...part(900,[]),fixed:[{familyId:'F2',amount:900}]}]}];
+  expect(enteredAs({...base,lines,split:{...part(900,[]),mode:'families',fixed:[1,2,3].map(()=>({familyId:'F2',amount:300}))}},trip).split).toBeUndefined();
+ });
+ it('works out who bears the goods once, and a note on a credit never stops an expense',()=>{
+  const payer=[{familyId:'F4',amount:-100}],credit=(i:number,amount=-100)=>({id:`c${i}`,label:'C',amount,credit:'shared' as const,splits:[{...part(amount,[]),fixed:[{...payer[0],amount}]}]});
+  const goods=(amount:number)=>(_:unknown,i:number)=>({id:`g${i}`,label:'G',amount,splits:[part(amount,['a','e','g'])]});
+  const base=save(draftFromReceipt(receipt([1000]),trip,'',key)),many={...base,split:undefined,lines:[...Array.from({length:200},goods(300)),...Array.from({length:200},(_,i)=>credit(i))]};
+  let reads=0;const people=new Proxy(trip.people,{get:(list,name,self)=>{if(name===Symbol.iterator||name==='map'||name==='find'||name==='filter')reads++;return Reflect.get(list,name,self);}});
+  const count=(expense:typeof many)=>{reads=0;const {lines}=enteredAs(expense,{...trip,people});expect(lines.every(l=>!l.credit)).toBe(true);return reads;};
+  expect(count(many)).toBe(count({...many,lines:many.lines.slice(0,201)}));
+  const large={...many,lines:[...[0,1].map(i=>goods(60_000_000)(0,i)),credit(1,-50_000_000)]};expect(()=>enteredAs(large,trip)).not.toThrow();
+ });
+ it('takes one printed credit for one line of an older receipt only',()=>{
+  const old=older([['Food',part(10000,['a','g'])],['Coupon',part(-500,['a','g'])],['Reward',part(-500,[],{fixed:[{familyId:'F4',amount:-500}]})]]),seen={...trip,receipts:[receipt([10000],{credits:{pages:1,lines:[{label:'Reward',amount:500}]}})]} as Trip;
+  expect(draftFromExpense(old,seen).draft.items.map(i=>!!i.credit)).toEqual([false,false,true]);
+ });
+ it('keeps a shared credit of which the others got less than a cent',()=>{
+  const line=(id:string,familyId:string,amount:number,more={})=>({id,label:id,amount,splits:[{...part(amount,[]),fixed:[{familyId,amount}]}],...more}),base=save(draftFromReceipt(receipt([1000]),trip,'',key));
+  const mark=(elm:number)=>enteredAs({...base,split:undefined,lines:[line('1','F4',20000),line('2','F2',elm),line('3','F4',-50,{credit:'shared'})]},trip).lines[2].credit;
+  expect([mark(100),mark(5000)]).toEqual(['shared',undefined]);
+ });
+ it('lets the payer of a refund be corrected',()=>{
+  const e={...save(draftFromReceipt(receipt([1000]),trip,'',key)),total:-2000,payers:[{familyId:'F4',amount:-2000}],lines:[{id:'1',label:'Back',amount:-2000,whole:true,splits:[{...part(-2000,[]),fixed:[{familyId:'F4',amount:-2000}]}]}]} as Expense;
+  expect(payerCredit(e,[{familyId:'F2',amount:-2000}])).toBeUndefined();
+ });
+ it('keeps the split when the people of a plan only change their order',()=>{
+  const e=save({...draftFromReceipt(receipt([1001]),trip,'',key),plan:'dinner'}),event={...trip.events[0],version:5,participants:[...trip.events[0].participants].reverse()},later={...trip,events:[event]} as Trip;
+  expect(replan(e,later).regrouped).toBe(false);expect(enteredAs(e,later).split).toBeDefined();
+ });
  it('still protects a credit of the payer that is marked as following',()=>{
   const e=save(draftFromReceipt(receipt([1000]),trip,'',key));e.lines[0]={...e.lines[0],whole:undefined};
   e.lines.push({id:'c',label:'C',amount:-100,whole:true,splits:[{...part(-100,[]),fixed:[{familyId:'F4',amount:-100}]}]});
