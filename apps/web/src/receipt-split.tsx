@@ -3,13 +3,12 @@ import {receiptCredits,type Expense,type Split,type Trip} from '../../../package
 import {formatCurrency} from './currency.js';
 import {fmt,money} from './common.js';
 import {CREDIT_PAYER,CREDIT_SHARED,CUSTOM,KEPT,WHOLE,familyTarget,parseCents,personTarget,targetName,type CustomSplit,type DraftItem,type ReceiptDraft,type reviewSummary} from './receipt-draft.js';
-import {SplitEditor,compileSplit,describeOne,initialSplit,restates,splitWho,type SplitState} from './split.js';
+import {SplitEditor,compileSplit,describeOne,initialSplit,restates,splitWho,startSplit,type SplitState} from './split.js';
 import {t as common} from './i18n/common.js';
 import {t as spend} from './i18n/expenses.js';
 import {t} from './i18n/receipts.js';
 /** The split of several items: one for all of them, and the items that differ. Shared by the review of a receipt and the edit of its expense. */
 export type Splits=Record<string,SplitState>;
-export const startSplit=(trip:Trip)=>initialSplit(trip,trip.people,null,'families');
 
 /** The draft with what the editors say: for each item with a split of its own, and for the whole receipt. */
 export function resolveDraft(draft:ReceiptDraft,splits:Splits,trip:Trip):ReceiptDraft{
@@ -20,7 +19,7 @@ export function resolveDraft(draft:ReceiptDraft,splits:Splits,trip:Trip):Receipt
   return {...split,people:who.size};
  };
  const followed=draft.items.reduce((n,i)=>n+(i.credit||i.target?0:parseCents(i.amount)??0),0);
- return {...draft,whole:compiled(splits[WHOLE]??startSplit(trip),followed),items:draft.items.map(item=>item.target!==CUSTOM?item
+ return {...draft,whole:compiled(splits[WHOLE]??startSplit(trip,draft.start??'families'),followed),items:draft.items.map(item=>item.target!==CUSTOM?item
   :{...item,custom:splits[item.key]?compiled(splits[item.key],parseCents(item.amount)??0):{error:t.finishSplit}})};
 }
 
@@ -100,7 +99,7 @@ export function splitActions(trip:Trip,draft:ReceiptDraft,splits:Splits,change:S
   whole:(state:SplitState)=>change({draft:{...draft,items:released(draft.items)},splits:{...splits,[WHOLE]:state}}),
   target:(key:string,target:string)=>{
    const items=draft.items.map(({kept:_,...item})=>item.key===key?{...item,target,needsTarget:false}:{...item,...(_?{kept:_}:{})});
-   change({draft:{...draft,items:target?items:released(items)},splits:target===CUSTOM&&!splits[key]?{...splits,[key]:startSplit(trip)}:splits});
+   change({draft:{...draft,items:target?items:released(items)},splits:target===CUSTOM&&!splits[key]?{...splits,[key]:startSplit(trip,draft.start)}:splits});
   },
   custom:(key:string,state:SplitState)=>change({draft:{...draft,items:draft.items.map(({kept,...item})=>kept&&item.key!==key?{...item,kept}:item)},splits:{...splits,[key]:state}}),
   allAsAbove:()=>change({draft:{...draft,items:draft.items.map(({kept,...item})=>item.credit?{...item,...(kept?{kept}:{})}:{...item,target:''})},splits}),
@@ -111,7 +110,7 @@ type Common={trip:Trip;draft:ReceiptDraft;splits:Splits;summary:ReturnType<typeo
 
 /** "For" and "How is it split?", as in the form for an expense. */
 export function WholeSplit({trip,draft,splits,summary,actions}:Common){
- const [open,setOpen]=useState(false),state=splits[WHOLE]??startSplit(trip),plan=draft.plan??'';
+ const [open,setOpen]=useState(false),state=splits[WHOLE]??startSplit(trip,draft.start??'families'),plan=draft.plan??'';
  const total=summary.followed,goods=draft.items.filter(i=>!i.credit).length,families=trip.families.length;
  const compiled=compileSplit(state,trip.people,total,trip,draft.currency);
  const even=state.mode==='families'&&trip.families.every(f=>state.families.includes(f.id));

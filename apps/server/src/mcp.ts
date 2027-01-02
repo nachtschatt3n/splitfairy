@@ -8,7 +8,7 @@ import {ORDINARY} from './rooms.js';
 import {similarTo} from '../../../packages/domain/src/duplicates.js';
 import {ERRORS,errorMessage} from '../../../packages/domain/src/errors.js';
 import {payerCredit} from '../../../packages/domain/src/credits.js';
-import {CURRENCIES,EXTRA_CURRENCIES,PAID_CURRENCIES,convertCents,currenciesInUse,entryOf,foreignEntryClosed,isExtra,rate,tripRate,type Expense,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
+import {CURRENCIES,EXTRA_CURRENCIES,PAID_CURRENCIES,convertCents,currenciesInUse,entryOf,foreignEntryClosed,isExtra,normalSplit,NORMAL_SPLITS,rate,tripRate,type Expense,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
 
 /**
  * MCP over Streamable HTTP at /mcp, authenticated with a personal access token.
@@ -196,14 +196,15 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
   inputSchema:{currency:z.enum(['EUR','USD']).default('EUR'),name:z.string().min(1).max(160),start:z.string().describe('YYYY-MM-DD'),end:z.string().describe('YYYY-MM-DD'),theme:z.enum(['classic','coast','alpine','city','countryside']).optional()}},
   input=>guard(async()=>{const created=await api('POST','/api/v1/trips',input);return {...created,url:link(created.id)};}));
 
- server.registerTool('update_trip',{title:'Update a trip',description:'Changes the name, dates, theme, archived flag or the rates for amounts paid in other currencies (organizers only). The trip currency itself cannot change.',
+ server.registerTool('update_trip',{title:'Update a trip',description:'Changes the name, dates, theme, archived flag, normal split or the rates for amounts paid in other currencies (organizers only). The trip currency itself cannot change.',
   inputSchema:{trip_id:z.string(),name:z.string().min(1).max(160).optional(),start:z.string().optional(),end:z.string().optional(),theme:z.enum(['classic','coast','alpine','city','countryside']).optional(),archived:z.boolean().optional(),
+   normal_split:z.enum(NORMAL_SPLITS).optional().describe('What new expenses and receipts start with: families (equal per family), equal (equal per person) or shares (by everyone\'s trip share). Saved expenses stay as they are'),
    foreign_rate:z.number().nullable().optional().describe('How many trip-currency units one unit of the other currency is worth, e.g. 0.92; null turns entry in the other currency off'),
    rates:z.strictObject(Object.fromEntries(EXTRA_CURRENCIES.map(c=>[c,rate.nullable().optional()]))).optional().describe('The same for every currency besides EUR and USD, e.g. {"GBP":1.17,"SEK":null}. Only the currencies given change; null turns one off')}},
   ({trip_id,...changes})=>guard(async()=>{const view=await trip(trip_id);const t=view.trip;
    const value={name:changes.name??t.name,start:changes.start??t.start,end:changes.end??t.end,theme:changes.theme??t.theme??'classic',archived:changes.archived??t.archived,
-    ...(changes.foreign_rate!==undefined?{foreignRate:changes.foreign_rate}:{}),...(changes.rates?{rates:changes.rates}:{})};
-   const next=await command(trip_id,'trip','save',t.version,value);return {name:next.trip.name,start:next.trip.start,end:next.trip.end,theme:next.trip.theme,archived:next.trip.archived,foreign_rate:next.trip.foreignRate??null,...(changes.rates||next.trip.rates?{rates:next.trip.rates??{}}:{})};}));
+    ...(changes.normal_split?{normalSplit:changes.normal_split}:{}),...(changes.foreign_rate!==undefined?{foreignRate:changes.foreign_rate}:{}),...(changes.rates?{rates:changes.rates}:{})};
+   const next=await command(trip_id,'trip','save',t.version,value);return {name:next.trip.name,start:next.trip.start,end:next.trip.end,theme:next.trip.theme,archived:next.trip.archived,...(changes.normal_split||next.trip.normalSplit?{normal_split:normalSplit(next.trip)}:{}),foreign_rate:next.trip.foreignRate??null,...(changes.rates||next.trip.rates?{rates:next.trip.rates??{}}:{})};}));
 
  server.registerTool('delete_trip',{title:'Delete a trip',description:'Deletes a trip for everyone (organizers only; trips with money in them can only be archived). Ask the user to confirm first.',
   inputSchema:{trip_id:z.string(),confirm:z.literal(true).describe('Must be true; confirm with the user first')}},
@@ -240,7 +241,7 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
    await command(trip_id,entity,'delete',old.version,{id});return {deleted:id};
   }));
 
- server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. Give the amount in one currency: the trip\'s own, or one the trip has a rate for. People and families can be given by id or name. Default split: equally between all families. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
+ server.registerTool('add_expense',{title:'Add an expense',description:'Adds what someone paid and how it is shared. Give the amount in one currency: the trip\'s own, or one the trip has a rate for. People and families can be given by id or name. Without a split, the trip\'s normal split is used: equally between all families unless an organizer chose another. Modes: families (equal per family, optionally only some), equal (equal per person), shares (by weight per person; defaults to everyone\'s trip share), exact (trip currency per person), percent (per person, adds up to 100), adjust (trip currency on top per person, the rest equal). Give plan_id to link it to a meal, restaurant or activity (then it is shared by the people joining).',
   inputSchema:z.looseObject({trip_id:z.string(),title:z.string().min(1).max(160),...AMOUNTS,paid_by:z.string().describe('Family id or name'),date:z.string().optional().describe('YYYY-MM-DD, default today'),
    category:z.enum(['food','activity','transport','stay','other']).default('food'),notes:z.string().max(2000).optional(),plan_id:z.string().optional(),not_duplicate_of:notDuplicateOf,
    split:z.object({mode:z.enum(SPLIT_MODES).default('families'),families:z.array(z.string()).optional().describe('families mode: which families (default all)'),
@@ -251,7 +252,7 @@ A whole trip can run to tens of kilobytes. If your client truncates long results
    const {total,entry}=readAmount(t,input);
    const payer=find(t.families,input.paid_by,'family'),sign=Math.sign(total),abs=Math.abs(total);
    let weights:{id:string;weight:number}[]=[],fixed:{familyId:string;amount:number}[]=[],personFixed:{personId:string;amount:number}[]=[];
-   let mode:string|undefined=input.split?.mode??'families',eventId:string|null=null,eventVersion:number|undefined;
+   let mode:string|undefined=input.split?.mode??normalSplit(t),eventId:string|null=null,eventVersion:number|undefined;
    const values=Object.entries(input.split?.values??{}).map(([key,value])=>({person:find(t.people,key,'person'),value}));
    if(input.plan_id){const ev=t.events.find(e=>e.id===input.plan_id);if(!ev)throw new Error('Unknown plan');if(!ev.participants.length)throw new Error('Nobody has joined that plan yet');eventId=ev.id;eventVersion=ev.version;weights=ev.participants;mode=undefined;}
    else if(mode==='families'){const chosen=input.split?.families?.length?input.split.families.map(f=>find(t.families,f,'family')):t.families;if(!chosen.length)throw new Error('The trip has no families yet');const each=Math.trunc(abs/chosen.length),extra=abs%chosen.length;fixed=chosen.map((f,i)=>({familyId:f.id,amount:(each+(i<extra?1:0))*sign}));}

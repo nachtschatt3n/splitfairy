@@ -1,7 +1,7 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {bearing,convertCredits,shareCredits} from '../../../packages/domain/src/credits.js';
 import {apportion,spread} from '../../../packages/domain/src/spread.js';
-import {convertAmounts,convertCents,CURRENCIES,currenciesInUse,entryFields,isoDate,money as validCents,PAID_CURRENCIES,rate as rateSchema,receiptCredits,receiptReading,tripRate,type Expense,type ExpenseInput,type PaidCurrency,type Receipt,type Split,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
+import {convertAmounts,convertCents,CURRENCIES,currenciesInUse,entryFields,isoDate,money as validCents,PAID_CURRENCIES,rate as rateSchema,receiptCredits,normalSplit,receiptReading,tripRate,type NormalSplit,type Expense,type ExpenseInput,type PaidCurrency,type Receipt,type Split,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {parseCents} from './amount.js';
 import {formatCurrency,list,money,number} from './format.js';
 import {rateField} from './paid-in.js';
@@ -19,8 +19,9 @@ export type DraftItem={key:string;label:string;amount:string;target:string;needs
  *  draft — items and total alike — is in that currency, exactly as typed, and is converted once when
  *  the expense is built. `rate` is how many trip-currency units one of them buys, only once somebody typed it:
  *  until then the trip's rate counts, also when it is corrected while the review waits (`rateText`).
+ *  `start`: the normal split of the trip when the review was begun, so that an open review keeps its split.
  *  The items that do not differ follow `plan`, a meal or activity, or else `whole`; without either, every family pays the same. */
-export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:PaidCurrency|'';rate?:string;plan?:string;whole?:CustomSplit;items:DraftItem[]};
+export type ReceiptDraft={title:string;date:string;category:Expense['category'];payer:string;total:string;currency:PaidCurrency|'';rate?:string;plan?:string;start?:NormalSplit;whole?:CustomSplit;items:DraftItem[]};
 /** `people` is null for a credit that goes by family, and for an item that keeps its split. */
 export type TargetTotal={target:string;name:string;people:number|null;amount:number;items:number};
 export function parseRate(value:string):number|null{
@@ -58,7 +59,7 @@ export function draftFromReceipt(receipt:Receipt,trip:Trip,_fallbackDate:string,
  const date=receiptDate(receipt.date);
  const {currency,total,items}=readingOf(receipt,trip);
  return {title:receipt.merchant||t.receipt,date,category:'food',payer:trip.families[0]?.id??'',total:extractedAmount(total),
-  currency,
+  currency,start:normalSplit(trip),
   items:[...items.map(item=>({key:makeKey(),label:item.label,amount:extractedAmount(item.amount),target:''})),
    ...receiptCredits(receipt).map(line=>creditLine(makeKey(),line.label,extractedAmount(-Math.abs(line.amount))))]};
 }

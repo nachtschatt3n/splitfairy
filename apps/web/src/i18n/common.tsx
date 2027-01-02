@@ -25,6 +25,7 @@ export const t=messages({
  /** Share weights as people think about them. */
  weights:{adult:'Adult',teen:'Teen',child:'Child',smallChild:'Small child',baby:'Baby',free:'free',custom:'Custom',share:(w:string)=>`Share ${w}`},
  themeLegend:'Look of this trip',
+ normalSplits:{families:'Equally between families',equal:'Equally for each person',shares:'By trip share, child ½'},
  themes:{
   classic:['Classic','Teal and coral, the default'],coast:['Coast','Sea, sand and sunset'],alpine:['Alpine','Snow, glacier and ski red'],
   city:['City','Stone, slate and brick'],countryside:['Countryside','Olive, wheat and lavender'],
@@ -65,6 +66,7 @@ export const t=messages({
  removedFamily:'Entfernte Familie',
  weights:{adult:'Erwachsen',teen:'Jugendlich',child:'Kind',smallChild:'Kleinkind',baby:'Baby',free:'kostenlos',custom:'Eigener Anteil',share:w=>`Anteil ${w}`},
  themeLegend:'Aussehen dieser Reise',
+ normalSplits:{families:'Gleichmäßig auf die Familien',equal:'Gleichmäßig auf alle Personen',shares:'Nach Reiseanteil, Kind ½'},
  themes:{
   classic:['Klassisch','Petrol und Koralle, der Standard'],coast:['Küste','Meer, Sand und Abendsonne'],alpine:['Alpen','Schnee, Gletscher und Skirot'],
   city:['Stadt','Stein, Schiefer und Ziegel'],countryside:['Land','Olive, Weizen und Lavendel'],

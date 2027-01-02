@@ -13,9 +13,9 @@
 | A review begun in v1.5.0 opens with its answers, and v1.5.0 reads an expense of this version with the right amounts | Passed locally. `tests/receipt-draft.test.ts` and `tests/receipt-split-server.test.ts` |
 | Viewers, archived trips and other people's expenses get no new way to change anything | Passed locally. `tests/receipt-split-server.test.ts` for other people. The checks for viewers and archived trips are unchanged and have their own tests |
 | The screens work by keyboard in both languages at 375 px and in landscape | Passed locally. `tests/browser/receipt-split.spec.ts` |
-| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
+| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Met on `2eb69bd2` |
 | Independent code and security reviews approve the shipped tree | Approved. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.6.0 in the install command | Done |
-| The tested image is the one that runs | Open |
+| The tested image is the one that runs | Met. The digest in [metrics](metrics.json) was compared after the rollout on 2 January 2027 |
 
 Use the [test gates](../../testing/strategy.md).

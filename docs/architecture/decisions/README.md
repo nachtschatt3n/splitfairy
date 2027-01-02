@@ -25,3 +25,4 @@ Each decision records the direction and the work it implies. See the [current st
 | [019](019-exchange-rate-from-wise.md) | An exchange rate from Wise beside the typed one |
 | [020](020-fetching-from-wise.md) | Fetch one's own transactions from Wise with a key |
 | [021](021-one-split-for-a-receipt.md) | One split for a whole receipt, also after confirming |
+| [022](022-normal-split-of-a-trip.md) | A normal split for each trip |

@@ -51,6 +51,7 @@ export const ERRORS={
  TRIP_FULL:'This trip has reached its size limit. Remove or shorten something first, or continue in a new trip.',
  TRIP_TOO_LONG:'Trips can span at most 366 days',
  NAME_REQUIRED:'Name required',
+ NORMAL_SPLIT_UNKNOWN:'Unknown normal split',
  THEME_UNKNOWN:'Unknown theme',
  RATE_INVALID:'Invalid exchange rate',
  RATES_INVALID:'Invalid exchange rates',

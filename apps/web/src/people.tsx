@@ -7,7 +7,7 @@ import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowRight,Copy,Link2,Mail,Pencil,Plus,Settings2,UserRound,Users} from 'lucide-react';
 import {api} from './api.js';
-import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
+import {convertCents,CURRENCIES,EXTRA_CURRENCIES,isExtra,NORMAL_SPLITS,normalSplit,PAID_CURRENCIES,rate,RATE_PLACES,tripRate,type ExtraCurrency,type Family,type Member,type NormalSplit,type PaidCurrency,type Person,type Trip,type TripView,type User} from '../../../packages/domain/src/model.js';
 import {Button,Empty,Sheet,ThemePicker,fmt,weightLabel,weightOptions,dateTime,number,type Remove,type Save,today} from './common.js';
 import {currencyName,exampleRate,formatCurrency} from './currency.js';
 import {RateOffer} from './rate-offer.js';
@@ -106,8 +106,8 @@ function FamilySheet({family,save,remove,busy,onClose,trip}:{family?:Family;save
  </Sheet>;
 }
 
-type TripSettings={name:string;start:string;end:string;theme:string;foreignRate:number|null}&Record<ExtraCurrency,number|null>;
-const settingsOf=(trip:Trip):TripSettings=>({name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null,
+type TripSettings={name:string;start:string;end:string;theme:string;normalSplit:NormalSplit;foreignRate:number|null}&Record<ExtraCurrency,number|null>;
+const settingsOf=(trip:Trip):TripSettings=>({name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',normalSplit:normalSplit(trip),foreignRate:trip.foreignRate??null,
  ...Object.fromEntries(EXTRA_CURRENCIES.map(c=>[c,trip.rates?.[c]??null])) as Record<ExtraCurrency,number|null>});
 /**
  * What saving a trip form sends: only the settings changed in it, so the others stay as they are by now.
@@ -179,13 +179,13 @@ function RateSettings({trip,save,busy}:{trip:Trip;save:Save;busy:boolean}){
 
 function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:Save;busy:boolean;onClose:()=>void;onDeleted:()=>void;onMessage:(m:string)=>void}){
  const settlement=settleStatus(trip,today()),openRepayments=settlement.transfers.length;
- const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[error,setError]=useState('');
+ const [name,setName]=useState(trip.name),[start,setStart]=useState(trip.start),[end,setEnd]=useState(trip.end),[theme,setTheme]=useState<string>(trip.theme??'classic'),[split,setSplit]=useState(normalSplit(trip)),[error,setError]=useState('');
  const tripCurrency=trip.currency??'EUR';
  const [opened]=useState(trip);
  const submit=async(e:FormEvent)=>{
   e.preventDefault();setError('');
   if(end<start){setError(t.trip.endBeforeStart);return;}
-  const edit=tripEdit(opened,trip,{name:name.trim()||opened.name,start,end,theme}),dates:{start:string;end:string}={start:trip.start,end:trip.end,...edit.value};
+  const edit=tripEdit(opened,trip,{name:name.trim()||opened.name,start,end,theme,normalSplit:split}),dates:{start:string;end:string}={start:trip.start,end:trip.end,...edit.value};
   if(dates.end<dates.start){setError('end' in edit.value?t.trip.startChanged(fmt(trip.start)):t.trip.endChanged(fmt(trip.end)));return;}
   if(edit.any&&!await save('trip',edit.value,edit.base))return;
   onClose();
@@ -197,6 +197,8 @@ function TripSheet({trip,save,busy,onClose,onDeleted,onMessage}:{trip:Trip;save:
    <label>{t.trip.name}<input value={name} onChange={e=>setName(e.target.value)} required/></label>
    <div className="form-row"><label>{t.trip.firstDay}<input type="date" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>{t.trip.lastDay}<input type="date" value={end} onChange={e=>setEnd(e.target.value)} required/></label></div>
    <p className="helper">{t.trip.settledIn(tripCurrency)}</p>
+   <label>{t.trip.normalSplit}<select value={split} onChange={e=>setSplit(e.target.value as NormalSplit)} aria-describedby="normal-split-hint">{NORMAL_SPLITS.map(mode=><option key={mode} value={mode}>{common.normalSplits[mode]}</option>)}</select></label>
+   <p className="helper" id="normal-split-hint">{t.trip.normalSplitHint}</p>
    <ThemePicker value={theme} onChange={setTheme} name="trip-theme"/>
    {outside>0&&<p className="helper">{t.trip.outside(outside)}</p>}
    {error&&<p className="form-error" role="alert">{error}</p>}

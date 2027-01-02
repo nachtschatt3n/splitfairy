@@ -1,4 +1,4 @@
-# v1.6.0 candidate: a receipt is split like any other expense
+# v1.6.0: a receipt is split like any other expense
 
 D17–20, lane D. Builds on v1.5.0. Asked for by the operator on 2 January 2027. Gates are in the [acceptance](acceptance.md).
 

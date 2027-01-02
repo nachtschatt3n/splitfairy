@@ -98,6 +98,7 @@ const DE:German<typeof ERRORS>={
  TRIP_FULL:'Diese Reise hat ihre maximale Größe erreicht. Entferne oder kürze zuerst etwas, oder mach in einer neuen Reise weiter.',
  TRIP_TOO_LONG:'Eine Reise kann höchstens 366 Tage dauern.',
  NAME_REQUIRED:'Bitte gib einen Namen ein.',
+ NORMAL_SPLIT_UNKNOWN:'Diese übliche Aufteilung gibt es nicht.',
  THEME_UNKNOWN:'Dieses Aussehen gibt es nicht.',
  RATE_INVALID:'Der Wechselkurs ist ungültig.',
  RATES_INVALID:'Die Wechselkurse sind ungültig.',

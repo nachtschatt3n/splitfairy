@@ -11,7 +11,7 @@ import {settleStatus} from '../../../packages/domain/src/settle-status.js';
 import {localDay} from './day.js';
 import {CodedError,type ErrorCode} from '../../../packages/domain/src/errors.js';
 import {isLanguage,type Language} from '../../../packages/domain/src/language.js';
-import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRate,ROLES,CURRENCIES,rate as rateSchema,MAX_EXPENSE_RECEIPTS,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
+import {sameExpenseSplit,sameExpenseEntry,entryOf,isExtra,receiptReading,tripRate,ROLES,CURRENCIES,rate as rateSchema,NORMAL_SPLITS,MAX_EXPENSE_RECEIPTS,type Role,type Invitation,type Currency,TRIP_THEMES,commandSchema,eventSchema,gearSchema,legSchema,staySchema,transportSchema,paymentSchema,expenseSchema,familySchema,personSchema,shoppingSchema,type Command,type Payment,type Expense,type Photo,type Receipt,type StayFile,type Trip,type User} from '../../../packages/domain/src/model.js';
 
 export class ConflictError<C extends ErrorCode=ErrorCode> extends CodedError<C>{statusCode=409;}
 export class AccessError extends CodedError<'ACCESS_DENIED'>{statusCode=403;constructor(){super('ACCESS_DENIED');}}
@@ -682,6 +682,7 @@ export class Store{
     if(typeof v.archived==='boolean')trip.archived=v.archived;
     if(typeof (v as any).reminders==='boolean')trip.remindersOff=!(v as any).reminders;
     if(typeof v.theme==='string'){if(!(TRIP_THEMES as readonly string[]).includes(v.theme))throw new InputError('THEME_UNKNOWN');trip.theme=v.theme;}
+    if(v.normalSplit!==undefined){if(!NORMAL_SPLITS.includes(v.normalSplit))throw new InputError('NORMAL_SPLIT_UNKNOWN');if(v.normalSplit==='families')delete trip.normalSplit;else trip.normalSplit=v.normalSplit;}
     const start=typeof v.start==='string'?v.start:trip.start,end=typeof v.end==='string'?v.end:trip.end;
     if(start!==trip.start||end!==trip.end)checkDates(start,end);
     trip.start=start;trip.end=end;
