@@ -1,5 +1,5 @@
 import {Fragment} from 'react';
-import type {Expense,PaidCurrency,Person,Split,SplitMode,Trip} from '../../../packages/domain/src/model.js';
+import {normalSplit,type Expense,type PaidCurrency,type Person,type Split,type SplitMode,type Trip} from '../../../packages/domain/src/model.js';
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
 import {formatCurrency,currencySymbol} from './currency.js';
 import {AmountRead,cents,money,number} from './common.js';
@@ -45,6 +45,8 @@ export function describeSplit(trip:Trip,e:Expense,start=false){
  const [line]=e.lines,s=e.split&&line?.whole?e.split:line?.splits.length===1?line.splits[0]:null;
  return s?describeOne(trip,s,start):say.custom;
 }
+/** What a new expense starts with: the normal split of the trip. */
+export const startSplit=(trip:Trip,mode=normalSplit(trip))=>initialSplit(trip,trip.people,null,mode);
 /** How one split is made. */
 export function describeOne(trip:Trip,s:Split,start=false):string{
  const say=start?t.start:t.who;

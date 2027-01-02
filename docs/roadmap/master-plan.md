@@ -28,6 +28,7 @@ Full commits and digests are in each release's `metrics.json`.
 | [v1.3.1](../releases/v1.3.1/plan.md) | L07, L08, H23 | A refused expense and a full device in English words, and an update of the library that serves the files. | `04b3d9e4` · `sha256:39e9aab0…` |
 | [v1.4.0](../releases/v1.4.0/plan.md) | B22 | An exchange rate from Wise, offered beside the typed one ([decision 019](../architecture/decisions/019-exchange-rate-from-wise.md)). | `2a2fc32b` · `sha256:605f5d37…` |
 | [v1.5.0](../releases/v1.5.0/plan.md) | R04 | The administrator fetches their own Wise transactions with a read-only key ([decision 020](../architecture/decisions/020-fetching-from-wise.md)). | `864dc6f0` · `sha256:6c12e1e9…` |
+| [v1.6.0](../releases/v1.6.0/plan.md) | D17–20 | A receipt is split like any other expense, in the review and afterwards ([decision 021](../architecture/decisions/021-one-split-for-a-receipt.md)). | `2eb69bd2` · `sha256:d088fcd4…` |
 
 v0.16.9 (H01–10) precedes v0.17.0. Its record was closed later, with H18.
 
@@ -41,8 +42,7 @@ Work that can be finished without the operator comes first. The recovery drill a
 
 | Version | Features | Scope |
 |---|---|---|
-| [v1.6.0](../releases/v1.6.0/plan.md) | D17–20 | **Next.** A receipt is split like any other expense, in the review and afterwards. |
-| v1.7.0 | B26 | Planned. Each trip has a normal split that new expenses and receipts start with. |
+| [v1.7.0](../releases/v1.7.0/plan.md) | B26 | **Next.** Each trip has a normal split that new expenses and receipts start with. |
 | Waits for Wise | R04 | Fetching with a key for people other than the administrator. |
 | Waits for a tool | J01–06 | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md). A Duo simulator exists since Xcode 27.1; it has to be installed for the first step. Later versions have shipped, so it takes a later number. |
 

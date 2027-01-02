@@ -1,5 +1,5 @@
 import {allocateExpense} from '../../../packages/domain/src/accounting.js';
-import {entryOf,isExtra,PAID_CURRENCIES,sameExpenseSplit,withPaidKept,type Command,type Expense,type ExtraCurrency,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
+import {entryOf,isExtra,normalSplit,PAID_CURRENCIES,sameExpenseSplit,withPaidKept,type Command,type Expense,type ExtraCurrency,type PaidCurrency,type Trip} from '../../../packages/domain/src/model.js';
 import {fmt,fmtTime,number,weightLabel} from './common.js';
 import {formatCurrency} from './currency.js';
 import {t as common} from './i18n/common.js';
@@ -79,7 +79,7 @@ export function describeItem(entity:Command['entity'],v:any,trip:Trip):Row[]{
   // A trip edit carries only the settings it changes.
   case 'trip':return ([
    ['name',common.name,v.name],['start',t.firstDay,fmt(v.start??'')],['end',t.lastDay,fmt(v.end??'')],['theme',t.look,word(Object.fromEntries(Object.entries(common.themes).map(([id,[label]])=>[id,label])),v.theme??'classic')],
-   ['foreignRate',t.exchangeRate,v.foreignRate?number(v.foreignRate):t.notSet],['archived',t.archive,yes(v.archived)],['reminders',t.reminders,yes(v.reminders)],
+   ['normalSplit',t.normalSplit,common.normalSplits[normalSplit(v)]],['foreignRate',t.exchangeRate,v.foreignRate?number(v.foreignRate):t.notSet],['archived',t.archive,yes(v.archived)],['reminders',t.reminders,yes(v.reminders)],
   ] as [string,string,string][]).filter(([key])=>key in v).map(([,label,text]):Row=>[label,text])
    .concat(PAID_CURRENCIES.filter(c=>isExtra(c)&&c in (v.rates??{})).map((c):Row=>[t.rateOf(c),v.rates[c]?number(v.rates[c]):t.notSet]));
  }
@@ -164,7 +164,7 @@ export type Proposal={
 export function propose(command:Command,trip:Trip,newId:string):Proposal|null{
  const {entity,action}=command,value=command.value as any;
  if(entity==='trip'){
-  const now:any={name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',foreignRate:trip.foreignRate??null,archived:trip.archived,reminders:!trip.remindersOff};
+  const now:any={name:trip.name,start:trip.start,end:trip.end,theme:trip.theme??'classic',normalSplit:normalSplit(trip),foreignRate:trip.foreignRate??null,archived:trip.archived,reminders:!trip.remindersOff};
   if(value.rates)now.rates=Object.fromEntries(Object.keys(value.rates).map(c=>[c,trip.rates?.[c as ExtraCurrency]??null]));
   return {current:Object.fromEntries(Object.keys(value).filter(key=>key in now).map(key=>[key,now[key]])),next:value,expectedVersion:trip.version};
  }

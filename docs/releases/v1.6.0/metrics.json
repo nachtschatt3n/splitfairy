@@ -1,4 +1,7 @@
 {
   "release": "v1.6.0",
-  "status": "planned"
+  "status": "released",
+  "releasedAt": "2027-01-02",
+  "commit": "2eb69bd2b5eac65dac4ad0d9cc77a2879ee80af9",
+  "digest": "sha256:d088fcd4468159f206000a97d1bd21f2e7d15d90182e52e62c87661ee3c33650"
 }

@@ -55,6 +55,25 @@ describe('MCP',()=>{
    expect((await call(client,'get_balances',{trip_id:trip.id})).balances_usd).toEqual({East:5,West:-5});
   }finally{await client.close();}
  });
+ it('uses the normal split of the trip when none is named',async()=>{
+  const client=await connect();
+  try{
+   const trip=await call(client,'create_trip',{name:'Coast',currency:'EUR',start:'2026-03-02',end:'2026-03-09'}),item=(entity:string,value:object)=>call(client,'save_item',{trip_id:trip.id,entity,item:value});
+   for(const name of ['Avery','Baxter'])await item('family',{name});
+   const {families}=(await call(client,'get_trip',{trip_id:trip.id})).trip;
+   for(const [name,i] of [['Ana',0],['Leo',0],['Ben',1]] as const)await item('person',{name,familyId:families[i].id,weight:1});
+   const expense={trip_id:trip.id,title:'Taxi',paid_by:'Avery',amount_eur:30};
+   expect((await call(client,'add_expense',expense)).owes_eur).toEqual({Avery:15,Baxter:15});
+   expect(await call(client,'update_trip',{trip_id:trip.id,normal_split:'equal'})).toMatchObject({normal_split:'equal'});
+   expect(await call(client,'add_expense',{...expense,title:'Boat'})).toMatchObject({owes_eur:{Avery:20,Baxter:10},split_mode:'equal',split_from:'normal split of the trip'});
+   expect((await call(client,'add_expense',{...expense,title:'Ferry',split:{people:['Ben']}})).owes_eur).toEqual({Baxter:30});
+   expect((await call(client,'add_expense',{...expense,title:'Bus',split:{families:['Baxter']}})).owes_eur).toEqual({Baxter:30});
+   await expect(call(client,'add_expense',{...expense,title:'Tram',split:{values:{Ana:1}}})).rejects.toThrow(/Name the split mode/);
+   const empty=await call(client,'create_trip',{name:'Empty',currency:'EUR',start:'2026-03-02',end:'2026-03-09'});await call(client,'save_item',{trip_id:empty.id,entity:'family',item:{name:'Avery'}});
+   await call(client,'update_trip',{trip_id:empty.id,normal_split:'shares'});await expect(call(client,'add_expense',{...expense,trip_id:empty.id})).rejects.toThrow(/Add people first/);
+   expect((await call(client,'add_expense',{...expense,title:'Train',split:{mode:'families'}})).owes_eur).toEqual({Avery:15,Baxter:15});
+  }finally{await client.close();}
+ });
  it('records the other currency once the organizer has set a trip rate',async()=>{
   const client=await connect();
   try{

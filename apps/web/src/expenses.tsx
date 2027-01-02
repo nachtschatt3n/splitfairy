@@ -8,7 +8,7 @@ import {ReceiptReview} from './receipt-review.js';
 import {PaidIn,usePaidIn} from './paid-in.js';
 import {AmountRead,Button,Empty,Sheet,type Resolve,type Save,cents,fmt,money,today,uid} from './common.js';
 import {ExpenseSheet,canChange} from './money.js';
-import {SplitEditor,compileSplit,describeSplit,initialSplit,type SplitState} from './split.js';
+import {SplitEditor,compileSplit,describeOne,describeSplit,startSplit,type SplitState} from './split.js';
 
 import {PairSheet,Question,SettledNote,TwiceCard,beside,useQuestion,type Leads,type Pair} from './twice.js';
 import {useExpenseSave} from './use-expense-save.js';
@@ -35,8 +35,8 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
  const {id,stored,submit,saving,failure}=useExpenseSave(save,onClose,trip.expenses),form=useRef<HTMLFormElement>(null);
  const preset=trip.events.find(e=>e.id===forEvent);
  const [title,setTitle]=useState(preset?.title??''),[date,setDate]=useState(preset?.date??today()),[amount,setAmount]=useState(''),[payer,setPayer]=useState(trip.families[0]?.id??''),[eventId,setEventId]=useState(preset?.id??''),[category,setCategory]=useState<Expense['category']>('food');
- // Starts as an equal split between all families, shown as one line; the full options open on request.
- const [split,setSplit]=useState<SplitState>(()=>initialSplit(trip,trip.people,null,'families')),[showSplit,setShowSplit]=useState(false);
+ // Starts with the normal split of the trip, shown as one line; the full options open on request.
+ const [split,setSplit]=useState<SplitState>(()=>startSplit(trip)),[showSplit,setShowSplit]=useState(false);
  const [notes,setNotes]=useState(''),[showNotes,setShowNotes]=useState(false),[refund,setRefund]=useState(false),[multiPay,setMultiPay]=useState(false),[payAmounts,setPayAmounts]=useState<Record<string,string>>({}),[error,setError]=useState('');
  // The amounts typed here are in this currency; the expense itself is stored in trip cents.
  const paidIn=usePaidIn(trip),{currency:entryCurrency,foreign}=paidIn;
@@ -84,8 +84,8 @@ function ExpenseForm({trip,user,save,busy,onClose,onCompare,onOpen,forEvent}:{tr
    {showNotes?<label>{common.notesOptional}<textarea rows={2} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder={t.notesExample} autoFocus/></label>
     :<button type="button" className="text-button add-note" onClick={()=>setShowNotes(true)}><Plus size={15}/> {t.addNote}</button>}
    {eventId?<p className="helper">{t.sharedByPlan}</p>
-    :showSplit?<SplitEditor trip={trip} people={trip.people} total={total} value={split} onChange={setSplit}/>
-    :<div className="split-summary"><span><strong>{t.splitBetweenFamilies}</strong><small>{Number.isSafeInteger(total)&&total?(Math.abs(total)%Math.max(1,trip.families.length)?t.aboutEach:t.each)(common.families(trip.families.length),formatCurrency(Math.round(Math.abs(total)/trip.families.length),trip.currency)):common.families(trip.families.length)}</small></span><button type="button" className="text-button" onClick={()=>setShowSplit(true)}>{t.otherSplits}</button></div>}
+    :showSplit||split.mode!=='families'&&'error' in compileSplit(split,trip.people,total,trip)?<SplitEditor trip={trip} people={trip.people} total={total} value={split} onChange={next=>{setShowSplit(true);setSplit(next);}}/>
+    :<div className="split-summary"><span><strong>{split.mode==='families'?t.splitBetweenFamilies:describeOne(trip,{amount:total,eventId:null,weights:[],fixed:[],personFixed:[],...compileSplit(split,trip.people,total,trip)},true)}</strong>{split.mode==='families'&&<small>{Number.isSafeInteger(total)&&total?(Math.abs(total)%Math.max(1,trip.families.length)?t.aboutEach:t.each)(common.families(trip.families.length),formatCurrency(Math.round(Math.abs(total)/trip.families.length),trip.currency)):common.families(trip.families.length)}</small>}</span><button type="button" className="text-button" onClick={()=>setShowSplit(true)}>{t.otherSplits}</button></div>}
    <details className="advanced"><summary>{t.severalOrRefund} <ChevronDown size={16}/></summary>
     <label className="check-label"><input type="checkbox" checked={refund} onChange={e=>setRefund(e.target.checked)}/> {t.isRefund}</label>
     <label className="check-label"><input type="checkbox" checked={multiPay} onChange={e=>setMultiPay(e.target.checked)}/> {t.severalPaid}</label>

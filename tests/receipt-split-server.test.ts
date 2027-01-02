@@ -4,8 +4,9 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {Store} from '../apps/server/src/store.js';
-import {WHOLE,draftFromReceipt,expenseFromDraft,storedReview,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
-import {draftFromExpense,lineId,resolveDraft,startSplit,type Splits} from '../apps/web/src/receipt-split.js';
+import {WHOLE,draftFromReceipt,expenseFromDraft,restoreReview,storedReview,type ReceiptDraft} from '../apps/web/src/receipt-draft.js';
+import {draftFromExpense,lineId,resolveDraft,type Splits} from '../apps/web/src/receipt-split.js';
+import {startSplit} from '../apps/web/src/split.js';
 import {command,currencyTrip,organizer,scanned,sent} from './support/currency-trip.js';
 import {missing} from './support/tools.js';
 /** D17 and D19 on the server, and for the release a rollback goes back to. */
@@ -60,6 +61,29 @@ describe('the split kept beside the items',()=>{
   draft.items[1]={...draft.items[1],target:'family:elm',kept:undefined};
   w.post({...sent(saved),...expenseFromDraft(resolveDraft(draft,splits,w.trip()),w.trip(),'r1',lineId),id:saved.id,version:1});
   expect(w.trip().expenses[0].version).toBe(2);expect(w.owed()).toEqual([cedar,1001-cedar]);
+ });
+});
+describe('the normal split of a trip',()=>{
+ it('is set by an organizer, and a client that does not know it leaves it alone',()=>{
+  const w=world(),guest={id:'u2',email:'guest@example.invalid',name:'Guest',admin:false};w.store.addUser(guest);
+  expect(()=>w.store.mutate(guest,w.id,command('trip',{normalSplit:'equal'},w.trip().version))).toThrow();
+  for(const wrong of ['exact','',null,1,{}])expect(()=>w.save('trip',{normalSplit:wrong},w.trip().version)).toThrow('Unknown normal split');
+  w.save('trip',{normalSplit:'equal'},w.trip().version);w.save('trip',{name:'Renamed'},w.trip().version);expect(w.trip()).toMatchObject({name:'Renamed',normalSplit:'equal'});
+  w.save('trip',{normalSplit:'families'},w.trip().version);expect('normalSplit' in w.trip()).toBe(false);
+  expect(w.trip().activity.slice(0,3).map(a=>a.description)).toEqual(['changed the normal split','save trip','changed the normal split']);
+ });
+ it.each([['families',[501,500]],['equal',[667,334]],['shares',[601,400]]] as const)('starts a new receipt with %s',(mode,owed)=>{
+  const w=world();w.save('person',{...w.trip().people.find(p=>p.id==='leo')!,weight:.5},1);w.save('trip',{normalSplit:mode},w.trip().version);
+  w.post(w.build(draftFromReceipt(w.trip().receipts[0],w.trip(),'',key)));expect(w.owed()).toEqual(owed);expect(w.trip().expenses[0].split?.mode).toBe(mode);
+ });
+ it('leaves saved expenses, open reviews and reviews of v1.6.0 as they are',()=>{
+  const w=world(),{start:_,...older}=w.draft,before=w.build();
+  w.save('trip',{normalSplit:'equal'},w.trip().version);
+  for(const draft of [w.draft,older])expect(w.build(draft).split).toEqual(before.split);
+  const fresh=draftFromReceipt(w.trip().receipts[0],w.trip(),'',key);
+  for(const [start,expected] of [[undefined,'families'],['equal','equal'],['damaged','families']] as const)expect(restoreReview({draft:{...w.draft,start:start as any},splits:{}},fresh,w.trip().receipts[0]).start).toBe(expected);
+  w.post(before);w.save('trip',{normalSplit:'shares'},w.trip().version);expect(w.owed()).toEqual([501,500]);
+  const {draft,splits}=draftFromExpense(w.trip().expenses[0],w.trip());expect(resolveDraft(draft,splits,w.trip()).whole).toMatchObject({mode:'families'});
  });
 });
 describe.skipIf(missing(commit,`the ${RELEASE} tag`))(`${RELEASE}, run from its own code`,{timeout:30_000},()=>{

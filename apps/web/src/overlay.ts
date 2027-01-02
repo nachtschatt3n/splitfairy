@@ -44,7 +44,7 @@ export function overlay(trip:Trip,commands:Command[]):Trip{
   if(command.entity==='trip'){
    if(command.action!=='save')continue;
    const {rates,reminders,...settings}=command.value as Partial<Trip>&{reminders?:boolean};
-   Object.assign(next,settings);if(typeof reminders==='boolean')next.remindersOff=!reminders;sources.set(next,command.mutationId);
+   Object.assign(next,settings);if(next.normalSplit==='families')delete next.normalSplit;if(typeof reminders==='boolean')next.remindersOff=!reminders;sources.set(next,command.mutationId);
    // As on the server: only the rates sent change, and null removes one.
    if(rates)next.rates=Object.fromEntries(Object.entries({...next.rates,...rates}).filter(([,value])=>value!==null));
    continue;
