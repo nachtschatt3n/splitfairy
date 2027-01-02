@@ -1,4 +1,4 @@
-FROM node:24.24.0-trixie@sha256:a9ccfa0a937cdfbe4d6ffe4ed62802b88bdb2fcaf3d4ab7ac300e6d3f006c70d AS build
+FROM node:24.24.0-trixie@sha256:d1ad65ef0c4244223de9fb5fb5752cf756231585484fd1de67e1d66e156ca4c5 AS build
 WORKDIR /app
 ENV SHARP_IGNORE_GLOBAL_LIBVIPS=1
 COPY package.json package-lock.json ./
