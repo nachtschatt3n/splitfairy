@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Latest release | [v1.4.0](../releases/v1.4.0/plan.md), 2026-12-26 |
-| Next | [v1.5.0](../releases/v1.5.0/plan.md): fetching transactions from Wise |
-| Blocked | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md), until a Duo simulator or device is available. It will take a later version number. |
+| Latest release | [v1.5.0](../releases/v1.5.0/plan.md), 2026-12-26 |
+| Next | [v1.6.0](../releases/v1.6.0/plan.md): the split of a receipt |
+| Waiting | iPhone Duo layout, planned as [v0.17.3](../releases/v0.17.3/plan.md), until Xcode 27.1 or later with its Duo simulator is installed. It will take a later version number. |
 
 The [master plan](master-plan.md) lists what each release brought and what is planned. The [work queue](backlog.md) holds the open items. Compare git status and HEAD before resuming. Do not infer approval from completed features, tags or passing local tests: each release record says what was reviewed and what was not done.
 

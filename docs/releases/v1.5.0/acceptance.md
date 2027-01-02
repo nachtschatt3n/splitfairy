@@ -9,9 +9,9 @@
 | The screen works in both languages at 375 px, asks nothing before a press, and drops late answers | Passed locally. `tests/browser/wise-fetch.spec.ts` |
 | A real key works, and its numbers match those of a real statement | Open. The operator tries it after the release |
 | The operator reads the German texts | Met on 26 December 2026. They decided that later releases need no such reading |
-| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Open |
+| Type check, unit suite, build and the full Playwright matrix pass in CI on the tagged commit | Met on `864dc6f0` |
 | Independent code and security reviews approve the shipped tree | Met. [Code](review-summary.md), [security](security-summary.md) |
 | The README names v1.5.0 in the install command | Met |
-| The tested image is the one that runs, with `WISE_KEY_SECRET` | Open |
+| The tested image is the one that runs, with `WISE_KEY_SECRET` | Met. The digest in [metrics](metrics.json) was compared after the rollout on 26 December 2026 |
 
 Use the [test gates](../../testing/strategy.md).

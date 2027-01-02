@@ -46,9 +46,13 @@ Four new tables, no migration.
 
 **R04** needs `WISE_KEY_SECRET` in the environment. Without it nothing changes. It adds a file beside the database and no table.
 
+## v1.6.0
+
+**D17** decides how a split of the whole receipt is stored and comes first. **D18** and **D19** use it and both change the review screen, so they run one after the other. **D20** needs D17 only.
+
 ## Later
 
-- J01 needs a Duo simulator or device and blocks J02–06.
+- J01 needs Xcode 27.1 or later with its Duo simulator, or a device, and blocks J02–06.
 - R04 for other people waits for an answer from Wise and needs a code to their address first.
 
 ## The v0.23.0 split
